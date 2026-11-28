@@ -368,6 +368,11 @@ public class MainHook {
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("no se pudo instalar el cristal de la notificación flotante", t);
             }
+            try {
+                com.icehome.up.cc.PanelChain.installShade(cl);
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("no se pudo instalar la apertura ColorOS de las notificaciones", t);
+            }
             watchPluginLoader();
         }
     }

@@ -77,6 +77,7 @@ final class I18n {
         s("Recientes que se doblan", "Bending recents");
         s("Pausa automática", "Automatic pause");
         s("Carpetas", "Folders");
+        s("Apertura ColorOS", "ColorOS opening");
         s("Menú de atajos", "Shortcut menu");
         s("Cajón de apps", "App drawer");
         s("Función", "Feature");
@@ -278,6 +279,26 @@ final class I18n {
                 "How much the screen behind the control center is darkened.");
         i("kashiplus_cc_bg_blur", "Background blur",
                 "How much the screen behind the control center is blurred. 1 = like HyperOS, 0 = no blur.");
+        i("kashiplus_cc_coloros", "ColorOS-style opening",
+                "When the control center and the notifications open, rows appear in a top-to-bottom wave with ColorOS 16 springs, and the control center background blurs right away.");
+        i("kashiplus_cc_coloros_stag", "Stagger",
+                "How much each row lags the one above. Lower = a more visible, slower wave; higher = rows almost together. 450 = ColorOS.");
+        i("kashiplus_cc_coloros_speed", "Speed",
+                "How fast the rows appear. 1 = ColorOS; lower is slower, higher is faster.");
+        i("kashiplus_cc_coloros_bounce", "Bounce",
+                "How far rows overshoot before settling. 1 = ColorOS; 0 turns it off.");
+        i("kashiplus_cc_coloros_trap", "Trapezoid effect",
+                "How small rows start, especially the lower ones: that is what makes the trapezoid. 1 = ColorOS; 0 turns it off.");
+        i("kashiplus_cc_coloros_finger", "Finger following",
+                "How much the control center moves down with your finger while opening. 1 = ColorOS; 0 keeps it still.");
+        i("kashiplus_cc_coloros_drop", "Row drop",
+                "How much higher each row starts than the one above, in dp (control center; in the notifications, each card's drop). ColorOS uses 20.");
+        i("kashiplus_cc_coloros_blur", "Row blur",
+                "Rows come in blurred and sharpen, in dp. ColorOS does not have it (0). Costly on modest phones: it can stutter.");
+        i("kashiplus_cc_coloros_zoom", "Background depth",
+                "How much the blurred background (HyperOS's advanced-textures reflection) shrinks when the control center or notifications open. ColorOS uses 10 and HyperOS 7.5; 0 turns it off.");
+        i("kashiplus_cc_coloros_bg", "Background smoothness",
+                "Seconds the background takes to shrink when opening. Higher = slower and smoother. ColorOS uses 0.35.");
     }
 
     private I18n() {

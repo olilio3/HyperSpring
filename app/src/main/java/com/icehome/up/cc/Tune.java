@@ -42,6 +42,17 @@ public final class Tune {
             {"#", "Fondo"},
             {"kashiplus_cc_dim", "Oscurecer el fondo", 0f, 0.7f, 0.5f, 2, "Cuánto se oscurece la pantalla detrás del centro de control."},
             {"kashiplus_cc_bg_blur", "Desenfoque del fondo", 0f, 1.5f, 1f, 2, "Cuánto se desenfoca la pantalla detrás del centro de control. 1 = como HyperOS, 0 = sin desenfoque."},
+            {"#", "Apertura ColorOS"},
+            {"kashiplus_cc_coloros", "Apertura como ColorOS", 0f, 1f, 0f, -1, "Al abrir el centro de control y las notificaciones, las filas aparecen en ola de arriba abajo con los muelles de ColorOS 16, y el fondo del centro de control se desenfoca enseguida."},
+            {"kashiplus_cc_coloros_stag", "Escalonado", 200f, 900f, 450f, 0, "Cuánto tarda cada fila respecto a la de encima. Menos = la ola se nota más y tarda más; más = filas casi a la vez. 450 = ColorOS."},
+            {"kashiplus_cc_coloros_speed", "Velocidad", 0.5f, 2f, 1f, 2, "Lo rápido que aparecen las filas. 1 = ColorOS; menos, más lento; más, más rápido."},
+            {"kashiplus_cc_coloros_bounce", "Rebote", 0f, 2.5f, 1f, 2, "Cuánto se pasan las filas antes de quedarse en su sitio. 1 = ColorOS; 0 lo quita."},
+            {"kashiplus_cc_coloros_trap", "Efecto trapecio", 0f, 2f, 1f, 2, "Lo pequeñas que empiezan las filas, sobre todo las de abajo: es lo que forma el trapecio. 1 = ColorOS; 0 lo quita."},
+            {"kashiplus_cc_coloros_finger", "Seguimiento del dedo", 0f, 2f, 1f, 2, "Cuánto baja el centro de control con el dedo mientras lo abres. 1 = ColorOS; 0 lo deja fijo."},
+            {"kashiplus_cc_coloros_drop", "Caída de las filas", 0f, 40f, 20f, 0, "Cuánto más arriba empieza cada fila respecto a la de encima, en dp (en el centro de control; en las notificaciones, la caída de cada tarjeta). ColorOS usa 20."},
+            {"kashiplus_cc_coloros_blur", "Desenfoque de las filas", 0f, 12f, 0f, 0, "Las filas entran desenfocadas y se aclaran, en dp. ColorOS no lo lleva (0). Gasta mucho en móviles modestos: puede dar tirones."},
+            {"kashiplus_cc_coloros_zoom", "Profundidad del fondo", 0f, 40f, 20f, 0, "Cuánto se encoge el fondo desenfocado (el reflejo de las texturas avanzadas de HyperOS) al abrir el centro de control o las notificaciones. ColorOS usa 10 y HyperOS 7,5; 0 lo quita."},
+            {"kashiplus_cc_coloros_bg", "Suavidad del fondo", 0.2f, 1.2f, 0.55f, 2, "Segundos que tarda el fondo en encogerse al abrir. Más = más lento y suave. ColorOS usa 0,35."},
     };
 
     static volatile boolean ccOn = true;
@@ -50,6 +61,9 @@ public final class Tune {
             rim = 0.69f, rimGain = 1f, dim = 0.5f, refr = 20f, refrH = 14f, chroma = 1f, fps = 60f,
             bevel = 0f, fresnel = 0f, shade = 0f, depth = 0f, bgBlur = 1f;
     static volatile int quality = 1;
+    static volatile boolean coloros = false;
+    static volatile float colorosStag = 450f, colorosDrop = 20f, colorosBlur = 0f, colorosZoom = 20f,
+            colorosSpeed = 1f, colorosBounce = 1f, colorosTrap = 1f, colorosFinger = 1f, colorosBg = 0.55f;
 
     /** Valores guardados por la app (vía PrefsProvider); si no, "settings put global". */
     private static java.util.Map<String, String> read(Context c) {
@@ -116,6 +130,16 @@ public final class Tune {
         depth = get(c, "kashiplus_cc_depth", saved);
         quality = Math.round(get(c, "kashiplus_cc_quality", saved));
         fps = get(c, "kashiplus_cc_fps", saved);
+        coloros = get(c, "kashiplus_cc_coloros", saved) >= 0.5f;
+        colorosStag = get(c, "kashiplus_cc_coloros_stag", saved);
+        colorosDrop = get(c, "kashiplus_cc_coloros_drop", saved);
+        colorosBlur = get(c, "kashiplus_cc_coloros_blur", saved);
+        colorosZoom = get(c, "kashiplus_cc_coloros_zoom", saved);
+        colorosSpeed = get(c, "kashiplus_cc_coloros_speed", saved);
+        colorosBounce = get(c, "kashiplus_cc_coloros_bounce", saved);
+        colorosTrap = get(c, "kashiplus_cc_coloros_trap", saved);
+        colorosFinger = get(c, "kashiplus_cc_coloros_finger", saved);
+        colorosBg = get(c, "kashiplus_cc_coloros_bg", saved);
     }
 
     private Tune() {

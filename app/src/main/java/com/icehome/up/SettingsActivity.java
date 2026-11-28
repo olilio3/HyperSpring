@@ -1379,6 +1379,7 @@ public class SettingsActivity extends Activity {
         f.addView(toggleRow(Icons.CURTAIN, item(com.icehome.up.telon.Tune.ITEMS, "telon_on"), I18n.t("Telón al cambiar de pantalla", "Curtain when switching screens")));
         f.addView(toggleRow(Icons.PHONE, item(com.icehome.up.telon.Tune.ITEMS, "telon_squeeze_on"), I18n.t("Pantalla que se encoge al hacer una captura", "Screen that squeezes on screenshot")));
         f.addView(toggleRow(Icons.SLIDERS, item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_on"), I18n.t("Cristal en el centro de control", "Glass control center")));
+        f.addView(toggleRow(Icons.SLIDERS, item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_coloros"), I18n.t("Centro de control y notificaciones como ColorOS", "ColorOS-style control center and notifications")));
         f.addView(toggleRow(Icons.DROP, item(com.icehome.up.telon.Tune.ITEMS, "telon_lockclock_on"), I18n.t("Reloj de cristal en la pantalla de bloqueo", "Glass clock on the lock screen")));
         return f;
     }
@@ -1429,6 +1430,10 @@ public class SettingsActivity extends Activity {
             t.addView(sectionRow(s));
         }
         c.addView(t);
+        c.addView(label(I18n.t("Centro de control y notificaciones", "Control center and notifications")));
+        LinearLayout co = card();
+        for (Section s : sections(com.icehome.up.cc.Tune.ITEMS)) if (s.name.equals("Apertura ColorOS")) co.addView(sectionRow(s));
+        c.addView(co);
         if (lock != null) {
             c.addView(label(I18n.t("Pantalla de bloqueo", "Lock screen")));
             LinearLayout lk = card();
@@ -1603,7 +1608,7 @@ public class SettingsActivity extends Activity {
         easy.addView(qk);
 
         for (Section s : sections(com.icehome.up.cc.Tune.ITEMS)) {
-            if (s.name.equals("General")) continue;
+            if (s.name.equals("General") || s.name.equals("Apertura ColorOS")) continue;
             adv.addView(label(shortName(I18n.section(s.name))));
             LinearLayout k = card();
             for (Object[] it : s.items) k.addView(settingRow(it));

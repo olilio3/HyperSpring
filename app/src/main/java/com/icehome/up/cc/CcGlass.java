@@ -276,6 +276,11 @@ public final class CcGlass {
         installFramework();
         hookOpen(cl);
         try {
+            PanelChain.install(cl);
+        } catch (Throwable t) {
+            once("coloros", t);
+        }
+        try {
             hookIos(cl);
         } catch (Throwable t) {
             once("ios", t);
@@ -825,7 +830,11 @@ public final class CcGlass {
             XposedBridge.hookMethod(m, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam p) {
-                    if (Tune.bgBlur != 1f) p.args[0] = (Float) p.args[0] * Tune.bgBlur;
+                    float r = (Float) p.args[0];
+                    // ColorOS: el fondo se desenfoca enseguida (cuánto, lo baja PanelChain en la persiana).
+                    if (Tune.coloros) r = Math.min(1f, r / 0.5f);
+                    if (Tune.bgBlur != 1f) r *= Tune.bgBlur;
+                    p.args[0] = r;
                 }
             });
         }
