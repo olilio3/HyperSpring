@@ -53,6 +53,7 @@ public final class Tune {
             {"kashiplus_cc_coloros_blur", "Desenfoque de las filas", 0f, 12f, 0f, 0, "Las filas entran desenfocadas y se aclaran, en dp. ColorOS no lo lleva (0). Gasta mucho en móviles modestos: puede dar tirones."},
             {"kashiplus_cc_coloros_zoom", "Profundidad del fondo", 0f, 40f, 20f, 0, "Cuánto se encoge el fondo desenfocado (el reflejo de las texturas avanzadas de HyperOS) al abrir el centro de control o las notificaciones. ColorOS usa 10 y HyperOS 7,5; 0 lo quita."},
             {"kashiplus_cc_coloros_bg", "Suavidad del fondo", 0.2f, 1.2f, 0.55f, 2, "Segundos que tarda el fondo en encogerse al abrir. Más = más lento y suave. ColorOS usa 0,35."},
+            {"kashiplus_cc_coloros_dim", "Oscurecer el fondo", 0f, 0.9f, 0.5f, 2, "Cuánto se oscurece el fondo desenfocado al abrir el centro de control o las notificaciones. 0 lo quita."},
     };
 
     static volatile boolean ccOn = true;
@@ -63,7 +64,7 @@ public final class Tune {
     static volatile int quality = 1;
     static volatile boolean coloros = false;
     static volatile float colorosStag = 450f, colorosDrop = 20f, colorosBlur = 0f, colorosZoom = 20f,
-            colorosSpeed = 1f, colorosBounce = 1f, colorosTrap = 1f, colorosFinger = 1f, colorosBg = 0.55f;
+            colorosSpeed = 1f, colorosBounce = 1f, colorosTrap = 1f, colorosFinger = 1f, colorosBg = 0.55f, colorosDim = 0.5f;
 
     /** Valores guardados por la app (vía PrefsProvider); si no, "settings put global". */
     private static java.util.Map<String, String> read(Context c) {
@@ -140,6 +141,7 @@ public final class Tune {
         colorosTrap = get(c, "kashiplus_cc_coloros_trap", saved);
         colorosFinger = get(c, "kashiplus_cc_coloros_finger", saved);
         colorosBg = get(c, "kashiplus_cc_coloros_bg", saved);
+        colorosDim = get(c, "kashiplus_cc_coloros_dim", saved);
     }
 
     private Tune() {

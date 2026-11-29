@@ -5,7 +5,6 @@ import android.content.Context;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.os.Build;
-import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
@@ -80,7 +79,7 @@ public final class PanelChain {
     private float dragPx, dragFull;
     private long dragNs;
     private float p;                                    // progreso del panel (0..1)
-    private long lastNs, openNs;
+    private long lastNs, openNs, closedNs;
     private boolean touched, searched, skip, failed, closing;
     private final ArrayList<WeakReference<ViewGroup>> lists = new ArrayList<>();
     private WeakReference<View> rootRef;
@@ -98,19 +97,6 @@ public final class PanelChain {
                 failed = true;
             }
             return true;
-        }
-    };
-
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    /** Devuelve las filas a su sitio con el panel ya cerrado. */
-    private final Runnable restLater = new Runnable() {
-        @Override
-        public void run() {
-            try {
-                if (touched && p <= closed()) apply(true);
-            } catch (Throwable t) {
-                CcGlass.note("HyperSpring CC: apertura ColorOS " + t);
-            }
         }
     };
 
@@ -429,7 +415,7 @@ public final class PanelChain {
      * Retroceso del fondo con el mecanismo de HyperOS: con las texturas avanzadas, el fondo
      * desenfocado de los paneles es un «reflejo» de lo de detrás que HyperOS ya encoge un 7,5 %
      * al abrir (BlurProvider: setMiBackgroundBlurScaleRatio(lerp(0; 0,075; proporción))). Aquí se
-     * pone lo que diga el ajuste, siguiendo al muelle.
+     * pone lo que diga el ajuste, siguiendo al muelle ({@code amount}, 0..1).
      */
     private static void reflect(boolean shade, float amount) {
         if (shade) reflectShade = amount;
@@ -450,7 +436,7 @@ public final class PanelChain {
                 View v = prov != null ? (View) XposedHelpers.getObjectField(prov, "view") : null;
                 if (v == null) continue;
                 blurViews.put(v, true);
-                blurScale.invoke(v, a);
+                blurScale.invoke(v, a * Tune.colorosZoom / 100f);
                 n++;
             }
             if (reflectLast < 0f) CcGlass.note("HyperSpring CC: reflejo del fondo en " + n + " fondos");
@@ -461,6 +447,45 @@ public final class PanelChain {
         }
     }
 
+    private static final String[] BLENDS = {"combinedBlendBackground", "notificationBlendBackground", "controlCenterBlendBackground"};
+    /** Por fondo: {colores de HyperOS, los mismos con nuestro negro detrás}. */
+    private static final WeakHashMap<Object, int[][]> blends = new WeakHashMap<>();
+    private static float dimLast;
+    private static boolean dimFailed;
+
+    /**
+     * Oscurece el fondo como ColorOS: un negro más en los colores que HyperOS mezcla con su
+     * desenfoque (parejas color, modo). HyperOS ya los lleva al ritmo de la apertura y los comparte
+     * entre los dos paneles; pintarlo nosotros quedaba o debajo del desenfoque o encima de todo.
+     */
+    private static void dim(float amount) {
+        Object blend = blendRef != null ? blendRef.get() : null;
+        if (blend == null || dimFailed || amount == 0f && dimLast == 0f) return;
+        try {
+            for (String f : BLENDS) {
+                Object bg = XposedHelpers.getObjectField(blend, f);
+                if (bg == null) continue;
+                int[] now = (int[]) XposedHelpers.getObjectField(bg, "blendColors");
+                int[][] old = blends.get(bg);
+                if (now == null || old != null && now == old[1] && amount == dimLast) continue;
+                // Si no es el nuestro, HyperOS lo ha cambiado (modo oscuro, tema): ese es el bueno.
+                int[] own = old != null && now == old[1] ? old[0] : now;
+                int[] ours = own;
+                if (amount > 0f) {
+                    ours = Arrays.copyOf(own, own.length + 2);
+                    ours[own.length] = Math.round(255 * amount) << 24;
+                    ours[own.length + 1] = 3;           // modo normal (SRC_OVER)
+                }
+                blends.put(bg, new int[][]{own, ours});
+                bg.getClass().getField("blendColors").set(bg, ours);     // público en HyperOS
+            }
+            dimLast = amount;
+        } catch (Throwable t) {
+            dimFailed = true;
+            CcGlass.note("HyperSpring CC: sin oscurecer el fondo " + t);
+        }
+    }
+
     private static final WeakHashMap<View, Boolean> blurViews = new WeakHashMap<>();
 
     /** HyperOS vuelve a escribir su 7,5 % al acabar de abrir (el fondo daba un salto): manda lo nuestro. */
@@ -468,13 +493,13 @@ public final class PanelChain {
         XposedBridge.hookMethod(blurScale, new XC_MethodHook() {
             @Override
             protected boolean skip(Object self) {
-                return !Tune.coloros || Math.max(reflectCc, reflectShade) <= 0f
+                return !Tune.coloros || Tune.colorosZoom * Math.max(reflectCc, reflectShade) <= 0f
                         || Looper.myLooper() != Looper.getMainLooper() || !blurViews.containsKey(self);
             }
 
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
-                param.args[0] = Math.max(reflectCc, reflectShade);
+                param.args[0] = Math.max(reflectCc, reflectShade) * Tune.colorosZoom / 100f;
             }
         });
     }
@@ -484,6 +509,7 @@ public final class PanelChain {
         now = Math.max(0f, Math.min(1f, now));
         if (p <= closed() && now > closed()) {
             // Empieza una apertura: la cadena sale de cero y se buscan de nuevo las listas.
+            dim(Tune.coloros ? Tune.colorosDim : 0f);
             Arrays.fill(R, 0f);
             Arrays.fill(V, 0f);
             for (int i = 0; i < ROWS; i++) S[i] = startScale(i);
@@ -528,13 +554,13 @@ public final class PanelChain {
                 if (shade || !Tune.coloros) apply(true);
                 else {
                     // El CC aún dibuja algún fotograma tras llegar a 0: con las filas ya en su sitio
-                    // se veía entero un instante. Se quedan transparentes hasta que se va la ventana.
+                    // se veía entero un instante, y al abrir asomaba otro antes de la ola. Se quedan
+                    // transparentes hasta la próxima apertura (frame() las coloca antes de dibujar).
                     Arrays.fill(A, 0f);
                     Arrays.fill(AV, 0f);
                     apply(false);
                     header(true);
-                    MAIN.removeCallbacks(restLater);
-                    MAIN.postDelayed(restLater, 500);
+                    closedNs = System.nanoTime();
                 }
             }
             if (Tune.coloros) reflect(shade, 0f);
@@ -571,12 +597,12 @@ public final class PanelChain {
         return shade ? 0.02f : 0.001f;
     }
 
-    /** Cuánto se encoge el fondo. */
+    /** Por dónde va el fondo (0..1): se encoge con esto. */
     private float reflectAmount() {
         // CC: ColorOS lo encoge con su muelle del desenfoque / 0,86 (getBlurFraction, applyPanelMirrorScale).
-        if (!shade) return Tune.colorosZoom / 100f * Math.max(0f, Math.min(1f, P[1] / 0.86f));
+        if (!shade) return Math.max(0f, Math.min(1f, P[1] / 0.86f));
         // Notificaciones: su muelle. Antes seguía a p, que salta de 0,1 a 1 en dos fotogramas.
-        return Tune.colorosZoom / 100f * Math.max(0f, Math.min(1f, P[1]));
+        return Math.max(0f, Math.min(1f, P[1]));
     }
 
     /** Escala de partida de la fila n en ColorOS (las de abajo, más pequeñas: el trapecio). */
@@ -608,8 +634,8 @@ public final class PanelChain {
      * - Hasta ahí el panel entero (P[0]) baja con el dedo; a partir de ahí, todo lo que el dedo siga
      *   bajando (Q[1]) lo baja también, más despacio: por eso la ola empieza a la altura del dedo.
      *   Al soltar, cada fila vuelve tirando de la de debajo (muelles 150/30 y 450/20 de Origami).
-     * - Cada fila n, con su reloj: opacidad 0,35 s sin rebote y 16 ms más tarde por fila (al ocultar,
-     *   0,2 s a la vez); escala desde 0,8 − 0,05·n, respuesta 0,35 + 0,05·n, rebote 0,25;
+     * - Cada fila n, con su reloj: opacidad 0,35 s sin rebote y 45 ms más tarde por fila (su código
+     *   dice 16, pero en su vídeo la última aún no se ve con la primera ya puesta; al ocultar, 0,2 s a la vez); escala desde 0,8 − 0,05·n, respuesta 0,35 + 0,05·n, rebote 0,25;
      *   desplazamiento desde 60 px·n más arriba, respuesta 0,3 + 0,05·n, rebote 0,2.
      * @return si algo sigue moviéndose.
      */
@@ -662,7 +688,7 @@ public final class PanelChain {
         moving |= off(H, HV, 0, gh) || off(H, HV, 1, ghs);
         float speed = Tune.colorosSpeed, lag = 450f / Tune.colorosStag;     // 450 = lo de ColorOS
         for (int i = 0; i < ROWS; i++) {
-            float ga = shown && showMs >= i * 16 * lag ? 1f : 0f, gs = shown ? 1f : startScale(i);
+            float ga = shown && showMs >= i * 45 * lag ? 1f : 0f, gs = shown ? 1f : startScale(i);
             for (float t = 0; t < dt; t += STEP) {
                 float h = Math.min(STEP, dt - t);
                 spring(A, AV, i, ga, (shown ? 0.35f : 0.2f) / speed, 1f, h);
@@ -701,6 +727,8 @@ public final class PanelChain {
             if (touched) apply(true);
             return;
         }
+        // Un rato tras cerrar ya no hace falta insistir: las notificaciones comparten la ventana.
+        if (!shade && p <= closed() && System.nanoTime() - closedNs > 500_000_000L) return;
         // En reposo y cerrado no hay nada que escribir (la ventana se redibuja por otras cosas).
         if (!touched && p <= closed() && R[0] == 0f && V[0] == 0f) return;
         long ns = AnimationUtils.currentAnimationTimeMillis() * 1_000_000L;   // el del vsync: sin temblor
@@ -713,7 +741,7 @@ public final class PanelChain {
             boolean moving = ccFrame(dt);
             reflect(false, reflectAmount());
             if (!moving) {
-                // Cerrado siguen ocultas; las devuelve restLater (ver onProgress).
+                // Cerrado siguen ocultas (ver onProgress).
                 if (touched) apply(p > closed());
                 return;
             }
