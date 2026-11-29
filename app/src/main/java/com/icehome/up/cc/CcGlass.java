@@ -1551,9 +1551,32 @@ public final class CcGlass {
     private static final float[] STROKE = {0.8f, 180f, 1f, 1f, 1f, 0.06f, 2f,
             0.5f, 0.5f, -0.5f, 1f, 1f, 1f, 0.5f, 0.5f, 0.8f, -0.5f, 1f, 1f, 1f, 0.25f};
     private static Method setStroke;
-    /** Mezcla de las notificaciones de HyperOS 3 (las que le pone a NotificationBackgroundView, modo noche): color y modo. */
-    private static final ArrayList<Point> VIVID = new ArrayList<>(java.util.Arrays.asList(
-            new Point(0xC7CCCCCC, 19), new Point(0x2E525252, 3)));
+    private static final String[] MATERIALS = {null, "Extra_Thin", "Thin", "Regular", "Thick", "Extra_Thick"};
+    private static final Map<String, ArrayList<Point>> MATERIAL = new java.util.HashMap<>();
+
+    /** Mezcla (color y modo) del material elegido, de los de HyperOS que trae el plugin (miuix); null = la de serie. */
+    private static ArrayList<Point> material() {
+        int i = Tune.material;
+        if (i == 0) return null;
+        String name = "Colored_" + MATERIALS[i] + "_Dark";       // también en modo claro: el texto del panel es blanco
+        if (MATERIAL.containsKey(name)) return MATERIAL.get(name);
+        ArrayList<Point> out = null;
+        try {
+            ClassLoader cl;
+            synchronized (PLUGIN) {
+                cl = PLUGIN.iterator().next();
+            }
+            Object t = XposedHelpers.findField(XposedHelpers.findClass("miuix.theme.token.ColorBlendToken", cl), name).get(null);
+            int[] c = (int[]) XposedHelpers.getObjectField(t, "colors"), m = (int[]) XposedHelpers.getObjectField(t, "blendModes");
+            ArrayList<Point> l = new ArrayList<>();
+            for (int k = 0; k < c.length; k++) l.add(new Point(c[k], m[k]));
+            out = l;
+        } catch (Throwable e) {
+            once("material " + name, e);                  // versión sin ese material: la de serie
+        }
+        MATERIAL.put(name, out);
+        return out;
+    }
     private static boolean strokeResolved;
 
     private static Method stroke() {
@@ -1634,11 +1657,13 @@ public final class CcGlass {
             }
         }
 
-        /** Interior vivo como las notificaciones si lleva contorno; si no, la mezcla del sistema. */
+        /** El material elegido si lleva contorno; si no, la mezcla del sistema. */
         void vivid() {
-            // Dos colores = ficha sin relleno; con un tercero (SRC_OVER) lleva su color de encendida.
-            if (setStroke != null && lastBlend != null && lastBlend.size() == 2) {
-                miRestore(host, stroked > 0f ? VIVID : lastBlend);
+            // Con un relleno (SRC_OVER) apreciable lleva su color de encendida: no se toca.
+            if (setStroke != null && lastBlend != null && blendActive < 0.2f) {
+                ArrayList<?> mat = stroked > 0f ? material() : null;
+                miClear(host, false);                      // HyperOS suma las mezclas: sin vaciar, el doble de viva
+                miRestore(host, mat != null ? mat : lastBlend);
             }
         }
 
@@ -1708,6 +1733,7 @@ public final class CcGlass {
             layout();
             invalidateSelf();
             host.invalidate();
+            if (stroked > 0f) vivid();    // por si ha cambiado el material
             outline();                    // antes de syncMiBlur: devuelve la mezcla del sistema, que él puede quitar
             syncMiBlur();
             if (!tracking) track();

@@ -3195,6 +3195,12 @@ public class SettingsActivity extends Activity {
                 return pickerRow(it, new String[]{I18n.t("Baja", "Low"), I18n.t("Media", "Medium"), I18n.t("Alta", "High")},
                         new String[]{I18n.t("Más rápido", "Faster"), I18n.t("Equilibrada", "Balanced"),
                                 I18n.t("Más nítido, gasta más", "Sharper, uses more")});
+            case "kashiplus_cc_material":
+                return pickerRow(it, new String[]{I18n.t("De serie", "Stock"), I18n.t("Extrafino", "Extra thin"), I18n.t("Fino", "Thin"),
+                                I18n.t("Normal", "Regular"), I18n.t("Grueso", "Thick"), I18n.t("Extragrueso", "Extra thick")},
+                        new String[]{I18n.t("El de tu centro de control", "Your control center's own"),
+                                I18n.t("El más vivo", "The most vivid"), "", "", "",
+                                I18n.t("El más tapado", "The most covered")});
             case "telon_squeeze_color":
                 return pickerRow(it, new String[]{I18n.t("Negro", "Black"), "Monet", I18n.t("Marrón", "Brown")},
                         new String[]{I18n.t("Como en los Pixel", "Like on Pixels"),
