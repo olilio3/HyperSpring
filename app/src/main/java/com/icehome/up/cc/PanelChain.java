@@ -951,7 +951,9 @@ public final class PanelChain {
                     // creciendo desde el centro de la tarjeta, no desde el lado donde HyperOS pone el pivote.
                     row.setTranslationX(0f);
                     row.setTranslationY(ty);
-                    row.setAlpha(a);
+                    // La otra página, fuera de la pantalla: al encogerse hacia el centro asomaba por el lado.
+                    int x = leftIn(row, root);
+                    row.setAlpha(x >= root.getWidth() || x + row.getWidth() <= 0 ? 0f : a);
                 }
                 blur(row, Math.round((1f - a) * blurMax));
             }

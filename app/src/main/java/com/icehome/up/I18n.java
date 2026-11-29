@@ -301,7 +301,7 @@ final class I18n {
         i("kashiplus_cc_coloros_bg", "Background smoothness",
                 "Seconds the background takes to shrink when opening. Higher = slower and smoother. ColorOS uses 0.35.");
         i("kashiplus_cc_outline", "Outline without glass",
-                "With the control center glass off, a thin edge of light around the tiles and a soft inner gloss, like ColorOS. 1 = normal; higher is brighter; 0 turns it off.");
+                "With the control center glass off, a thin edge of light around the tiles, like ColorOS, and the vivid inside of notifications. 1 = normal; higher is brighter; 0 turns it off.");
         i("kashiplus_cc_coloros_back", "Background blur",
                 "How much the background blurs when the control center or notifications open. 1 = HyperOS's own; lower is sharper.");
         i("kashiplus_cc_coloros_dim", "Darken background",

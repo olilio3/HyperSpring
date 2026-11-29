@@ -329,6 +329,7 @@ public final class CcGlass {
             }
             s.lastBlend = list;
             s.miCleared = false;                    // el sistema acaba de ponerle su mezcla
+            if (s.stroked > 0f) s.vivid();
             // Icono de botón: su fondo (encendido/apagado) depende de este estado.
             if (v.getParent() != null && v.getParent().getClass().getName().endsWith("QSTileItemIconView")) {
                 clearIconBackground(v.getParent());
@@ -1550,6 +1551,9 @@ public final class CcGlass {
     private static final float[] STROKE = {0.8f, 180f, 1f, 1f, 1f, 0.06f, 2f,
             0.5f, 0.5f, -0.5f, 1f, 1f, 1f, 0.5f, 0.5f, 0.8f, -0.5f, 1f, 1f, 1f, 0.25f};
     private static Method setStroke;
+    /** Mezcla de las notificaciones de HyperOS 3 (las que le pone a NotificationBackgroundView, modo noche): color y modo. */
+    private static final ArrayList<Point> VIVID = new ArrayList<>(java.util.Arrays.asList(
+            new Point(0xC7CCCCCC, 19), new Point(0x2E525252, 3)));
     private static boolean strokeResolved;
 
     private static Method stroke() {
@@ -1620,12 +1624,21 @@ public final class CcGlass {
                 p[6] = p[6] * dp + 0.5f;
                 for (int i : new int[]{5, 13, 20}) p[i] = Math.min(1f, p[i] * want);
             }
+            vivid();
             try {
                 m.invoke(host, (Object) p);
                 host.invalidate();
             } catch (Throwable t) {
                 setStroke = null;                             // pasa al trazo propio
                 once("contorno", t);
+            }
+        }
+
+        /** Interior vivo como las notificaciones si lleva contorno; si no, la mezcla del sistema. */
+        void vivid() {
+            // Dos colores = ficha sin relleno; con un tercero (SRC_OVER) lleva su color de encendida.
+            if (setStroke != null && lastBlend != null && lastBlend.size() == 2) {
+                miRestore(host, stroked > 0f ? VIVID : lastBlend);
             }
         }
 
@@ -1695,8 +1708,8 @@ public final class CcGlass {
             layout();
             invalidateSelf();
             host.invalidate();
+            outline();                    // antes de syncMiBlur: devuelve la mezcla del sistema, que él puede quitar
             syncMiBlur();
-            outline();
             if (!tracking) track();
         }
 
@@ -2001,10 +2014,6 @@ public final class CcGlass {
 
         @Override
         public void draw(Canvas c) {
-            if (!Tune.ccOn && stroked > 0f) {   // brillo interior, como las notificaciones
-                sheen.setAlpha(Math.round(48f * stroked));
-                c.drawPath(shape, sheen);
-            }
             if (!Tune.ccOn && stroked > 0f && setStroke == null) {   // sin el borde de HyperOS: trazo propio
                 rim.setAlpha(Math.round(255 * Math.min(1f, 0.5f * stroked)));
                 c.drawPath(rimPath, rim);

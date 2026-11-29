@@ -43,7 +43,7 @@ public final class Tune {
             {"kashiplus_cc_dim", "Oscurecer el fondo", 0f, 0.7f, 0.5f, 2, "Cuánto se oscurece la pantalla detrás del centro de control."},
             {"kashiplus_cc_bg_blur", "Desenfoque del fondo", 0f, 1.5f, 1f, 2, "Cuánto se desenfoca la pantalla detrás del centro de control. 1 = como HyperOS, 0 = sin desenfoque."},
             {"#", "Contorno de las fichas"},
-            {"kashiplus_cc_outline", "Contorno sin cristal", 0f, 2f, 1f, 2, "Con el cristal del centro de control apagado, un borde fino de luz alrededor de las fichas y un brillo suave por dentro, como en ColorOS. 1 = normal; más, más brillante; 0 lo quita."},
+            {"kashiplus_cc_outline", "Contorno sin cristal", 0f, 2f, 1f, 2, "Con el cristal del centro de control apagado, un borde fino de luz alrededor de las fichas, como en ColorOS, y el interior vivo de las notificaciones. 1 = normal; más, más brillante; 0 lo quita."},
             {"#", "Apertura ColorOS"},
             {"kashiplus_cc_coloros", "Apertura como ColorOS", 0f, 1f, 0f, -1, "Al abrir el centro de control y las notificaciones, las filas aparecen en ola de arriba abajo con los muelles de ColorOS 16, y el fondo del centro de control se desenfoca enseguida."},
             {"kashiplus_cc_coloros_stag", "Escalonado", 200f, 900f, 450f, 0, "Cuánto tarda cada fila respecto a la de encima. Menos = la ola se nota más y tarda más; más = filas casi a la vez. 450 = ColorOS."},
