@@ -855,7 +855,10 @@ public final class CcGlass {
                         float now = (Float) p.args[0];
                         if (old <= 0.001f && now > 0.001f) {
                             View root = (View) XposedHelpers.callMethod(p.thisObject, "getView");
-                            capture(root);
+                            // Con el cristal apagado nadie usa la foto, y hacerla (y rehacer todas las
+                            // fichas al llegar) caía en plena apertura.
+                            if (Tune.ccOn) capture(root);
+                            else if (root != null) reload(root.getContext());
                             if (root != null) root.postDelayed(new Runnable() {
                                 @Override
                                 public void run() {
@@ -1015,7 +1018,7 @@ public final class CcGlass {
                             captureInFlight = false;
                             bgSoft = soft;
                             bgSoftScale = softScale;
-                            for (Skin s : SKINS.values()) s.backdropChanged();
+                            if (Tune.ccOn) for (Skin s : SKINS.values()) s.backdropChanged();
                             View root = ccRoot != null ? ccRoot.get() : null;
                             if (root != null) root.invalidate();
                             NotifGlass.backdropChanged();
@@ -1108,7 +1111,7 @@ public final class CcGlass {
             public void onViewAttachedToWindow(View v) {
                 WINDOW_STALE.add(v);
                 for (Skin s : SKINS.values()) if (s.host.getRootView() == v) s.syncMiBlur();
-                capture(v);
+                if (Tune.ccOn) capture(v);
             }
 
             @Override
@@ -1126,6 +1129,23 @@ public final class CcGlass {
         } catch (Throwable ignored) {
         }
         return def;
+    }
+
+    /** Solo los ajustes («settings put global» no avisa), pasada la apertura para no frenarla. */
+    private static void reload(final android.content.Context ctx) {
+        if (worker == null) {
+            worker = com.icehome.up.Threads.start("HyperSpring-ccglass", android.os.Process.THREAD_PRIORITY_DEFAULT);
+        }
+        worker.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Tune.load(ctx);
+                } catch (Throwable t) {
+                    once("reload", t);
+                }
+            }
+        }, 1500);
     }
 
     private static Bitmap lastShot;
@@ -1614,6 +1634,8 @@ public final class CcGlass {
             final ViewTreeObserver.OnPreDrawListener pre = new ViewTreeObserver.OnPreDrawListener() {
                 @Override
                 public boolean onPreDraw() {
+                    // Apagado no se dibuja nada; al encender, la captura rehace todas las fichas.
+                    if (!Tune.ccOn) return true;
                     // El mod de Kashi cambia el radio de esquina de sus piezas sin volver a
                     // colocarlas: primero las coloca y luego les pone el radio nuevo (en las
                     // conexiones ampliadas, en cada fotograma de la animación). Si solo se mira al
@@ -1651,6 +1673,8 @@ public final class CcGlass {
 
                 @Override
                 public void onViewDetachedFromWindow(View v) {
+                    // Aún es el de la ventana: si no, las fichas recicladas se quedaban en él.
+                    v.getViewTreeObserver().removeOnPreDrawListener(pre);
                 }
             });
         }

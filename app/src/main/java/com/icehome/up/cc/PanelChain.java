@@ -115,9 +115,13 @@ public final class PanelChain {
                     || m.getParameterTypes()[0] != float.class) continue;
             XposedBridge.hookMethod(m, new XC_MethodHook() {
                 @Override
+                protected boolean skip(Object self) {
+                    return !Tune.coloros && !CC.touched;
+                }
+
+                @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     try {
-                        if (!Tune.coloros && !CC.touched) return;
                         View root = (View) XposedHelpers.callMethod(param.thisObject, "getView");
                         if (root != null) CC.onProgress((Float) param.args[0], root, null);
                     } catch (Throwable t) {
@@ -323,9 +327,13 @@ public final class PanelChain {
             n++;
             XposedBridge.hookMethod(m, new XC_MethodHook() {
                 @Override
+                protected boolean skip(Object self) {
+                    return !Tune.coloros && !SHADE.touched;
+                }
+
+                @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     try {
-                        if (!Tune.coloros && !SHADE.touched) return;
                         float thresh = XposedHelpers.getFloatField(param.thisObject, "expandThresh");
                         ViewGroup s = stack != null ? stack.get() : null;
                         if (s != null && thresh > 1f) SHADE.onProgress((Float) param.args[0] / thresh, s, s);
@@ -359,9 +367,15 @@ public final class PanelChain {
             n += 100;
             XposedBridge.hookMethod(m, new XC_MethodHook() {
                 @Override
+                protected boolean skip(Object self) {
+                    return !SHADE.touched || !Tune.coloros || SHADE.skip;
+                }
+
+                @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     try {
-                        if (SHADE.touched && Tune.coloros && !SHADE.skip) SHADE.apply(false);
+                        // Otra vez la condición: skip() se mira antes del original, que pudo cerrar.
+                        if (SHADE.touched) SHADE.apply(false);
                     } catch (Throwable t) {
                         CcGlass.note("HyperSpring CC: apertura ColorOS (notificaciones) " + t);
                     }
@@ -439,9 +453,14 @@ public final class PanelChain {
     private static void keepReflect() {
         XposedBridge.hookMethod(blurScale, new XC_MethodHook() {
             @Override
+            protected boolean skip(Object self) {
+                return !Tune.coloros || Math.max(reflectCc, reflectShade) <= 0f
+                        || Looper.myLooper() != Looper.getMainLooper() || !blurViews.containsKey(self);
+            }
+
+            @Override
             protected void beforeHookedMethod(MethodHookParam param) {
-                float a = Math.max(reflectCc, reflectShade);
-                if (Tune.coloros && a > 0f && Looper.myLooper() == Looper.getMainLooper() && blurViews.containsKey(param.thisObject)) param.args[0] = a;
+                param.args[0] = Math.max(reflectCc, reflectShade);
             }
         });
     }
@@ -506,7 +525,7 @@ public final class PanelChain {
             if (list != null) lists.add(new WeakReference<>(list));
             else {
                 findLists(root, 0);
-                CcGlass.note("HyperSpring CC: apertura ColorOS con " + lists.size() + " listas de filas");
+                if (lists.isEmpty()) CcGlass.note("HyperSpring CC: apertura ColorOS sin listas de filas");
             }
         }
         // El observador cambia si la ventana se quita y se vuelve a poner: se vuelve a registrar.
@@ -792,7 +811,8 @@ public final class PanelChain {
                 // Todas crecen desde el centro del borde de arriba del panel (como el vídeo de
                 // ColorOS): las de abajo quedan más estrechas y más arriba, y se despliegan hacia
                 // abajo al llegar. Ese es el trapecio. El pivote va en coordenadas de la fila.
-                float rowY = off + row.getTop() + (shade ? baseTy(row, baseOf(row)) + ty : ty);
+                float[] b = shade ? baseOf(row) : null;
+                float rowY = off + row.getTop() + (shade ? baseTy(row, b) + ty : ty);
                 float px = root.getWidth() * 0.5f - leftIn(row, root), py = panelTop - rowY;
                 if (shade) {
                     // HyperOS dibuja las tarjetas sin hacer caso del pivote (crecían desde la esquina
@@ -803,7 +823,6 @@ public final class PanelChain {
                     // Se suma a la de HyperOS (la usa al deslizar una tarjeta para quitarla), como la caída.
                     // HyperOS multiplica su propia escala (la de cerrar) por la nuestra: entra en la
                     // cuenta, o al cerrar las tarjetas se iban a la esquina de la izquierda.
-                    float[] b = baseOf(row);
                     // Al abrir se quita: HyperOS espera a tener la persiana abierta y entonces la lleva
                     // de 0,5 a 1; sumada a la ola, las tarjetas crecían dos veces (el tirón).
                     // Lo mismo su desplazamiento (encoge hacia arriba), menos lo que comparte con el reloj:
@@ -812,11 +831,12 @@ public final class PanelChain {
                     if (e > 0.51f) go();
                     if (e > 0.05f) s *= (float) Math.pow(e, ext - 1f);
                     float total = s * e;
+                    Object panel = ext < 1f ? panelOf(row) : null;
                     float nowTx = row.getTranslationX(), hyperTx = nowTx == b[4] ? nowTx - b[5] : nowTx;
-                    b[5] = px * (1f - total) - (1f - ext) * (extra(row, 1, 0f) - panelValue(row, "slideTransX"));
+                    b[5] = px * (1f - total) - (1f - ext) * (extra(row, 1, 0f) - panelValue(panel, "slideTransX"));
                     b[4] = hyperTx + b[5];
                     row.setTranslationX(b[4]);
-                    ty += py * (1f - total) - (1f - ext) * (extra(row, 2, 0f) - Math.max(0f, panelValue(row, "bigTransY")));
+                    ty += py * (1f - total) - (1f - ext) * (extra(row, 2, 0f) - Math.max(0f, panelValue(panel, "bigTransY")));
                 } else {
                     // ColorOS (PullAnimationProxy.updatePivotXY): pivote en el borde de arriba de
                     // cada fila y a la altura del centro del panel.
@@ -826,7 +846,6 @@ public final class PanelChain {
                 row.setScaleX(s);
                 row.setScaleY(s);
                 if (shade) {
-                    float[] b = baseOf(row);
                     float hyperTy = baseTy(row, b);
                     b[1] = ty;
                     b[0] = hyperTy + ty;
@@ -896,14 +915,35 @@ public final class PanelChain {
         }
     }
 
+    private static Method injector;
     private static boolean noPanelValue;
 
-    /** Un valor de la animación del panel de HyperOS en esa tarjeta (MiuiPanelAnimValueObjectImpl). */
-    private static float panelValue(View row, String field) {
-        if (noPanelValue || extras[0] == null || !extras[0].getDeclaringClass().isInstance(row)) return 0f;
+    /** La animación del panel de HyperOS en esa tarjeta (MiuiPanelAnimValueObjectImpl); null si no la hay. */
+    private static Object panelOf(View row) {
+        if (noPanelValue || extras[0] == null || !extras[0].getDeclaringClass().isInstance(row)) return null;
         try {
-            Object a = XposedHelpers.getObjectField(XposedHelpers.callMethod(row, "getInjector"), "animator");
-            return a == null ? 0f : XposedHelpers.getFloatField(a, field);
+            if (injector == null) {
+                // La declaración de más arriba vale para todas las tarjetas.
+                for (Class<?> c = row.getClass(); c != null; c = c.getSuperclass()) {
+                    try {
+                        injector = c.getDeclaredMethod("getInjector");
+                    } catch (NoSuchMethodException ignored) {
+                    }
+                }
+                injector.setAccessible(true);
+            }
+            return XposedHelpers.getObjectField(injector.invoke(row), "animator");
+        } catch (Throwable t) {
+            noPanelValue = true;
+            CcGlass.note("HyperSpring CC: apertura ColorOS (tarjeta) " + t);
+            return null;
+        }
+    }
+
+    private static float panelValue(Object panel, String field) {
+        if (panel == null || noPanelValue) return 0f;
+        try {
+            return XposedHelpers.getFloatField(panel, field);
         } catch (Throwable t) {
             noPanelValue = true;
             CcGlass.note("HyperSpring CC: apertura ColorOS (tarjeta) " + t);
