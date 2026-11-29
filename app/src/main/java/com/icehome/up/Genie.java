@@ -252,8 +252,8 @@ final class Genie {
      */
     private static final long OPEN_EARLY_MS = 100;
     private static final int OPEN_EARLY_SHOTS = 3;
-    /** Por debajo de esta apertura el genio se va convirtiendo en el rectángulo de MIUI (el icono). Con 0,12 el extremo lejano salía disparado. */
-    private static final float CUP_FADE = 0.35f;
+    /** Por debajo de esta apertura el genio se va convirtiendo en el rectángulo de MIUI (el icono). */
+    private static final float CUP_FADE = 0.12f;
     static volatile boolean live = true;
     /** Resolución automática: baja sola si varias animaciones seguidas van a tirones. Ajuste. */
     static volatile boolean autoQuality = true;
@@ -2076,8 +2076,7 @@ final class Genie {
         out.cur.set(cur);
         out.icon.set(icon);
         out.pw = pw;
-        // Al cerrar, el ancho de arriba se adelanta tan poco como su altura: si no, quedaba una púa.
-        out.lead = 1f / (1f + LEAD * g * lerp(1f, CLOSE_RISE, dir));
+        out.lead = lead;
         out.lag = lag;
         out.radius = radius;
         out.iconMix = iconMix(pw, dir, iconReady);
