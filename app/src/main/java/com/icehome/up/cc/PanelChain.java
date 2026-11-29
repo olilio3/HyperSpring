@@ -306,8 +306,9 @@ public final class PanelChain {
     // ------------------------------------------------------------------ paso de un panel al otro
 
     private static final float SLIDE_STEP = 76f;        // dp entre filas
-    private static final float SLIDE_LAG = 0.018f;      // s de retraso por fila (vídeo de ColorOS 17)
-    /** Por dónde va (en progreso de HyperOS) lo que está a n filas del dedo; SLIDE[0] va pegado a él. */
+    private static final float SLIDE_LAG = 0.03f;       // s de retraso por fila con el dedo (en el vídeo de ColorOS 17, 0,018)
+    private static final float SLIDE_DAMP = 0.68f;      // al soltar: rebote de un 3-4 % (medido)
+    /** Por dónde va (en progreso de HyperOS) lo que está a n filas del dedo. */
     private static final float[] SLIDE = new float[ROWS], SLIDE_V = new float[ROWS];
     private static final WeakHashMap<View, Boolean> SLID = new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, Boolean> UNCLIPPED = new WeakHashMap<>();
@@ -410,20 +411,24 @@ public final class PanelChain {
         Object c = switchRef != null ? switchRef.get() : null;
         if (c == null || slideFailed || Build.VERSION.SDK_INT < 29) return;
         long ns = AnimationUtils.currentAnimationTimeMillis() * 1_000_000L;
-        float goal = progress(c), dt = Math.min(1f / 30f, (ns - slideNs) / 1e9f);
+        float at = progress(c), dt = Math.min(1f / 30f, (ns - slideNs) / 1e9f);
         slideNs = ns;
         float distance = XposedHelpers.getFloatField(c, "switchDistance");
         if (Tune.coloros && switching()) {
             // Sin el salto que HyperOS suma a cada panel.
-            page(c, "notification", (goal - 1f) * distance);
-            page(c, "controlCenter", goal * distance);
+            page(c, "notification", (at - 1f) * distance);
+            page(c, "controlCenter", at * distance);
         }
-        boolean moving = false;
-        SLIDE[0] = goal;
-        for (int i = 1; i < ROWS; i++) {
+        // Suelto, cada fila va a su sitio con su muelle y la velocidad que traía; el de HyperOS no rebota.
+        boolean free = switching() && !(Boolean) XposedHelpers.getObjectField(c, "dragging");
+        float goal = !free ? at : (Boolean) XposedHelpers.getObjectField(c, "toCtrl") ? 0f : 1f;
+        boolean moving = Math.abs(at - goal) > 0.002f;
+        free |= !switching();
+        for (int i = 0; i < ROWS; i++) {
             // Un muelle sin rebote va respuesta/π por detrás de lo que sigue.
+            float resp = free ? 0.34f + 0.035f * i : (float) Math.PI * (0.02f + SLIDE_LAG * i);
             for (float t = 0; t < dt; t += STEP)
-                spring(SLIDE, SLIDE_V, i, goal, (float) Math.PI * SLIDE_LAG * i, 1f, Math.min(STEP, dt - t));
+                spring(SLIDE, SLIDE_V, i, goal, resp, free ? SLIDE_DAMP : 1f, Math.min(STEP, dt - t));
             moving |= off(SLIDE, SLIDE_V, i, goal);
         }
         if (!moving || !Tune.coloros) {
@@ -437,8 +442,8 @@ public final class PanelChain {
             if (stackPath != null) widen(false);
             return;
         }
-        CC.slideRows(distance);
-        SHADE.slideRows(distance);
+        CC.slideRows(at, distance);
+        SHADE.slideRows(at, distance);
     }
 
     private static void page(Object c, String field, float tx) {
@@ -466,7 +471,7 @@ public final class PanelChain {
         }
     }
 
-    private void slideRows(float distance) {
+    private void slideRows(float at, float distance) {
         for (WeakReference<ViewGroup> ref : lists) {
             ViewGroup rv = ref.get();
             if (rv == null || !rv.isShown()) continue;
@@ -489,7 +494,7 @@ public final class PanelChain {
                 if (row.getVisibility() != View.VISIBLE) continue;
                 float far = Math.abs(SLIDE_AT[1] + top(row) + row.getHeight() * 0.5f - slideY) / step;
                 int k = Math.min(ROWS - 2, (int) far);
-                SLIDE_M.setTranslate((mix(SLIDE[k], SLIDE[k + 1], Math.min(1f, far - k)) - SLIDE[0]) * distance, 0f);
+                SLIDE_M.setTranslate((mix(SLIDE[k], SLIDE[k + 1], Math.min(1f, far - k)) - at) * distance, 0f);
                 row.setAnimationMatrix(SLIDE_M);
                 SLID.put(row, true);
             }
