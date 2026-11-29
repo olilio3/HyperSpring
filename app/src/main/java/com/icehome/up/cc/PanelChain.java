@@ -2,6 +2,10 @@ package com.icehome.up.cc;
 
 import android.app.KeyguardManager;
 import android.content.Context;
+import android.graphics.Matrix;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.os.Build;
@@ -90,6 +94,7 @@ public final class PanelChain {
         @Override
         public boolean onPreDraw() {
             try {
+                slideFrame();
                 frame();
             } catch (Throwable t) {
                 // Una vez: corre en cada fotograma y llenaría el registro.
@@ -298,8 +303,204 @@ public final class PanelChain {
 
     private static WeakReference<ViewGroup> stack;
 
+    // ------------------------------------------------------------------ paso de un panel al otro
+
+    private static final float SLIDE_STEP = 76f;        // dp entre filas
+    private static final float SLIDE_LAG = 0.018f;      // s de retraso por fila (vídeo de ColorOS 17)
+    /** Por dónde va (en progreso de HyperOS) lo que está a n filas del dedo; SLIDE[0] va pegado a él. */
+    private static final float[] SLIDE = new float[ROWS], SLIDE_V = new float[ROWS];
+    private static final WeakHashMap<View, Boolean> SLID = new WeakHashMap<>();
+    private static final WeakHashMap<ViewGroup, Boolean> UNCLIPPED = new WeakHashMap<>();
+    private static final WeakHashMap<View, Rect> BOUNDS = new WeakHashMap<>();
+    private static Path stackPath;
+    private static final Matrix SLIDE_M = new Matrix();
+    private static final int[] SLIDE_AT = new int[2];
+    private static WeakReference<Object> switchRef;
+    private static float slideY;
+    private static long slideNs;
+    private static boolean slideFailed;
+
+    private static void installSwitch(ClassLoader cl) {
+        Class<?> c = XposedHelpers.findClassIfExists("com.miui.systemui.shade.ShadeSwitchControllerImpl", cl);
+        Class<?> anim = XposedHelpers.findClassIfExists("com.miui.systemui.shade.ShadeSwitchControllerImpl$progressAnimator$1", cl);
+        int n = 0;
+        if (c != null && anim != null) for (Method m : XposedHelpers.declaredMethods(c)) {
+            final boolean moves = m.getName().equals("performProgressChanged");
+            if (!moves && !m.getName().equals("setSwitching")) continue;
+            n++;
+            XposedBridge.hookMethod(m, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    try {
+                        switchRef = new WeakReference<>(param.thisObject);
+                        boolean on = switching();
+                        if (!moves && (Boolean) param.args[0] && !on)
+                            slideY = (Boolean) XposedHelpers.getObjectField(param.thisObject, "dragging")
+                                    ? XposedHelpers.getFloatField(param.thisObject, "initY") : 0f;
+                        // Parado, el progreso salta a donde empezará el siguiente cambio: no es movimiento.
+                        else if (moves && !on) slideSnap(progress(param.thisObject));
+                        for (PanelChain ch : new PanelChain[]{CC, SHADE}) {
+                            View root = ch.rootRef != null ? ch.rootRef.get() : null;
+                            if (root != null) root.postInvalidateOnAnimation();
+                        }
+                    } catch (Throwable t) {
+                        if (!slideFailed) CcGlass.note("HyperSpring CC: cambio de panel " + t);
+                        slideFailed = true;
+                    }
+                }
+            });
+        }
+        if (n > 0) {
+            Deopt.all(c);
+            Deopt.all(anim);
+        }
+        // Como dos páginas: sin el fundido de HyperOS (al acabar, él los deja opacos).
+        Class<?> fade = XposedHelpers.findClassIfExists("com.miui.systemui.shade.ShadeSwitchControllerImpl$Companion$ALPHA_PROPERTY$1", cl);
+        if (fade != null) for (Method m : XposedHelpers.declaredMethods(fade)) {
+            if (!m.getName().equals("setValue")) continue;
+            XposedBridge.hookMethod(m, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (Tune.coloros && switching() && XposedHelpers.getIntField(param.thisObject, "$r8$classId") == 0)
+                        param.args[1] = 1f;
+                }
+            });
+        }
+        CcGlass.note("HyperSpring CC: cambio de panel ColorOS " + (n == 2 ? "enganchado" : "no encontrado"));
+    }
+
+    private static boolean switching() {
+        Object c = switchRef != null ? switchRef.get() : null;
+        return c != null && !slideFailed && (Boolean) XposedHelpers.getObjectField(c, "switching");
+    }
+
+    /** Mientras dura se escriben las filas de los dos paneles: HyperOS las corre de lado por su cuenta. */
+    private static boolean sliding() {
+        return Tune.coloros && (switching() || !SLID.isEmpty());
+    }
+
+    private static float progress(Object c) {
+        return XposedHelpers.getFloatField(XposedHelpers.getObjectField(c, "progressAnimator"), "_progress");
+    }
+
+    private static void slideSnap(float to) {
+        Arrays.fill(SLIDE, to);
+        Arrays.fill(SLIDE_V, 0f);
+    }
+
+    /** El panel que entra de lado ya está abierto: sin la ola de la apertura. */
+    private void arrive() {
+        Arrays.fill(R, 1f);
+        Arrays.fill(A, 1f);
+        Arrays.fill(S, 1f);
+        Arrays.fill(O, 1f);
+        Arrays.fill(P, 1f);
+        Arrays.fill(H, 1f);
+        Q[0] = 1f;
+        shown = headShown = go = true;
+        showMs = 10_000f;
+    }
+
+    /**
+     * Cambio de panel como ColorOS 17: HyperOS mueve los dos paneles en bloque y aquí cada fila se
+     * retrasa según lo lejos que esté del dedo. Va en la matriz de animación de la vista y no en
+     * translationX: esa la usan HyperOS, la apertura y el gesto de quitar una notificación.
+     */
+    private static void slideFrame() {
+        Object c = switchRef != null ? switchRef.get() : null;
+        if (c == null || slideFailed || Build.VERSION.SDK_INT < 29) return;
+        long ns = AnimationUtils.currentAnimationTimeMillis() * 1_000_000L;
+        float goal = progress(c), dt = Math.min(1f / 30f, (ns - slideNs) / 1e9f);
+        slideNs = ns;
+        float distance = XposedHelpers.getFloatField(c, "switchDistance");
+        if (Tune.coloros && switching()) {
+            // Sin el salto que HyperOS suma a cada panel.
+            page(c, "notification", (goal - 1f) * distance);
+            page(c, "controlCenter", goal * distance);
+        }
+        boolean moving = false;
+        SLIDE[0] = goal;
+        for (int i = 1; i < ROWS; i++) {
+            // Un muelle sin rebote va respuesta/π por detrás de lo que sigue.
+            for (float t = 0; t < dt; t += STEP)
+                spring(SLIDE, SLIDE_V, i, goal, (float) Math.PI * SLIDE_LAG * i, 1f, Math.min(STEP, dt - t));
+            moving |= off(SLIDE, SLIDE_V, i, goal);
+        }
+        if (!moving || !Tune.coloros) {
+            slideSnap(goal);
+            for (View v : SLID.keySet()) v.setAnimationMatrix(null);
+            SLID.clear();
+            for (ViewGroup g : UNCLIPPED.keySet()) g.setClipChildren(true);
+            UNCLIPPED.clear();
+            for (View v : BOUNDS.keySet()) v.setClipBounds(BOUNDS.get(v));
+            BOUNDS.clear();
+            if (stackPath != null) widen(false);
+            return;
+        }
+        CC.slideRows(distance);
+        SHADE.slideRows(distance);
+    }
+
+    private static void page(Object c, String field, float tx) {
+        Object panel = XposedHelpers.getObjectField(XposedHelpers.getObjectField(c, field), "shade");
+        ((View) XposedHelpers.callMethod(panel, "getContainer")).setTranslationX(tx);
+    }
+
+    /** La pila recorta sus tarjetas con su propia forma: se ensancha hacia los lados y luego vuelve a la suya. */
+    private static void widen(boolean on) {
+        ViewGroup s = stack != null ? stack.get() : null;
+        if (s == null) return;
+        Path path = (Path) XposedHelpers.getObjectField(s, "mRoundedClipPath");
+        RectF b = new RectF();
+        path.computeBounds(b, false);
+        // Si HyperOS la rehace a medias, la estrecha es la buena.
+        boolean wide = b.width() > s.getWidth() * 2f;
+        if (on && !wide && !b.isEmpty()) {
+            stackPath = new Path(path);
+            path.addRect(b.left - s.getWidth(), b.top, b.right + s.getWidth(), b.bottom, Path.Direction.CW);
+            s.invalidate();
+        } else if (!on) {
+            if (wide) path.set(stackPath);
+            stackPath = null;
+            s.invalidate();
+        }
+    }
+
+    private void slideRows(float distance) {
+        for (WeakReference<ViewGroup> ref : lists) {
+            ViewGroup rv = ref.get();
+            if (rv == null || !rv.isShown()) continue;
+            // El panel se mueve y recortaría en su borde a las filas que se quedan atrás.
+            for (View v = rv; v.getParent() instanceof ViewGroup; v = (View) v.getParent()) {
+                ViewGroup g = (ViewGroup) v.getParent();
+                if (!g.getClipChildren()) continue;
+                g.setClipChildren(false);
+                UNCLIPPED.put(g, true);
+            }
+            if (rv.getClipBounds() != null) {
+                BOUNDS.put(rv, rv.getClipBounds());
+                rv.setClipBounds(null);
+            }
+            if (shade) widen(true);
+            rv.getLocationInWindow(SLIDE_AT);
+            float step = SLIDE_STEP * rv.getResources().getDisplayMetrics().density;
+            for (int i = 0; i < rv.getChildCount(); i++) {
+                View row = rv.getChildAt(i);
+                if (row.getVisibility() != View.VISIBLE) continue;
+                float far = Math.abs(SLIDE_AT[1] + top(row) + row.getHeight() * 0.5f - slideY) / step;
+                int k = Math.min(ROWS - 2, (int) far);
+                SLIDE_M.setTranslate((mix(SLIDE[k], SLIDE[k + 1], Math.min(1f, far - k)) - SLIDE[0]) * distance, 0f);
+                row.setAnimationMatrix(SLIDE_M);
+                SLID.put(row, true);
+            }
+        }
+        View root = rootRef != null ? rootRef.get() : null;
+        if (root != null) root.postInvalidateOnAnimation();
+    }
+
     /** Notificaciones (cargador de clases de SystemUI). */
     public static void installShade(ClassLoader cl) {
+        installSwitch(cl);
         Class<?> nssl = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout", cl);
         Class<?> sesm = XposedHelpers.findClassIfExists("com.android.systemui.shade.ShadeExpansionStateManager", cl);
         if (nssl == null || sesm == null) return;
@@ -564,6 +765,7 @@ public final class PanelChain {
             fullMs = 0f;
             openNs = System.nanoTime();
             searched = false;
+            if (switching()) arrive();
             // En la pantalla de bloqueo las notificaciones ya se ven antes de bajar la persiana:
             // hacerlas aparecer desde cero sería un parpadeo.
             skip = shade && locked(root.getContext());
@@ -706,7 +908,7 @@ public final class PanelChain {
         headShown = Q[0] >= (quick ? 0.2f : 0.5f);
         showMs += dt * 1000f;
         float gh = headShown ? 1f : 0f, ghs = headShown ? 1f : 0.72f;
-        boolean moving = drag && openDrag || off(Q, QV, 0, goal) || off(P, PV, 0, gp) || off(P, PV, 1, goal);
+        boolean moving = sliding() || drag && openDrag || off(Q, QV, 0, goal) || off(P, PV, 0, gp) || off(P, PV, 1, goal);
         for (int i = 0; i <= ROWS; i++) moving |= Math.abs(C[i]) > 0.5f || Math.abs(CV[i]) > 5f;
         for (float t = 0; t < dt; t += STEP) {
             float h = Math.min(STEP, dt - t);
@@ -808,7 +1010,7 @@ public final class PanelChain {
                 R[i] += V[i] * h;
             }
         }
-        boolean moving = p > closed() && (!go || p < 0.999f) || off(P, PV, 1, bg);
+        boolean moving = p > closed() && sliding() || p > closed() && (!go || p < 0.999f) || off(P, PV, 1, bg);
         // Notificaciones: HyperOS deja las tarjetas casi transparentes mientras baja la persiana y
         // las funde al final. Se sigue mandando un rato tras abrir para tapar ese fundido tardío.
         // Y hasta que su escala llega a 1 (si se suelta antes, las tarjetas dan un saltito).
@@ -926,7 +1128,7 @@ public final class PanelChain {
                     float total = s * e;
                     Object panel = ext < 1f ? panelOf(row) : null;
                     float nowTx = row.getTranslationX(), hyperTx = nowTx == b[4] ? nowTx - b[5] : nowTx;
-                    b[5] = px * (1f - total) - (1f - ext) * (extra(row, 1, 0f) - panelValue(panel, "slideTransX"));
+                    b[5] = px * (1f - total) - (1f - ext) * (extra(row, 1, 0f) - (sliding() ? 0f : panelValue(panel, "slideTransX")));
                     b[4] = hyperTx + b[5];
                     row.setTranslationX(b[4]);
                     ty += py * (1f - total) - (1f - ext) * (extra(row, 2, 0f) - Math.max(0f, panelValue(panel, "bigTransY")));
