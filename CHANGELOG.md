@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.6.0
+
+**New**
+- **ColorOS 17-style switch** between the notifications and the control center, part of **ColorOS-style opening**: the row under your finger leads and the rest follow with a delay that grows with distance, then settle with a small bounce. Both panels move together as two pages, without the HyperOS fade. Not tested with the control center liquid glass on.
+
 ## 3.5.0
 
 **New**
