@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.os.Build;
+import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
@@ -97,6 +98,19 @@ public final class PanelChain {
                 failed = true;
             }
             return true;
+        }
+    };
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** Devuelve las filas a su sitio con el panel ya cerrado. */
+    private final Runnable restLater = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (touched && p <= closed()) apply(true);
+            } catch (Throwable t) {
+                CcGlass.note("HyperSpring CC: apertura ColorOS " + t);
+            }
         }
     };
 
@@ -242,7 +256,7 @@ public final class PanelChain {
     private static final ViewTreeObserver.OnPreDrawListener HEADER_DRAW = new ViewTreeObserver.OnPreDrawListener() {
         @Override
         public boolean onPreDraw() {
-            if (CC.touched && Tune.coloros) CC.header(false);
+            if (CC.touched && Tune.coloros && CC.p > CC.closed()) CC.header(false);
             return true;
         }
     };
@@ -510,7 +524,19 @@ public final class PanelChain {
         p = now;
         if (now <= closed()) {
             // Cerrado: las filas vuelven ya, aunque el panel no se dibuje otra vez (y no corra frame()).
-            if (touched) apply(true);
+            if (touched) {
+                if (shade || !Tune.coloros) apply(true);
+                else {
+                    // El CC aún dibuja algún fotograma tras llegar a 0: con las filas ya en su sitio
+                    // se veía entero un instante. Se quedan transparentes hasta que se va la ventana.
+                    Arrays.fill(A, 0f);
+                    Arrays.fill(AV, 0f);
+                    apply(false);
+                    header(true);
+                    MAIN.removeCallbacks(restLater);
+                    MAIN.postDelayed(restLater, 500);
+                }
+            }
             if (Tune.coloros) reflect(shade, 0f);
         }
         if (skip) return;
@@ -687,7 +713,8 @@ public final class PanelChain {
             boolean moving = ccFrame(dt);
             reflect(false, reflectAmount());
             if (!moving) {
-                if (touched) apply(true);
+                // Cerrado siguen ocultas; las devuelve restLater (ver onProgress).
+                if (touched) apply(p > closed());
                 return;
             }
             apply(false);
@@ -705,12 +732,14 @@ public final class PanelChain {
         float bg = closing ? Math.min(1f, p / 0.3f) : p > 0.02f ? 1f : 0f, rb = closing ? 0.2f : Tune.colorosBg;
         // Origami (Rebound) → rigidez: k = (t − 30)·3,62 + 194, más blando que ColorOS: con la suya
         // las filas llegaban casi juntas y el trapecio apenas se veía.
-        float ka = ((Tune.colorosStag - 30) * 3.62f + 194) * 0.24f * speed * speed;
-        float ca = 2 * damp(0.42f) * (float) Math.sqrt(ka);
+        // Casi sin rebote propio: en una cadena, por debajo de 0,71 de amortiguación cada fila rebota
+        // más que la de encima (con siete, la última se pasaba un 30 %).
+        float ka = ((Tune.colorosStag - 30) * 3.62f + 194) * 0.515f * speed * speed;
+        float ca = 2 * Math.max(0.71f, damp(0.15f)) * (float) Math.sqrt(ka);
         ext += ((closing ? 1f : 0f) - ext) * Math.min(1f, dt / 0.06f);
         for (float t = 0; t < dt; t += STEP) {
             float h = Math.min(STEP, dt - t);
-            spring(R, V, 0, goal0, 0.42f / speed, damp(0.3f), h);
+            spring(R, V, 0, goal0, 0.42f / speed, damp(0.25f), h);
             spring(P, PV, 1, bg, rb, 1f, h);
             for (int i = 1; i < ROWS; i++) {
                 V[i] += (ka * (R[i - 1] - R[i]) - ca * V[i]) * h;
@@ -800,7 +829,9 @@ public final class PanelChain {
                     // Escala desde el 50 %: como las filas de abajo van por detrás, a mitad de la
                     // apertura el panel forma un trapecio (ancho arriba, estrecho abajo).
                     float from = Math.max(0.1f, 1f - (1f - MIN_SCALE) * Tune.colorosTrap);
-                    s = from + (1f - from) * Math.min(r, 1.1f);   // deja asomar el rebote
+                    // El rebote asoma poco y no crece con el trapecio: la escala va desde arriba del
+                    // panel, así que un 10 % de más bajaba la última fila más de 50 dp.
+                    s = r <= 1f ? from + (1f - from) * r : 1f + 0.3f * Math.min(r - 1f, 0.1f);
                     ty = -(1f - Math.min(r, 1.2f)) * drop;
                 } else {
                     // ColorOS (ver ccFrame): la fila n empieza n·caída más arriba y más pequeña.
