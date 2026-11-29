@@ -6,7 +6,7 @@
 
 <p align="center">
   Animations and liquid glass for HyperOS · LSPosed module<br>
-  <b>v3.4.0</b> · <a href="README.es.md">Español</a>
+  <b>v3.5.0</b> · <a href="README.es.md">Español</a>
 </p>
 
 <p align="center">
@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/trailer.mp4"><img src="docs/media/trailer.jpg" width="360" alt="Watch the HyperSpring trailer"></a><br>
-  <b>▶ <a href="docs/media/trailer.mp4">Watch the trailer</a></b>
+  <a href="docs/media/trailer-coloros.mp4"><img src="docs/media/trailer-coloros.jpg" width="360" alt="Watch the HyperSpring trailer"></a><br>
+  <b>▶ <a href="docs/media/trailer-coloros.mp4">Watch the trailer</a></b>
 </p>
 
 ---

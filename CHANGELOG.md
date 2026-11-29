@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.5.0
+
+**New**
+- **ColorOS-style opening** for the control center and the notifications (off by default): rows appear in a top-to-bottom wave with ColorOS 16 springs, and the background shrinks, blurs and dims. Sliders for stagger, speed, bounce, trapezoid, finger tracking, row drop, background depth, blur and dimming.
+- **Tile outline**: with the control center glass off, a thin edge of light goes around the tiles, like ColorOS. **Outline without glass** sets how bright it is (0 turns it off).
+- **Tile material**: a list with HyperOS's own materials (Extra thin, Thin, Regular, Thick and Extra thick). Extra thin is the one notifications use. They look the same in light and dark mode.
+
+**Improvements**
+- With the control center glass off, the background is no longer captured and tiles are not rebuilt, so opening is smoother.
+
+**Fixes**
+- The white fill of glass sliders is clipped to the slider's shape (#55).
+- The icon is opaque in the genie with glass icon themes (#56).
+- iOS 27 notifications on HyperOS 4 (#41). Not tested on every device.
+
 ## 3.4.0
 
 **New**

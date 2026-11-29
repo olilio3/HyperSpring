@@ -6,7 +6,7 @@
 
 <p align="center">
   Animaciones y cristal líquido para HyperOS · módulo LSPosed<br>
-  <b>v3.4.0</b> · <a href="README.md">English</a>
+  <b>v3.5.0</b> · <a href="README.md">English</a>
 </p>
 
 <p align="center">
@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/trailer.mp4"><img src="docs/media/trailer.jpg" width="360" alt="Ver el tráiler de HyperSpring"></a><br>
-  <b>▶ <a href="docs/media/trailer.mp4">Ver el tráiler</a></b>
+  <a href="docs/media/trailer-coloros.mp4"><img src="docs/media/trailer-coloros.jpg" width="360" alt="Ver el tráiler de HyperSpring"></a><br>
+  <b>▶ <a href="docs/media/trailer-coloros.mp4">Ver el tráiler</a></b>
 </p>
 
 ---
