@@ -1432,7 +1432,7 @@ public class SettingsActivity extends Activity {
         c.addView(t);
         c.addView(label(I18n.t("Centro de control y notificaciones", "Control center and notifications")));
         LinearLayout co = card();
-        for (Section s : sections(com.icehome.up.cc.Tune.ITEMS)) if (s.name.equals("Apertura ColorOS")) co.addView(sectionRow(s));
+        for (Section s : sections(com.icehome.up.cc.Tune.ITEMS)) if (s.name.equals("Apertura ColorOS") || s.name.equals("Contorno de las fichas")) co.addView(sectionRow(s));
         c.addView(co);
         if (lock != null) {
             c.addView(label(I18n.t("Pantalla de bloqueo", "Lock screen")));
@@ -1608,7 +1608,7 @@ public class SettingsActivity extends Activity {
         easy.addView(qk);
 
         for (Section s : sections(com.icehome.up.cc.Tune.ITEMS)) {
-            if (s.name.equals("General") || s.name.equals("Apertura ColorOS")) continue;
+            if (s.name.equals("General") || s.name.equals("Apertura ColorOS") || s.name.equals("Contorno de las fichas")) continue;
             adv.addView(label(shortName(I18n.section(s.name))));
             LinearLayout k = card();
             for (Object[] it : s.items) k.addView(settingRow(it));

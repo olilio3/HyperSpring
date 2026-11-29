@@ -78,6 +78,7 @@ final class I18n {
         s("Pausa automática", "Automatic pause");
         s("Carpetas", "Folders");
         s("Apertura ColorOS", "ColorOS opening");
+        s("Contorno de las fichas", "Tile outline");
         s("Menú de atajos", "Shortcut menu");
         s("Cajón de apps", "App drawer");
         s("Función", "Feature");
@@ -299,6 +300,8 @@ final class I18n {
                 "How much the blurred background (HyperOS's advanced-textures reflection) shrinks when the control center or notifications open. ColorOS uses 10 and HyperOS 7.5; 0 turns it off.");
         i("kashiplus_cc_coloros_bg", "Background smoothness",
                 "Seconds the background takes to shrink when opening. Higher = slower and smoother. ColorOS uses 0.35.");
+        i("kashiplus_cc_outline", "Outline without glass",
+                "With the control center glass off, a thin edge of light around the tiles and a soft inner gloss, like ColorOS. 1 = normal; higher is brighter; 0 turns it off.");
         i("kashiplus_cc_coloros_back", "Background blur",
                 "How much the background blurs when the control center or notifications open. 1 = HyperOS's own; lower is sharper.");
         i("kashiplus_cc_coloros_dim", "Darken background",

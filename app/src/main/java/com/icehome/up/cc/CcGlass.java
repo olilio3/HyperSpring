@@ -124,6 +124,8 @@ public final class CcGlass {
     static final float BIO_MAGNIFY = 0.035f;
     /** Tamaño mínimo de una pieza (los iconos sueltos con mezcla no son cristal). */
     static final float MIN_DP = 34f;
+    /** Tamaño mínimo para el contorno, que no necesita sitio para la lente (la píldora de puntos). */
+    static final float EDGE_MIN_DP = 20f;
     static final long ACTIVE_ANIM_MS = 260;
     /**
      * Material nativo de HyperOS 4 (View.setMiGlass). Desactivado: en ROMs de HyperOS 3 que traen
@@ -302,8 +304,11 @@ public final class CcGlass {
     // ---------------------------------------------------------------- piezas por el desenfoque MIUI
     private static void onBlend(View v, ArrayList<?> list) {
         try {
-            if (v instanceof TextView) return;
             if (v.getParent() != null && !ours(v)) return;     // sin padre aún: se decide al colocarse
+            if (v instanceof TextView) {                       // sin cristal (el lápiz): como mucho, contorno
+                apply(v, -1f, false);
+                return;
+            }
             float a = 0f;
             if (list != null) {
                 for (Object o : list) {
@@ -590,6 +595,8 @@ public final class CcGlass {
             v.invalidate();
         }
         s.syncMiBlur();
+        s.outline();
+        if (v instanceof TextView) return best;            // solo lleva contorno: no tapa a nadie
         return sup ? best : Math.max(best, area);
     }
 
@@ -1532,6 +1539,33 @@ public final class CcGlass {
         }
     }
 
+    // ---------------------------------------------------------------- contorno (cristal apagado)
+    /**
+     * Borde de luz de HyperOS 3 (bloom stroke): lo pinta el motor gráfico junto con la propia vista,
+     * así sigue sus escalas y fundidos sin dibujar nada aquí ni capturar el fondo. Es el canto que
+     * le falta al centro de control ColorOS de ModsCenter, que espera el cristal de HyperOS 4.
+     * Valores de BloomStrokeToken.Glass_Stroke_Middle_Dark: grosor (dp), grados, color, ancho de la
+     * curva (dp) y dos focos de luz (posición y color); los índices 5, 13 y 20 son opacidades.
+     */
+    private static final float[] STROKE = {0.8f, 180f, 1f, 1f, 1f, 0.06f, 2f,
+            0.5f, 0.5f, -0.5f, 1f, 1f, 1f, 0.5f, 0.5f, 0.8f, -0.5f, 1f, 1f, 1f, 0.25f};
+    private static Method setStroke;
+    private static boolean strokeResolved;
+
+    private static Method stroke() {
+        if (strokeResolved) return setStroke;
+        strokeResolved = true;
+        try {
+            // Por debajo de 4, HyperOS acepta la llamada pero no pinta nada.
+            Object v = Class.forName("android.os.SystemProperties").getMethod("getInt", String.class, int.class)
+                    .invoke(null, "persist.sys.advanced_visual_release", 0);
+            if ((Integer) v >= 4) setStroke = View.class.getMethod("setMiBloomStroke", float[].class);
+        } catch (Throwable ignored) {
+        }
+        note("HyperSpring CC: contorno " + (setStroke != null ? "de HyperOS" : "propio"));
+        return setStroke;
+    }
+
     // ---------------------------------------------------------------- dibujo propio
     static final class Skin extends Drawable {
         final View host;
@@ -1568,6 +1602,42 @@ public final class CcGlass {
         }
         private int kind = CARD;
         private int w, h;
+        private boolean edged;        // vale para el contorno (más piezas que para el cristal: el lápiz, los puntos)
+        private float stroked;        // intensidad del contorno que lleva puesta (0 = sin contorno)
+
+        /** Pone o quita el contorno si hace falta (solo hace algo cuando cambia). */
+        void outline() {
+            float want = Tune.ccOn || !on || !edged || suppressed || inside() ? 0f : Tune.outline;
+            if (want == stroked) return;
+            stroked = want;
+            invalidateSelf();
+            Method m = stroke();
+            if (m == null) return;
+            float[] p = new float[STROKE.length];             // todo ceros = sin borde
+            if (want > 0f) {
+                System.arraycopy(STROKE, 0, p, 0, p.length);
+                p[0] = p[0] * dp + 0.5f;
+                p[6] = p[6] * dp + 0.5f;
+                for (int i : new int[]{5, 13, 20}) p[i] = Math.min(1f, p[i] * want);
+            }
+            try {
+                m.invoke(host, (Object) p);
+                host.invalidate();
+            } catch (Throwable t) {
+                setStroke = null;                             // pasa al trazo propio
+                once("contorno", t);
+            }
+        }
+
+        /** Dentro de otra ficha (carátula, círculo de un botón): el borde lo lleva la de fuera. */
+        private boolean inside() {
+            for (Object o = host.getParent(); o instanceof View; o = ((View) o).getParent()) {
+                Skin s = SKINS.get((View) o);
+                if (s != null && s.on && s.eligible && !s.suppressed) return true;
+            }
+            return false;
+        }
+
         private ValueAnimator anim;
         private float animTarget = -1;
         private final Path shape = new Path();
@@ -1616,6 +1686,7 @@ public final class CcGlass {
             if (on == v) return;
             on = v;
             invalidateSelf();
+            outline();
         }
 
         void backdropChanged() {
@@ -1625,6 +1696,7 @@ public final class CcGlass {
             invalidateSelf();
             host.invalidate();
             syncMiBlur();
+            outline();
             if (!tracking) track();
         }
 
@@ -1688,11 +1760,13 @@ public final class CcGlass {
             radius = nr;
             setBounds(0, 0, w, h);
             android.util.DisplayMetrics dm = host.getResources().getDisplayMetrics();
-            eligible = w > 0 && h > 0 && Math.min(w, h) >= MIN_DP * dp
+            edged = w > 0 && h > 0 && Math.min(w, h) >= EDGE_MIN_DP * dp
                     && !(w > dm.widthPixels * 0.92f && h > dm.heightPixels * 0.5f)
                     && ours(host)
                     && (strong || strictRadius(host) >= AUTO_MIN_RADIUS_DP * dp);   // nada de cuadrados
-            if (!eligible) return;
+            eligible = edged && Math.min(w, h) >= MIN_DP * dp && !(host instanceof TextView);
+            outline();
+            if (!edged) return;
             report(host, w, h);
             if (host.isAttachedToWindow()) watchRoot(host.getRootView());
             float r = Math.min(radius, Math.min(w, h) / 2f);
@@ -1927,6 +2001,14 @@ public final class CcGlass {
 
         @Override
         public void draw(Canvas c) {
+            if (!Tune.ccOn && stroked > 0f) {   // brillo interior, como las notificaciones
+                sheen.setAlpha(Math.round(48f * stroked));
+                c.drawPath(shape, sheen);
+            }
+            if (!Tune.ccOn && stroked > 0f && setStroke == null) {   // sin el borde de HyperOS: trazo propio
+                rim.setAlpha(Math.round(255 * Math.min(1f, 0.5f * stroked)));
+                c.drawPath(rimPath, rim);
+            }
             if (!Tune.ccOn || !on || suppressed || !eligible || w <= 0 || h <= 0) return;
             float act = currentActive();
             float off = 1f - act;

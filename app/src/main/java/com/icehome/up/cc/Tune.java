@@ -42,6 +42,8 @@ public final class Tune {
             {"#", "Fondo"},
             {"kashiplus_cc_dim", "Oscurecer el fondo", 0f, 0.7f, 0.5f, 2, "Cuánto se oscurece la pantalla detrás del centro de control."},
             {"kashiplus_cc_bg_blur", "Desenfoque del fondo", 0f, 1.5f, 1f, 2, "Cuánto se desenfoca la pantalla detrás del centro de control. 1 = como HyperOS, 0 = sin desenfoque."},
+            {"#", "Contorno de las fichas"},
+            {"kashiplus_cc_outline", "Contorno sin cristal", 0f, 2f, 1f, 2, "Con el cristal del centro de control apagado, un borde fino de luz alrededor de las fichas y un brillo suave por dentro, como en ColorOS. 1 = normal; más, más brillante; 0 lo quita."},
             {"#", "Apertura ColorOS"},
             {"kashiplus_cc_coloros", "Apertura como ColorOS", 0f, 1f, 0f, -1, "Al abrir el centro de control y las notificaciones, las filas aparecen en ola de arriba abajo con los muelles de ColorOS 16, y el fondo del centro de control se desenfoca enseguida."},
             {"kashiplus_cc_coloros_stag", "Escalonado", 200f, 900f, 450f, 0, "Cuánto tarda cada fila respecto a la de encima. Menos = la ola se nota más y tarda más; más = filas casi a la vez. 450 = ColorOS."},
@@ -61,7 +63,7 @@ public final class Tune {
     static volatile float ccBlur = 8f, sat = 1.3f, satButton = 1.2f, tone = 1.1f, white = 0.03f,
             gloss = 34f, edge = 4f, edgeOver = 3.5f, edgeSat = 0.4f, magnify = 0.04f,
             rim = 0.69f, rimGain = 1f, dim = 0.5f, refr = 20f, refrH = 14f, chroma = 1f, fps = 60f,
-            bevel = 0f, fresnel = 0f, shade = 0f, depth = 0f, bgBlur = 1f;
+            bevel = 0f, fresnel = 0f, shade = 0f, depth = 0f, bgBlur = 1f, outline = 1f;
     static volatile int quality = 1;
     static volatile boolean coloros = false;
     static volatile float colorosStag = 450f, colorosDrop = 20f, colorosBlur = 0f, colorosZoom = 20f,
@@ -132,6 +134,7 @@ public final class Tune {
         depth = get(c, "kashiplus_cc_depth", saved);
         quality = Math.round(get(c, "kashiplus_cc_quality", saved));
         fps = get(c, "kashiplus_cc_fps", saved);
+        outline = get(c, "kashiplus_cc_outline", saved);
         coloros = get(c, "kashiplus_cc_coloros", saved) >= 0.5f;
         colorosStag = get(c, "kashiplus_cc_coloros_stag", saved);
         colorosDrop = get(c, "kashiplus_cc_coloros_drop", saved);
