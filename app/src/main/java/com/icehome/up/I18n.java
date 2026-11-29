@@ -299,6 +299,8 @@ final class I18n {
                 "How much the blurred background (HyperOS's advanced-textures reflection) shrinks when the control center or notifications open. ColorOS uses 10 and HyperOS 7.5; 0 turns it off.");
         i("kashiplus_cc_coloros_bg", "Background smoothness",
                 "Seconds the background takes to shrink when opening. Higher = slower and smoother. ColorOS uses 0.35.");
+        i("kashiplus_cc_coloros_back", "Background blur",
+                "How much the background blurs when the control center or notifications open. 1 = HyperOS's own; lower is sharper.");
         i("kashiplus_cc_coloros_dim", "Darken background",
                 "How much the blurred background darkens when the control center or notifications open. 0 turns it off.");
     }

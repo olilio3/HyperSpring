@@ -486,6 +486,33 @@ public final class PanelChain {
         }
     }
 
+    /** Por fondo: {radio de desenfoque de HyperOS, el nuestro}. */
+    private static final WeakHashMap<Object, int[]> radii = new WeakHashMap<>();
+
+    /** Cuánto del desenfoque de HyperOS se deja en el fondo (1 = todo): se le baja el radio máximo. */
+    private static void soften(float part) {
+        Object blend = blendRef != null ? blendRef.get() : null;
+        if (blend == null || softenFailed || part == 1f && radii.isEmpty()) return;
+        try {
+            for (String f : PROVIDERS) {
+                Object prov = XposedHelpers.getObjectField(blend, f);
+                if (prov == null) continue;
+                java.lang.reflect.Field max = prov.getClass().getField("maxRadius");     // público en HyperOS
+                int now = max.getInt(prov);
+                int[] old = radii.get(prov);
+                // Si no es el nuestro, HyperOS lo ha recalculado (densidad, letra): ese es el bueno.
+                int own = old != null && now == old[1] ? old[0] : now;
+                int ours = Math.max(1, Math.round(own * part));
+                if (ours != now) max.setInt(prov, ours);
+                radii.put(prov, new int[]{own, ours});
+            }
+        } catch (Throwable t) {
+            softenFailed = true;
+            CcGlass.note("HyperSpring CC: sin bajar el desenfoque del fondo " + t);
+        }
+    }
+
+    private static boolean softenFailed;
     private static final WeakHashMap<View, Boolean> blurViews = new WeakHashMap<>();
 
     /** HyperOS vuelve a escribir su 7,5 % al acabar de abrir (el fondo daba un salto): manda lo nuestro. */
@@ -510,6 +537,7 @@ public final class PanelChain {
         if (p <= closed() && now > closed()) {
             // Empieza una apertura: la cadena sale de cero y se buscan de nuevo las listas.
             dim(Tune.coloros ? Tune.colorosDim : 0f);
+            soften(Tune.coloros ? Tune.colorosBack : 1f);
             Arrays.fill(R, 0f);
             Arrays.fill(V, 0f);
             for (int i = 0; i < ROWS; i++) S[i] = startScale(i);
@@ -677,7 +705,7 @@ public final class PanelChain {
         shown = show;
         headShown = Q[0] >= (quick ? 0.2f : 0.5f);
         showMs += dt * 1000f;
-        float gh = headShown ? 1f : 0f, ghs = headShown ? 1f : 0.72f, g = shown ? 1f : 0f;
+        float gh = headShown ? 1f : 0f, ghs = headShown ? 1f : 0.72f;
         boolean moving = drag && openDrag || off(Q, QV, 0, goal) || off(P, PV, 0, gp) || off(P, PV, 1, goal);
         for (int i = 0; i <= ROWS; i++) moving |= Math.abs(C[i]) > 0.5f || Math.abs(CV[i]) > 5f;
         for (float t = 0; t < dt; t += STEP) {
@@ -688,14 +716,20 @@ public final class PanelChain {
         moving |= off(H, HV, 0, gh) || off(H, HV, 1, ghs);
         float speed = Tune.colorosSpeed, lag = 450f / Tune.colorosStag;     // 450 = lo de ColorOS
         for (int i = 0; i < ROWS; i++) {
-            float ga = shown && showMs >= i * 45 * lag ? 1f : 0f, gs = shown ? 1f : startScale(i);
+            float ga = shown && showMs >= i * 45 * lag ? 1f : 0f, gs = 1f, gi = 1f;
+            // Ocultas o aún sin su turno: las de abajo esperan un poco más y el trapecio se ve cuando
+            // ya se ven ellas (con todas a la vez, al aparecer ya casi habían crecido).
+            if (!shown || showMs < i * 25 * lag) {
+                gs = startScale(i);
+                gi = 0f;
+            }
             for (float t = 0; t < dt; t += STEP) {
                 float h = Math.min(STEP, dt - t);
                 spring(A, AV, i, ga, (shown ? 0.35f : 0.2f) / speed, 1f, h);
                 spring(S, SV, i, gs, (0.35f + 0.05f * i * lag) / speed, damp(0.25f), h);
-                spring(O, OV, i, g, (0.3f + 0.05f * i * lag) / speed, damp(0.2f), h);
+                spring(O, OV, i, gi, (0.3f + 0.05f * i * lag) / speed, damp(0.2f), h);
             }
-            moving |= off(A, AV, i, ga) || off(S, SV, i, gs) || off(O, OV, i, g);
+            moving |= off(A, AV, i, ga) || off(S, SV, i, gs) || off(O, OV, i, gi);
         }
         // Mientras se cierra, las filas siguen ocultas hasta que el panel acaba; cerrado, a reposo.
         return p > closed() && (moving || !shown || p < 0.999f);
