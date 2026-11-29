@@ -55,10 +55,10 @@ final class GlRenderer {
      * Deformación "genio", en coordenadas de pantalla. Cada fila (s = 0 arriba, 1 abajo) está a
      * n del extremo lejano (0) al cercano al icono (1): con el icono abajo n = s; con el icono
      * arriba la copa se da la vuelta, n = 1 - s ({@code flip}, que pasa de uno a otro sin saltos
-     * según la altura del icono). Su progreso de anchura es k = pw^e(n): e va de g.y (< 1, el
-     * extremo lejano se adelanta al muelle de MIUI) a g.z (> 1, el cercano se queda pegado al
+     * según la altura del icono). Su progreso de anchura k va, en S, de pw^g.y (< 1, el
+     * extremo lejano se adelanta al muelle de MIUI) a pw^g.z (> 1, el cercano se queda pegado al
      * icono). La anchura de la fila va de la del icono a la de la pantalla con k; su centro, del
-     * del muelle hacia el del icono con un peso pw^((g.z - 1)·n²), curva suave sin esquinas (con
+     * del muelle hacia el del icono con un peso que va, también en S, de 1 a pw^(g.z - 1), sin esquinas (con
      * una esquina, al cerrar en diagonal la copa se doblaba como una camiseta). Y la inclinación
      * de la lámpara ({@code bend}, repartida en curva desde el extremo cercano).
      *
@@ -110,9 +110,12 @@ final class GlRenderer {
             + "  float n = mix(s, 1.0 - s, flip);\n"
             // Genio clásico: la misma desaparición cerca del icono (Genie.shape) para salir
             // del icono y volver a él sin saltos.
-            + "  float envc = smoothstep(0.0, 0.12, q);\n"
-            + "  float k = mix(q, pow(q, mix(g.y, g.z, n)), envc);\n"
-            + "  float w = mix(1.0, pow(q, max(g.z - 1.0, 0.0) * n * n), envc);\n"
+            + "  float envc = smoothstep(0.0, 0.35, q);\n"
+            // Los lados van en S (nn), rectos en los dos extremos. Con el exponente repartido por
+            // filas, con fuerza alta la ventana era un tubo con una trompeta de puntas afiladas.
+            + "  float nn = n * n * (3.0 - 2.0 * n);\n"
+            + "  float k = mix(q, mix(pow(q, g.y), pow(q, g.z), nn), envc);\n"
+            + "  float w = mix(1.0, mix(1.0, pow(q, max(g.z - 1.0, 0.0)), nn), envc);\n"
             + "  float c = mix((icon.x + icon.z) * 0.5, (cur.x + cur.z) * 0.5, w);\n"
             + "  c += bend * (1.0 - n) * (1.0 - n);\n"
             + "  float h = mix((icon.z - icon.x) * 0.5, fullHalf, k);\n"
@@ -241,7 +244,8 @@ final class GlRenderer {
             + "    s = clamp((p.y - cur.y) / h, 0.0, 1.0);\n"
             + "    float dx = min((p.x - vE.x) * vD.x, (vE.y - p.x) * vD.y);\n"
             + "    float dy = min(p.y - cur.y, cur.w - p.y);\n"
-            + "    float rad = min(g.w, min(wE * 0.5, h * 0.5));\n"
+            // Como mucho el redondeo de un icono: con la mitad, el extremo estrecho acababa en punta.
+            + "    float rad = min(g.w, min(wE, h) * 0.3);\n"
             + "    d = (dx < rad && dy < rad) ? rad - length(vec2(rad - dx, rad - dy)) : min(dx, dy);\n"
             + "  }\n"
             // Lo que se mueve este punto: mezcla de la velocidad de los bordes según dónde está.
