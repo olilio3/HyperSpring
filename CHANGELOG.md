@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.5
+
+**Improvements**
+- **Glass PIN pad** (#67): bigger, like iOS: the whole pad grows (keys, digits and spacing; **Pad size**, 1.15 by default) and the glass fills more of each key (90 %). Pressing a key sends a wave to the others: nearby keys move away a little and swell, more the closer they are, and spring back; while you drag a key, its neighbours follow it a bit (**Effect on neighbours**; 0 turns it off).
+
 ## 3.7.4
 
 **Improvements**
