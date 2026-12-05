@@ -4,19 +4,24 @@ import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.TextView;
 
 import com.icehome.up.xp.XC_MethodHook;
 import com.icehome.up.xp.XposedBridge;
+import com.icehome.up.xp.XposedHelpers;
 
 import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
@@ -37,8 +42,22 @@ import java.util.WeakHashMap;
  * sola cifra (0-9). La tecla es el primer padre pulsable de cada cifra. Si no hay ninguna, se
  * anota en el registro qué vista era, para poder afinarlo con el registro del usuario.
  *
+ * <p><b>Toques sin depender de «pulsado»:</b> las teclas de HyperOS (MiuiNumPadKey) no pasan por el
+ * estado «pressed» de Android, así que el fondo nunca se enteraba de que las tocabas. Por eso a
+ * cada tecla se le pone además un {@code OnTouchListener} propio. Este listener nunca se queda con
+ * el toque: mira el evento, mueve su efecto y devuelve lo que devolvía el listener que ya hubiera
+ * (o {@code false}), de modo que la tecla sigue escribiendo la cifra, vibrando, etc. El listener
+ * anterior se guarda para devolvérselo a la tecla al apagar el módulo.
+ *
+ * <p><b>Seguir al dedo, con efecto goma:</b> mientras sujetas la tecla y mueves el dedo, la tecla
+ * se desplaza hacia él, pero cada vez menos cuanto más lejos vas (d / (1 + d / máximo)), como un
+ * muelle que se tensa, y el cristal se estira en esa dirección. Al soltar vuelve a su sitio con un
+ * pequeño rebote. Para medir el movimiento se usa {@code getRawX/getRawY} (posición en la
+ * pantalla) y no {@code getX/getY} (posición dentro de la vista): como la propia vista se mueve,
+ * {@code getX} cambiaría con ella y el movimiento se realimentaría en un bucle.
+ *
  * <p>Mira su interruptor en cada vez que aparece el teclado: se enciende y se apaga sin reiniciar
- * la interfaz. En pruebas: no se ha visto en un móvil.
+ * la interfaz. En pruebas: se ha visto en un Redmi con HyperOS 3.
  */
 public final class PinGlass {
 
@@ -46,9 +65,41 @@ public final class PinGlass {
     public static volatile boolean enabled;
     /** Cuánto se ilumina la tecla al pulsarla (0 = nada, 1 = como iOS). */
     public static volatile float light = 1f;
+    /** Tamaño del círculo respecto al lado corto de la tecla (0.4 a 1). */
+    public static volatile float size = 0.72f;
+    /** Cuánto sigue la tecla al dedo (0 = quieta). */
+    public static volatile float follow = 1f;
 
     /** Fondo original de cada tecla decorada (para devolverlo al apagar). El valor no retiene la vista. */
     private static final WeakHashMap<View, WeakReference<Drawable>> ORIGINAL = new WeakHashMap<>();
+    /**
+     * Nuestro listener de toques. Cada tecla lleva el suyo, con el que tenía antes dentro
+     * ({@code prev}), para llamarlo después y devolverlo al apagar. Así no hace falta un mapa
+     * aparte: si el listener anterior retuviera la tecla, un mapa con vistas como clave no la
+     * soltaría nunca. Aquí todo cuelga de la propia tecla y se libera con ella. No captura la
+     * vista: usa la que recibe.
+     */
+    private static final class Wrap implements View.OnTouchListener {
+        final View.OnTouchListener prev;
+
+        Wrap(View.OnTouchListener prev) {
+            this.prev = prev;
+        }
+
+        @Override
+        public boolean onTouch(View v, MotionEvent e) {
+            try {
+                if (enabled) {
+                    Key k = keyGlass(v);
+                    if (k != null) k.touch(v, e);
+                }
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("teclado PIN de cristal (toque)", t);
+            }
+            // false = la tecla sigue haciendo lo suyo (escribir la cifra, vibrar...).
+            return prev != null && prev.onTouch(v, e);
+        }
+    }
     /** Contenedores ya anotados en el registro (uno por clase). */
     private static final java.util.Set<String> NOTED = new java.util.HashSet<>();
 
@@ -104,7 +155,8 @@ public final class PinGlass {
                     }
                 }
             }, 120);
-        } else if (enabled && NOTED.add(g.getClass().getName())) {
+        } else if (enabled && !g.getClass().getName().contains("TextView")
+                && NOTED.add(g.getClass().getName())) {
             com.icehome.up.telon.Log.i("teclado PIN de cristal: sin cifras en " + g.getClass().getName());
         }
     }
@@ -144,12 +196,33 @@ public final class PinGlass {
         return p instanceof View && p != root ? (View) p : digit;
     }
 
-    private static void on(View key) {
-        Drawable bg = key.getBackground();
-        if (bg instanceof Key || (bg instanceof LayerDrawable && ((LayerDrawable) bg).getNumberOfLayers() > 0
-                && ((LayerDrawable) bg).getDrawable(0) instanceof Key)) {
-            return;                                                     // ya lleva cristal
+    /** El cristal de la tecla (fondo directo o capa 0 de un LayerDrawable), o null. */
+    private static Key keyGlass(View v) {
+        Drawable bg = v.getBackground();
+        if (bg instanceof Key) return (Key) bg;
+        if (bg instanceof LayerDrawable && ((LayerDrawable) bg).getNumberOfLayers() > 0) {
+            Drawable d = ((LayerDrawable) bg).getDrawable(0);
+            if (d instanceof Key) return (Key) d;
         }
+        return null;
+    }
+
+    /** Instala nuestro listener de toques conservando el que hubiera. Si no se puede leer, no toca nada. */
+    private static void hookTouch(View key) {
+        try {
+            Object info = XposedHelpers.getObjectField(key, "mListenerInfo");
+            Object cur = info == null ? null : XposedHelpers.getObjectField(info, "mOnTouchListener");
+            if (cur instanceof Wrap) return;                                // ya lleva el nuestro
+            key.setOnTouchListener(new Wrap((View.OnTouchListener) cur));
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN de cristal (listener)", t);
+        }
+    }
+
+    private static void on(View key) {
+        hookTouch(key);
+        if (keyGlass(key) != null) return;                              // ya lleva cristal
+        Drawable bg = key.getBackground();
         ORIGINAL.put(key, new WeakReference<>(bg));
         Key glass = new Key(key.getResources().getDisplayMetrics().density);
         // El cristal debajo; el fondo del tema (si lo hay) encima, tal cual.
@@ -157,6 +230,14 @@ public final class PinGlass {
     }
 
     private static void off(View key) {
+        try {
+            Object info = XposedHelpers.getObjectField(key, "mListenerInfo");
+            Object cur = info == null ? null : XposedHelpers.getObjectField(info, "mOnTouchListener");
+            if (cur instanceof Wrap) key.setOnTouchListener(((Wrap) cur).prev);
+        } catch (Throwable ignored) {
+        }
+        Key k = keyGlass(key);
+        if (k != null) k.release(key);
         if (!ORIGINAL.containsKey(key)) return;
         WeakReference<Drawable> r = ORIGINAL.remove(key);
         key.setBackground(r == null ? null : r.get());
@@ -165,43 +246,235 @@ public final class PinGlass {
     /**
      * El cristal de una tecla: círculo esmerilado (blanco muy suave sobre el fondo, que HyperOS ya
      * desenfoca detrás del teclado) con un canto de luz más fuerte arriba a la izquierda. Al
-     * pulsar se enciende de golpe y al soltar se apaga en 450 ms, como en iOS.
+     * pulsar se enciende de golpe (con una luz bajo el dedo) y al soltar se apaga en 450 ms, como
+     * en iOS. Mientras se sujeta, la tecla puede seguir al dedo con efecto goma.
      */
     static final class Key extends Drawable {
+        private static final OvershootInterpolator BOUNCE = new OvershootInterpolator(1.6f);
+        private static final DecelerateInterpolator DECEL = new DecelerateInterpolator();
+
         private final float dp;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint lightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix lightM = new Matrix();
         private float glow;
         private boolean pressed;
         private ValueAnimator anim;
-        private int lastW = -1, lastH = -1;
+        private float lastR = -1f;
+
+        // Estado del toque (lo mueve el listener)
+        private boolean touching;             // hay un dedo encima (el listener manda, no el estado)
+        private boolean holding;              // dedo encima o rebote de vuelta (la vista está desplazada)
+        private float rawX0, rawY0, baseTx, baseTy;
+        private float offX, offY;             // desplazamiento actual sobre la translación original
+        private float stretch, angle;         // estiramiento (0 a 0.12) y su ángulo en grados
+        private float expand;                 // 0 a 1: el cristal crece un 6 %
+        private float lx, ly;                 // luz: punto del dedo en coordenadas de la vista
+        private WeakReference<View> viewRef;
 
         Key(float dp) {
             this.dp = dp;
             rim.setStyle(Paint.Style.STROKE);
             rim.setStrokeWidth(Math.max(1f, dp));
+            lightPaint.setShader(new RadialGradient(0f, 0f, 1f, 0xFFFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
         }
+
+        private float radius() {
+            Rect b = getBounds();
+            float sz = Math.max(0.4f, Math.min(1f, size));
+            return Math.min(b.width(), b.height()) / 2f * sz;
+        }
+
+        // ---- Toques ----
+
+        void touch(View v, MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    down(v, e);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (touching) move(v, e);
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (touching) up(v);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void down(View v, MotionEvent e) {
+            if (anim != null) anim.cancel();
+            viewRef = new WeakReference<>(v);
+            if (!holding) {                                             // si venía de un rebote, la base ya está guardada
+                baseTx = v.getTranslationX();
+                baseTy = v.getTranslationY();
+            }
+            holding = true;
+            touching = true;
+            rawX0 = e.getRawX();
+            rawY0 = e.getRawY();
+            offX = offY = 0f;
+            stretch = 0f;
+            lx = e.getX();
+            ly = e.getY();
+            glow = 1f;                                                  // se enciende al momento
+            final float e0 = expand;
+            anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(120);
+            anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator va) {
+                    expand = e0 + (1f - e0) * va.getAnimatedFraction();
+                    invalidateSelf();
+                }
+            });
+            anim.start();
+            invalidateSelf();
+        }
+
+        private void move(View v, MotionEvent e) {
+            lx = e.getX();
+            ly = e.getY();
+            float fol = follow;
+            if (fol > 0f) {
+                float max = 0.22f * 2f * radius() * fol;
+                if (max > 0f) {
+                    // Goma: cuanto más lejos del punto inicial, menos se mueve de más.
+                    float dx = e.getRawX() - rawX0, dy = e.getRawY() - rawY0;
+                    offX = dx / (1f + Math.abs(dx) / max);
+                    offY = dy / (1f + Math.abs(dy) / max);
+                    float len = (float) Math.sqrt(offX * offX + offY * offY);
+                    stretch = Math.min(1f, len / max) * 0.12f;
+                    angle = (float) Math.toDegrees(Math.atan2(offY, offX));
+                    v.setTranslationX(baseTx + offX);
+                    v.setTranslationY(baseTy + offY);
+                }
+            }
+            invalidateSelf();
+        }
+
+        private void up(View v) {
+            touching = false;
+            if (anim != null) anim.cancel();
+            final float ox = offX, oy = offY, s0 = stretch, e0 = expand, g0 = glow;
+            anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(450);
+            anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator va) {
+                    float f = va.getAnimatedFraction();
+                    float k = 1f - BOUNCE.getInterpolation(f);          // pasa de 0 y vuelve: el rebote
+                    float d = 1f - DECEL.getInterpolation(f);
+                    offX = ox * k;
+                    offY = oy * k;
+                    stretch = s0 * d;
+                    expand = e0 * d;
+                    glow = g0 * d;
+                    View view = viewRef == null ? null : viewRef.get();
+                    if (view != null && (ox != 0f || oy != 0f)) {
+                        view.setTranslationX(baseTx + offX);
+                        view.setTranslationY(baseTy + offY);
+                    }
+                    invalidateSelf();
+                }
+            });
+            anim.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator a) {
+                    if (!touching) settle();                            // fin o cancelado sin dedo nuevo
+                }
+            });
+            anim.start();
+        }
+
+        /** Deja la vista exactamente en su translación original. */
+        private void settle() {
+            View view = viewRef == null ? null : viewRef.get();
+            if (view != null && holding) {
+                view.setTranslationX(baseTx);
+                view.setTranslationY(baseTy);
+            }
+            offX = offY = 0f;
+            stretch = 0f;
+            expand = 0f;
+            glow = 0f;
+            holding = false;
+            invalidateSelf();
+        }
+
+        /** Al apagar el módulo: corta todo y devuelve la tecla a su sitio. */
+        void release(View v) {
+            touching = false;
+            if (anim != null) anim.cancel();
+            viewRef = new WeakReference<>(v);
+            settle();
+        }
+
+        // ---- Dibujo ----
 
         @Override
         public void draw(Canvas c) {
             Rect b = getBounds();
             int w = b.width(), h = b.height();
             if (w <= 0 || h <= 0) return;
-            float r = Math.min(w, h) / 2f - 2f * dp;
+            float r = radius();
             if (r <= 0f) return;
             float cx = b.exactCenterX(), cy = b.exactCenterY();
-            if (w != lastW || h != lastH) {
-                lastW = w;
-                lastH = h;
-                rim.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r,
-                        new int[]{0x8CFFFFFF, 0x1FFFFFFF, 0x1FFFFFFF, 0x59FFFFFF},
+            float lt = Math.max(0f, Math.min(1.5f, light));
+            float gl = glow * lt;
+            if (r != lastR) {                                           // solo si cambia el tamaño
+                lastR = r;
+                // Canto de luz, en coordenadas locales (centro en 0,0). Los colores van al máximo y
+                // la opacidad del Paint los baja: así al pulsar el canto puede subir de intensidad.
+                rim.setShader(new LinearGradient(-r, -r, r, r,
+                        new int[]{0xFFFFFFFF, 0x38FFFFFF, 0x38FFFFFF, 0xA2FFFFFF},
                         new float[]{0f, 0.4f, 0.6f, 1f}, Shader.TileMode.CLAMP));
             }
-            // Reposo: 12 % de blanco (cristal esmerilado). Pulsada: hasta 12 % + 38 %.
-            float a = 0.12f + 0.38f * glow * Math.max(0f, Math.min(1.5f, light));
+            rim.setAlpha((int) (Math.min(1f, 0.55f * (1f + gl)) * 255f));
+
+            float s = stretch;
+            float grow = 1f + 0.06f * expand;
+            c.save();
+            c.translate(cx, cy);
+            c.scale(grow, grow);
+            if (s > 0f) {
+                c.rotate(angle);
+                c.scale(1f + s, 1f - s / 2f);
+                c.rotate(-angle);
+            }
+            // Reposo: 10 % de blanco (cristal esmerilado). Pulsada: hasta 10 % + 40 %.
+            float a = 0.10f + 0.40f * gl;
             fill.setColor(((int) (Math.min(1f, a) * 255f) << 24) | 0xFFFFFF);
-            c.drawCircle(cx, cy, r, fill);
-            c.drawCircle(cx, cy, r - rim.getStrokeWidth() / 2f, rim);
+            c.drawCircle(0f, 0f, r, fill);
+            if (gl > 0.01f) {
+                // Luz bajo el dedo, recortada al círculo: el degradado es de radio 1 y se escala y mueve.
+                float px = lx - cx, py = ly - cy;                       // dedo respecto al centro
+                // El lienzo está estirado: se lleva el punto del dedo al sistema local.
+                double rad = Math.toRadians(angle);
+                float cos = (float) Math.cos(rad), sin = (float) Math.sin(rad);
+                float ux = (px / grow) * cos + (py / grow) * sin;       // rotar -ángulo
+                float uy = -(px / grow) * sin + (py / grow) * cos;
+                if (s > 0f) {
+                    ux /= 1f + s;
+                    uy /= 1f - s / 2f;
+                }
+                float lx2 = ux * cos - uy * sin, ly2 = ux * sin + uy * cos; // volver a girar +ángulo
+                if (s <= 0f) {
+                    lx2 = px / grow;
+                    ly2 = py / grow;
+                }
+                float lr = 0.9f * r;
+                lightM.setScale(lr, lr);
+                lightM.postTranslate(lx2, ly2);
+                lightPaint.getShader().setLocalMatrix(lightM);
+                lightPaint.setAlpha((int) (Math.min(1f, 0.45f * gl) * 255f));
+                c.drawCircle(0f, 0f, r, lightPaint);
+            }
+            c.drawCircle(0f, 0f, r - rim.getStrokeWidth() / 2f, rim);
+            c.restore();
         }
 
         @Override
@@ -211,6 +484,7 @@ public final class PinGlass {
 
         @Override
         protected boolean onStateChange(int[] state) {
+            if (touching || holding) return false;                      // el listener ya maneja este toque
             boolean p = false;
             for (int s : state) if (s == android.R.attr.state_pressed) p = true;
             if (p == pressed) return false;
@@ -222,7 +496,7 @@ public final class PinGlass {
             } else {
                 anim = ValueAnimator.ofFloat(glow, 0f);
                 anim.setDuration(450);
-                anim.setInterpolator(new DecelerateInterpolator());
+                anim.setInterpolator(DECEL);
                 anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                     @Override
                     public void onAnimationUpdate(ValueAnimator va) {

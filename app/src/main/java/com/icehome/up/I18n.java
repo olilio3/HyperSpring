@@ -198,7 +198,9 @@ final class I18n {
         i("telon_lockclock_opacity", "Colour opacity", "How much of the clock colour (the one you pick in the lock screen editor) shows over the glass. 0 = fully clear glass; 1 = solid clock.");
         i("telon_pin_glass", "Glass PIN pad",
                 "The lock screen PIN keys get a frosted glass circle behind them, like iOS. Your theme is kept: digits and colours stay its own. Experimental.");
-        i("telon_pin_light", "Light on press", "How much a key lights up when you press it; it fades out slowly when you let go, like iOS. 0 removes it.");
+        i("telon_pin_light", "Light on press", "How much a key glows when you press it (the circle brightens and a light appears under your finger); it fades out slowly when you let go, like iOS. 0 removes it.");
+        i("telon_pin_size", "Size", "Size of the glass circle relative to the short side of the key. 1 = fills the whole key.");
+        i("telon_pin_follow", "Follow the finger", "How far the key moves towards your finger while you hold it and drag, with a rubber-band feel. 0 keeps it still.");
         i("telon_notif_glass", "Liquid glass",
                 "The floating notification is glass, like iOS 27: you see what's behind it blurred, with a rim of light. Only the floating one; the shade stays as usual.");
         i("kashiplus_cc_quality", "Quality", "Resolution of the background seen through the glass: 0 low (faster), 1 medium, 2 high (sharper, uses more). Applies on the next capture.");

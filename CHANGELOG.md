@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.1
+
+**Improvements**
+- **Glass PIN pad** (#67): smaller circles (**Size**, 72 % of the key by default), a light that comes from where your finger touches and is easy to see, and keys that follow your finger while you hold them, with a rubber-band feel, stretching towards it and bouncing back when you let go (**Follow finger**; 0 keeps them still). HyperOS keys don't report the pressed state, so the light never turned on before.
+
 ## 3.7.0
 
 **New**
