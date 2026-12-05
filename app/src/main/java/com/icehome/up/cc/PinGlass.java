@@ -77,9 +77,15 @@ public final class PinGlass {
     /** Cuánto se ilumina la tecla al pulsarla (0 = nada, 1 = como iOS). */
     public static volatile float light = 1f;
     /** Tamaño del círculo respecto al lado corto de la tecla (0.4 a 1). */
-    public static volatile float size = 0.72f;
+    public static volatile float size = 0.8f;
     /** Cuánto sigue la tecla al dedo (0 = quieta). */
     public static volatile float follow = 1f;
+    /** Cuánto dobla la gota el fondo (0 = plana, 1 = normal). */
+    public static volatile float refr = 1f;
+    /** Quitar el desenfoque de HyperOS detrás del teclado (lo usa {@link PinBackdrop}). */
+    public static volatile boolean clear = true;
+    /** Cuánto se oscurece el fondo detrás del teclado con el fondo nítido (0 a 0,9). */
+    public static volatile float dim = 0.35f;
 
     /** Sube cuando cambian los ajustes del cristal: cada tecla recrea sus shaders. */
     static volatile int tuneVersion;
@@ -538,7 +544,7 @@ public final class PinGlass {
         private boolean drawGlass(Canvas c, View hv, Bitmap wall, float r, float cx, float cy,
                                   float grow, float gl) {
             float d = 2f * r;
-            GlassLook.Params p = GlassLook.current();
+            GlassLook.Params p = pinParams(r / dp);
             boolean fresh = body == null || r != glassR || glassTune != tuneVersion;
             if (fresh) {
                 // Solo al cambiar el tamaño o los ajustes: crear un shader cuesta.
@@ -577,6 +583,34 @@ public final class PinGlass {
             c.translate(r, r);                          // de vuelta al centro para la luz del dedo
             drawLight(c, r, cx, cy, grow, stretch, gl);
             return true;
+        }
+
+        /**
+         * Ajustes de la lente de la tecla: una gota de cristal, no la franja del centro de control.
+         * Parte de los del cristal y cambia lo que hace falta. {@code rDp} = radio en dp.
+         */
+        private GlassLook.Params pinParams(float rDp) {
+            GlassLook.Params p = GlassLook.current();
+            float k = Math.max(0f, refr);
+            // Lente hasta el centro: GlassLook.body ya la limita a medio lado, que en un círculo es
+            // justo el radio. Así TODO el círculo aumenta y deforma, no solo una franja del borde.
+            p.refrH = rDp;
+            // Cuánto se toma el fondo desde dentro en el canto: 0,6 del radio. Con más, el canto
+            // enseña el fondo muy lejos y la gota parece un agujero; con menos, una lupa plana.
+            p.refr = 0.6f * rDp * k;
+            // Cúpula: con depth > 0 el shader apaga la lente hacia dentro (fade = 0 en el centro) y
+            // abre la dirección desde el centro. Resultado: desplazamiento 0 justo en el centro,
+            // sin agujero ni costura, y máximo en el canto, como una canica.
+            p.depth = 1f;
+            p.bevel = 0f;                       // bisel redondo: la curva reparte por todo el radio
+            p.magnify = 0.10f * k;              // lupa leve de todo el interior
+            p.chroma = 0.6f;                    // algo de arcoíris en el canto, sin pasarse
+            p.white = 0.05f;                    // tinte blanco muy leve
+            p.fresnel = 0.6f;                   // reflejo fino en el canto
+            p.rim = 0.6f;                       // canto más fino que el del centro de control...
+            p.rimGain = 1.4f;                   // ...y más brillante
+            p.edge = 2f;                        // franja de canto estrecha: el centro queda limpio
+            return p;
         }
 
         /** Luz radial bajo el dedo, recortada al círculo. Centro del lienzo en 0,0. */

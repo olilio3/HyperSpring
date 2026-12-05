@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.7.3
+
+**Improvements**
+- **Glass PIN pad** (#67), closer to iOS 26: each key is now a glass drop that magnifies and bends the wallpaper across the whole circle, not only at the edge, with a thin bright rim. Keys are a bit bigger by default (80 %). New **Refraction** slider.
+- **Clear background** behind the PIN pad (on by default): removes HyperOS's blur behind the keys so the glass has something to bend, like iOS. **Dim background** sets how dark it gets.
+
 ## 3.7.2
 
 **Improvements**

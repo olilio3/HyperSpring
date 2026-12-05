@@ -339,6 +339,12 @@ public class MainHook {
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("no se pudo instalar el teclado PIN de cristal", t);
             }
+            // Fondo nítido y poco oscuro detrás del teclado: sin él la gota no tiene qué doblar.
+            try {
+                com.icehome.up.cc.PinBackdrop.install(cl);
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("no se pudo instalar el fondo nítido del PIN", t);
+            }
             onAttach(new WithContext() {
                 @Override
                 public void run(android.content.Context c) {

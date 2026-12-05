@@ -201,6 +201,9 @@ final class I18n {
         i("telon_pin_light", "Light on press", "How much a key glows when you press it (the circle brightens and a light appears under your finger); it fades out slowly when you let go, like iOS. 0 removes it.");
         i("telon_pin_size", "Size", "Size of the glass circle relative to the short side of the key. 1 = fills the whole key.");
         i("telon_pin_follow", "Follow the finger", "How far the key moves towards your finger while you hold it and drag, with a rubber-band feel. 0 keeps it still.");
+        i("telon_pin_refr", "Refraction", "How much each key's glass drop magnifies and bends the wallpaper, like looking at the photo through a marble. 0 makes it flat.");
+        i("telon_pin_clear", "Sharp background", "Removes the blur HyperOS puts behind the keypad so the glass has something to bend, like iOS. Applies the next time the keypad appears.");
+        i("telon_pin_dim", "Darken background", "How much the background behind the keypad is darkened when the sharp background is on. 0 = none; HyperOS uses much more.");
         i("telon_notif_glass", "Liquid glass",
                 "The floating notification is glass, like iOS 27: you see what's behind it blurred, with a rim of light. Only the floating one; the shade stays as usual.");
         i("kashiplus_cc_quality", "Quality", "Resolution of the background seen through the glass: 0 low (faster), 1 medium, 2 high (sharper, uses more). Applies on the next capture.");

@@ -54,8 +54,11 @@ public final class Tune {
             {"#", "Teclado PIN"},
             {"telon_pin_glass", "Teclado PIN de cristal", 0f, 1f, 0f, -1, "Las teclas del PIN de la pantalla de bloqueo llevan detrás un círculo de cristal esmerilado, como en iOS. Respeta tu tema: las cifras y los colores siguen siendo los suyos. En pruebas."},
             {"telon_pin_light", "Luz al pulsar", 0f, 1.5f, 1f, 2, "Cuánto brilla la tecla al pulsarla (el círculo se aclara y aparece una luz bajo el dedo); al soltarla se apaga despacio, como en iOS. 0 la quita."},
-            {"telon_pin_size", "Tamaño", 0.4f, 1f, 0.72f, 2, "Tamaño del círculo de cristal respecto al lado corto de la tecla. 1 = ocupa toda la tecla."},
+            {"telon_pin_size", "Tamaño", 0.4f, 1f, 0.8f, 2, "Tamaño del círculo de cristal respecto al lado corto de la tecla. 1 = ocupa toda la tecla."},
             {"telon_pin_follow", "Seguir al dedo", 0f, 1.5f, 1f, 2, "Cuánto se desplaza la tecla hacia el dedo mientras la sujetas y lo mueves, con efecto goma. 0 la deja quieta."},
+            {"telon_pin_refr", "Refracción", 0f, 1.5f, 1f, 2, "Cuánto aumenta y deforma el fondo la gota de cristal de cada tecla, como mirar la foto a través de una canica. 0 la deja plana."},
+            {"telon_pin_clear", "Fondo nítido", 0f, 1f, 1f, -1, "Quita el desenfoque que HyperOS pone detrás del teclado para que el cristal tenga qué doblar, como en iOS. Se aplica la próxima vez que aparece el teclado."},
+            {"telon_pin_dim", "Oscurecer el fondo", 0f, 0.9f, 0.35f, 2, "Cuánto se oscurece el fondo detrás del teclado cuando está el fondo nítido. 0 = nada; más = más oscuro (HyperOS pone mucho más)."},
     };
 
     /**
@@ -96,6 +99,9 @@ public final class Tune {
         com.icehome.up.cc.PinGlass.light = f(c, "telon_pin_light");
         com.icehome.up.cc.PinGlass.size = f(c, "telon_pin_size");
         com.icehome.up.cc.PinGlass.follow = f(c, "telon_pin_follow");
+        com.icehome.up.cc.PinGlass.refr = f(c, "telon_pin_refr");
+        com.icehome.up.cc.PinGlass.clear = f(c, "telon_pin_clear") >= 0.5f;
+        com.icehome.up.cc.PinGlass.dim = f(c, "telon_pin_dim");
         com.icehome.up.cc.PinGlass.retune();   // el cristal de las teclas se recrea con los ajustes nuevos
         com.icehome.up.cc.LockClock.glass = f(c, "telon_lockclock_glass");
         com.icehome.up.cc.LockClock.edge = f(c, "telon_lockclock_edge");

@@ -1,0 +1,156 @@
+package com.icehome.up.cc;
+
+import com.icehome.up.xp.XC_MethodHook;
+import com.icehome.up.xp.XposedBridge;
+import com.icehome.up.xp.XposedHelpers;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+
+/**
+ * Fondo nítido y poco oscuro detrás del teclado PIN de la pantalla de bloqueo.
+ *
+ * <p>Por qué: las teclas de cristal ({@link PinGlass}) doblan la foto del fondo, pero HyperOS
+ * desenfoca y oscurece mucho el fondo del bouncer (la pantalla del PIN), y un cristal sobre una
+ * mancha borrosa no se ve. iOS deja la foto casi nítida. Se toca en tres sitios de SystemUI de
+ * HyperOS 3 (nombres sacados de un módulo que funciona en este móvil):
+ * <ul>
+ *   <li>{@code KeyguardPanelViewController.needWallPagerBlur}: se devuelve false (sin desenfoque
+ *       del fondo de pantalla).</li>
+ *   <li>{@code KeyguardPanelViewController.setBouncerShowingFraction$default}: su argumento 1 es la
+ *       fracción con la que se desenfoca el fondo del bouncer; se pone a 0.</li>
+ *   <li>{@code ScrimState.BOUNCER.prepare}: tras prepararse, se fija cuánto oscurece el velo de
+ *       detrás ({@code mBehindAlpha}) con el ajuste de oscurecer.</li>
+ * </ul>
+ * Cada uno se engancha por separado: si en otra versión de HyperOS falta uno, se anota y los
+ * demás siguen. Solo actúa con el teclado de cristal activo y «Fondo nítido» encendido; los hooks
+ * leen los ajustes en cada llamada, así que se aplica la próxima vez que aparece el teclado.
+ * Nunca lanzan excepciones: un fallo aquí no puede romper SystemUI.
+ */
+public final class PinBackdrop {
+
+    /** ¿Hay que quitar el desenfoque ahora? Mira dos campos: barato. */
+    private static boolean active() {
+        return PinGlass.enabled && PinGlass.clear;
+    }
+
+    public static void install(ClassLoader cl) {
+        // Cada pieza en su try/catch: si una no existe, las otras siguen.
+        Class<?> panel = null;
+        try {
+            panel = XposedHelpers.findClassIfExists("com.android.keyguard.panel.KeyguardPanelViewController", cl);
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("fondo nítido del PIN (panel)", t);
+        }
+        if (panel == null) {
+            com.icehome.up.telon.Log.i("fondo nítido del PIN: no está KeyguardPanelViewController");
+        } else {
+            hookPanel(panel);
+        }
+        try {
+            hookScrim(cl);
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("fondo nítido del PIN (velo)", t);
+        }
+    }
+
+    private static void hookPanel(Class<?> panel) {
+        boolean blur = false, fraction = false;
+        try {
+            for (Method m : XposedHelpers.declaredMethods(panel)) {
+                if (m.getName().equals("needWallPagerBlur") && m.getParameterTypes().length == 0
+                        && !Modifier.isAbstract(m.getModifiers())) {
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                // Con el resultado puesto, el original ni se ejecuta.
+                                if (active()) p.setResult(Boolean.FALSE);
+                            } catch (Throwable t) {
+                                com.icehome.up.telon.Log.e("fondo nítido del PIN (needWallPagerBlur)", t);
+                            }
+                        }
+                    });
+                    blur = true;
+                }
+            }
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("fondo nítido del PIN (needWallPagerBlur)", t);
+        }
+        if (!blur) com.icehome.up.telon.Log.i("fondo nítido del PIN: no está needWallPagerBlur");
+
+        try {
+            for (Method m : XposedHelpers.declaredMethods(panel)) {
+                if (m.getName().equals("setBouncerShowingFraction$default") && !Modifier.isAbstract(m.getModifiers())) {
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            try {
+                                // Es el método sintético de Kotlin con valores por defecto: el
+                                // argumento 1 es la fracción que gobierna el desenfoque del bouncer.
+                                if (active() && p.args != null && p.args.length > 1 && p.args[1] instanceof Float) {
+                                    p.args[1] = 0f;
+                                }
+                            } catch (Throwable t) {
+                                com.icehome.up.telon.Log.e("fondo nítido del PIN (fracción)", t);
+                            }
+                        }
+                    });
+                    fraction = true;
+                }
+            }
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("fondo nítido del PIN (fracción)", t);
+        }
+        if (!fraction) com.icehome.up.telon.Log.i("fondo nítido del PIN: no está setBouncerShowingFraction$default");
+    }
+
+    private static void hookScrim(ClassLoader cl) {
+        Class<?> scrim = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.phone.ScrimState", cl);
+        if (scrim == null || !scrim.isEnum()) {
+            com.icehome.up.telon.Log.i("fondo nítido del PIN: no está ScrimState");
+            return;
+        }
+        boolean any = false;
+        for (Method m : XposedHelpers.declaredMethods(scrim)) {
+            if (!m.getName().equals("prepare") || Modifier.isAbstract(m.getModifiers())) continue;
+            XposedBridge.hookMethod(m, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam p) {
+                    try {
+                        if (!active() || !(p.thisObject instanceof Enum)) return;
+                        // Cada constante del enum puede tener su propia clase anónima: se
+                        // reconoce por el nombre, no por la clase.
+                        if (!"BOUNCER".equals(((Enum<?>) p.thisObject).name())) return;
+                        float d = Math.max(0f, Math.min(0.9f, PinGlass.dim));
+                        setField(p.thisObject, "mBehindAlpha", d);
+                        setField(p.thisObject, "mBehindTint", 0xFF000000);
+                    } catch (Throwable t) {
+                        com.icehome.up.telon.Log.e("fondo nítido del PIN (velo)", t);
+                    }
+                }
+            });
+            any = true;
+        }
+        if (!any) com.icehome.up.telon.Log.i("fondo nítido del PIN: no está ScrimState.prepare");
+    }
+
+    /** Pone un campo float o int buscándolo también en las clases padre (la constante puede ser una subclase). */
+    private static void setField(Object o, String name, Object value) throws Exception {
+        for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                if (value instanceof Float) f.setFloat(o, (Float) value);
+                else f.setInt(o, (Integer) value);
+                return;
+            } catch (NoSuchFieldException ignored) {
+            }
+        }
+        com.icehome.up.telon.Log.i("fondo nítido del PIN: no está el campo " + name);
+    }
+
+    private PinBackdrop() {
+    }
+}
