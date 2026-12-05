@@ -61,6 +61,9 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
 
 ## Cómo trabajar aquí
 
+- **Reparto de modelos (lo pidió el usuario):** Opus planifica, decide y revisa; **Sonnet programa** (agente `programador`, `.claude/agents/programador.md`); **Haiku hace lo sencillo** (agente `ayudante`: versión, CHANGELOG, README, búsquedas). Dale a Sonnet un plan concreto (qué archivos, qué métodos, qué comportamiento) y revisa su diff y la compilación antes de hacer commit.
+- **Permiso del usuario:** puedes usar adb y manejar su móvil cuando esté conectado (instalar, leer el registro, abrir HyperSpring y los ajustes). **Nunca abras aplicaciones privadas** (mensajes, fotos, banca, cuentas). Tiene omisión de firmas: el APK de depuración se instala encima de sus releases.
+
 - **Listar métodos de clases del launcher:** usa `XposedHelpers.declaredMethods(clase)` y `m.getParameterCount()`, no `clase.getDeclaredMethods()`: este falla entero si un solo método nombra una clase que no existe (pasa con `BaseLauncher` del launcher de Kashi).
 - **Hooks de métodos muy frecuentes:** sobrescribe `XC_MethodHook.skip(thisObject)` para salir sin crear objetos cuando no hay nada que hacer.
 - **`WeakHashMap` con vistas como clave:** el valor nunca debe retener la vista (usa `WeakReference`), y los listeners usan la vista que reciben, no la capturan. Si no, la vista no se libera nunca.
