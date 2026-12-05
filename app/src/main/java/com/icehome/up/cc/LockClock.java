@@ -60,6 +60,10 @@ public final class LockClock {
     // Foto del fondo de bloqueo (desenfocada) y px de la foto por px de pantalla.
     private static volatile Bitmap backdrop;
     private static volatile float backdropScale = 1f;
+    /** Sube con cada captura nueva: así el teclado PIN sabe que debe volver a poner el fondo en su cristal. */
+    static volatile int backdropVersion;
+    /** Hora (uptime) de la última captura buena; si es muy vieja, el teclado PIN pide otra. */
+    private static volatile long backdropTime;
     private static boolean captureBusy;
     private static long lastCapture;
 
@@ -153,11 +157,30 @@ public final class LockClock {
                         if (b == null) return;
                         backdrop = b;
                         backdropScale = 1f / pxPerSample;
+                        backdropTime = android.os.SystemClock.uptimeMillis();
+                        backdropVersion++;
+                        PinGlass.backdropChanged();     // las teclas del PIN se repintan con el fondo nuevo
                         for (ClockView v : new ArrayList<>(VIEWS)) v.requestBake(0);
                     }
                 });
             }
         });
+    }
+
+    /**
+     * El fondo de bloqueo para el cristal del teclado PIN. Se usa esta captura (y no la del propio
+     * bouncer) porque deja fuera la ventana de SystemUI: lo que sale es el fondo de pantalla real,
+     * sin el teclado ya desenfocado encima. Si no hay captura (o tiene más de 30 s) pide otra, y
+     * devuelve la que haya (puede ser null: entonces la tecla usa el dibujo sencillo).
+     */
+    static Bitmap pinBackdrop(View host) {
+        if (backdrop == null || android.os.SystemClock.uptimeMillis() - backdropTime > 30000) capture(host);
+        return backdrop;
+    }
+
+    /** Píxeles del fondo por píxel de pantalla (para {@link #pinBackdrop}). */
+    static float pinBackdropScale() {
+        return backdropScale;
     }
 
     private static boolean dark(Bitmap b) {

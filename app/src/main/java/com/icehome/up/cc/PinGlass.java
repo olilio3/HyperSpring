@@ -9,6 +9,9 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
+import android.graphics.RuntimeShader;
+import android.graphics.Bitmap;
+import android.os.Build;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
@@ -24,6 +27,8 @@ import com.icehome.up.xp.XposedBridge;
 import com.icehome.up.xp.XposedHelpers;
 
 import java.lang.ref.WeakReference;
+import java.util.Collections;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
@@ -56,6 +61,12 @@ import java.util.WeakHashMap;
  * pantalla) y no {@code getX/getY} (posición dentro de la vista): como la propia vista se mueve,
  * {@code getX} cambiaría con ella y el movimiento se realimentaría en un bucle.
  *
+ * <p><b>Cristal líquido de verdad (Android 13+):</b> cada círculo refracta el fondo de la pantalla
+ * de bloqueo con la misma lente que el centro de control ({@link GlassLook}). El fondo sale de la
+ * captura privada de {@link LockClock}, no del bouncer: esa captura excluye la ventana de SystemUI,
+ * así que es el fondo de pantalla real y no el teclado ya desenfocado. Mientras no haya captura (o
+ * si el shader falla) se dibuja el círculo blanco sencillo de antes.
+ *
  * <p>Mira su interruptor en cada vez que aparece el teclado: se enciende y se apaga sin reiniciar
  * la interfaz. En pruebas: se ha visto en un Redmi con HyperOS 3.
  */
@@ -69,6 +80,27 @@ public final class PinGlass {
     public static volatile float size = 0.72f;
     /** Cuánto sigue la tecla al dedo (0 = quieta). */
     public static volatile float follow = 1f;
+
+    /** Sube cuando cambian los ajustes del cristal: cada tecla recrea sus shaders. */
+    static volatile int tuneVersion;
+    /** Si el shader falla una vez, se queda el dibujo sencillo hasta reiniciar la interfaz. */
+    private static volatile boolean shaderBroken;
+    /** Vistas con cristal, para repintarlas cuando llega un fondo nuevo. Débil: no retiene las vistas. */
+    private static final Set<View> DECORATED = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+
+    /** Lo llama telon.Tune.reload tras leer los ajustes. */
+    public static void retune() {
+        tuneVersion++;
+    }
+
+    /** Llega una captura de fondo nueva (hilo principal): se repintan las teclas. */
+    static void backdropChanged() {
+        try {
+            for (View v : new java.util.ArrayList<>(DECORATED)) v.invalidate();
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN de cristal (fondo)", t);
+        }
+    }
 
     /** Fondo original de cada tecla decorada (para devolverlo al apagar). El valor no retiene la vista. */
     private static final WeakHashMap<View, WeakReference<Drawable>> ORIGINAL = new WeakHashMap<>();
@@ -224,7 +256,9 @@ public final class PinGlass {
         if (keyGlass(key) != null) return;                              // ya lleva cristal
         Drawable bg = key.getBackground();
         ORIGINAL.put(key, new WeakReference<>(bg));
-        Key glass = new Key(key.getResources().getDisplayMetrics().density);
+        Key glass = new Key(key.getResources().getDisplayMetrics().density, key);
+        DECORATED.add(key);
+        LockClock.pinBackdrop(key);                                     // que la captura del fondo vaya llegando
         // El cristal debajo; el fondo del tema (si lo hay) encima, tal cual.
         key.setBackground(bg == null ? glass : new LayerDrawable(new Drawable[]{glass, bg}));
     }
@@ -263,6 +297,16 @@ public final class PinGlass {
         private ValueAnimator anim;
         private float lastR = -1f;
 
+        // Cristal de verdad: shaders del cuerpo y del canto, y lo que hace falta para colocarlos.
+        private final WeakReference<View> host;       // la tecla (no la retiene): da su sitio en pantalla
+        private final int[] loc = new int[2];         // reutilizado: nada de objetos nuevos por fotograma
+        private final Paint bodyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint lensPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private RuntimeShader body, lensShader;
+        private float glassR = -1f;
+        private int glassTune = -1, placedVersion = -1;
+        private long lastAsk;                         // última vez que se pidió el fondo desde el fallback
+
         // Estado del toque (lo mueve el listener)
         private boolean touching;             // hay un dedo encima (el listener manda, no el estado)
         private boolean holding;              // dedo encima o rebote de vuelta (la vista está desplazada)
@@ -273,8 +317,9 @@ public final class PinGlass {
         private float lx, ly;                 // luz: punto del dedo en coordenadas de la vista
         private WeakReference<View> viewRef;
 
-        Key(float dp) {
+        Key(float dp, View host) {
             this.dp = dp;
+            this.host = new WeakReference<>(host);
             rim.setStyle(Paint.Style.STROKE);
             rim.setStrokeWidth(Math.max(1f, dp));
             lightPaint.setShader(new RadialGradient(0f, 0f, 1f, 0xFFFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
@@ -433,10 +478,19 @@ public final class PinGlass {
                         new int[]{0xFFFFFFFF, 0x38FFFFFF, 0x38FFFFFF, 0xA2FFFFFF},
                         new float[]{0f, 0.4f, 0.6f, 1f}, Shader.TileMode.CLAMP));
             }
-            rim.setAlpha((int) (Math.min(1f, 0.55f * (1f + gl)) * 255f));
-
             float s = stretch;
             float grow = 1f + 0.06f * expand;
+            View hv = host.get();
+            Bitmap wall = null;
+            if (hv != null) {
+                try {
+                    wall = LockClock.pinBackdrop(hv);
+                } catch (Throwable t) {
+                    wall = null;
+                }
+            }
+            boolean real = Build.VERSION.SDK_INT >= 33 && !shaderBroken && wall != null
+                    && hv != null && c.isHardwareAccelerated();
             c.save();
             c.translate(cx, cy);
             c.scale(grow, grow);
@@ -445,38 +499,112 @@ public final class PinGlass {
                 c.scale(1f + s, 1f - s / 2f);
                 c.rotate(-angle);
             }
-            // Reposo: 10 % de blanco (cristal esmerilado). Pulsada: hasta 10 % + 40 %.
-            float a = 0.10f + 0.40f * gl;
-            fill.setColor(((int) (Math.min(1f, a) * 255f) << 24) | 0xFFFFFF);
-            c.drawCircle(0f, 0f, r, fill);
-            if (gl > 0.01f) {
-                // Luz bajo el dedo, recortada al círculo: el degradado es de radio 1 y se escala y mueve.
-                float px = lx - cx, py = ly - cy;                       // dedo respecto al centro
-                // El lienzo está estirado: se lleva el punto del dedo al sistema local.
-                double rad = Math.toRadians(angle);
-                float cos = (float) Math.cos(rad), sin = (float) Math.sin(rad);
-                float ux = (px / grow) * cos + (py / grow) * sin;       // rotar -ángulo
-                float uy = -(px / grow) * sin + (py / grow) * cos;
-                if (s > 0f) {
-                    ux /= 1f + s;
-                    uy /= 1f - s / 2f;
+            boolean done = false;
+            if (real) {
+                try {
+                    done = drawGlass(c, hv, wall, r, cx, cy, grow, gl);
+                } catch (Throwable t) {
+                    shaderBroken = true;
+                    com.icehome.up.telon.Log.e("teclado PIN de cristal (shader)", t);
                 }
-                float lx2 = ux * cos - uy * sin, ly2 = ux * sin + uy * cos; // volver a girar +ángulo
-                if (s <= 0f) {
-                    lx2 = px / grow;
-                    ly2 = py / grow;
-                }
-                float lr = 0.9f * r;
-                lightM.setScale(lr, lr);
-                lightM.postTranslate(lx2, ly2);
-                lightPaint.getShader().setLocalMatrix(lightM);
-                lightPaint.setAlpha((int) (Math.min(1f, 0.45f * gl) * 255f));
-                c.drawCircle(0f, 0f, r, lightPaint);
             }
-            c.drawCircle(0f, 0f, r - rim.getStrokeWidth() / 2f, rim);
+            if (!done) {
+                if (hv != null) {
+                    // Sin fondo todavía: se pide a LockClock (como mucho una vez por segundo por tecla).
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (now - lastAsk > 1000) {
+                        lastAsk = now;
+                        try {
+                            LockClock.pinBackdrop(hv);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+                // Dibujo sencillo. Reposo: 16 % de blanco. Pulsada: hasta 16 % + 40 %.
+                float a = 0.16f + 0.40f * gl;
+                fill.setColor(((int) (Math.min(1f, a) * 255f) << 24) | 0xFFFFFF);
+                c.drawCircle(0f, 0f, r, fill);
+                drawLight(c, r, cx, cy, grow, s, gl);
+                rim.setAlpha((int) (Math.min(1f, 0.85f * (1f + gl)) * 255f));
+                c.drawCircle(0f, 0f, r - rim.getStrokeWidth() / 2f, rim);
+            }
             c.restore();
         }
 
+        /**
+         * Cristal con refracción. Devuelve false si no se pudo (se usa el dibujo sencillo).
+         * Ya estamos dentro del save/translate/scale/rotate de draw (centro en 0,0).
+         */
+        private boolean drawGlass(Canvas c, View hv, Bitmap wall, float r, float cx, float cy,
+                                  float grow, float gl) {
+            float d = 2f * r;
+            GlassLook.Params p = GlassLook.current();
+            boolean fresh = body == null || r != glassR || glassTune != tuneVersion;
+            if (fresh) {
+                // Solo al cambiar el tamaño o los ajustes: crear un shader cuesta.
+                body = GlassLook.body(p, d, d, r, dp);
+                lensShader = GlassLook.lens(p, d, d, r, dp);
+                bodyPaint.setShader(body);
+                lensPaint.setShader(lensShader);
+                glassR = r;
+                glassTune = tuneVersion;
+                placedVersion = -1;                     // los shaders nuevos aún no tienen fondo
+            }
+            int ver = LockClock.backdropVersion;
+            float scale = LockClock.pinBackdropScale();
+            // Se mira la pantalla en cada fotograma, no solo una vez: al arrastrar la tecla (efecto
+            // goma) cambia lo que hay detrás, y getLocationOnScreen ya incluye su translación.
+            hv.getLocationOnScreen(loc);
+            float ox = (loc[0] + cx - r * grow) * scale;
+            float oy = (loc[1] + cy - r * grow) * scale;
+            float k = scale / grow;                     // al crecer la tecla, cada px cubre menos fondo
+            if (placedVersion != ver) {
+                GlassLook.place(body, wall, ox, oy, k, k);
+                GlassLook.place(lensShader, wall, ox, oy, k, k);
+                placedVersion = ver;
+            } else {
+                GlassLook.move(body, ox, oy, k, k);
+                GlassLook.move(lensShader, ox, oy, k, k);
+            }
+            c.translate(-r, -r);                        // los shaders van de 0 a d: se lleva el origen a la esquina
+            c.drawCircle(r, r, r, bodyPaint);
+            GlassShader.drawRing(c, d, d, r, GlassLook.lensReach(p, d, d, dp), lensPaint);
+            // Brillo al pulsar (en reposo nada: el cristal ya se ve solo).
+            if (gl > 0.01f) {
+                fill.setColor(((int) (Math.min(1f, 0.35f * gl) * 255f) << 24) | 0xFFFFFF);
+                c.drawCircle(r, r, r, fill);
+            }
+            c.translate(r, r);                          // de vuelta al centro para la luz del dedo
+            drawLight(c, r, cx, cy, grow, stretch, gl);
+            return true;
+        }
+
+        /** Luz radial bajo el dedo, recortada al círculo. Centro del lienzo en 0,0. */
+        private void drawLight(Canvas c, float r, float cx, float cy, float grow, float s, float gl) {
+            if (gl <= 0.01f) return;
+            // Luz bajo el dedo: el degradado es de radio 1 y se escala y mueve.
+            float px = lx - cx, py = ly - cy;                       // dedo respecto al centro
+            // El lienzo está estirado: se lleva el punto del dedo al sistema local.
+            double rad = Math.toRadians(angle);
+            float cos = (float) Math.cos(rad), sin = (float) Math.sin(rad);
+            float ux = (px / grow) * cos + (py / grow) * sin;       // rotar -ángulo
+            float uy = -(px / grow) * sin + (py / grow) * cos;
+            if (s > 0f) {
+                ux /= 1f + s;
+                uy /= 1f - s / 2f;
+            }
+            float lx2 = ux * cos - uy * sin, ly2 = ux * sin + uy * cos; // volver a girar +ángulo
+            if (s <= 0f) {
+                lx2 = px / grow;
+                ly2 = py / grow;
+            }
+            float lr = 0.9f * r;
+            lightM.setScale(lr, lr);
+            lightM.postTranslate(lx2, ly2);
+            lightPaint.getShader().setLocalMatrix(lightM);
+            lightPaint.setAlpha((int) (Math.min(1f, 0.45f * gl) * 255f));
+            c.drawCircle(0f, 0f, r, lightPaint);
+        }
         @Override
         public boolean isStateful() {
             return true;

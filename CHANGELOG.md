@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.2
+
+**Improvements**
+- **Glass PIN pad** (#67): the keys are now real liquid glass, like the control center: each circle bends the lock screen wallpaper behind it with the same lens and light rim, and what you see through it moves as you drag the key. Before it was a faint white circle that was hard to see. Idea inspired by the HyperiOS module (by @montfort_1607); no code from it is used.
+
 ## 3.7.1
 
 **Improvements**

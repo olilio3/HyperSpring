@@ -96,6 +96,7 @@ public final class Tune {
         com.icehome.up.cc.PinGlass.light = f(c, "telon_pin_light");
         com.icehome.up.cc.PinGlass.size = f(c, "telon_pin_size");
         com.icehome.up.cc.PinGlass.follow = f(c, "telon_pin_follow");
+        com.icehome.up.cc.PinGlass.retune();   // el cristal de las teclas se recrea con los ajustes nuevos
         com.icehome.up.cc.LockClock.glass = f(c, "telon_lockclock_glass");
         com.icehome.up.cc.LockClock.edge = f(c, "telon_lockclock_edge");
         com.icehome.up.cc.LockClock.refr = f(c, "telon_lockclock_refr");
