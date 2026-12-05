@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.8.0
+
+**Improvements**
+- **Clearer settings**: every option has a clearer name and description. For example, the home toggle "Control center" is now "Control center glass".
+- **Settings in their section**: the shortcut-menu options moved out of the app drawer, and the dock margin moved into Dock.
+- **Simpler PIN pad section** (#67): **Size** and **Center on screen** were removed; both are now automatic.
+
+**Fixes**
+- **Glass sheet on the lock screen**: it showed no glass after 3.7.9. The refraction is back, fading smoothly inward.
+
 ## 3.7.9
 
 **Improvements**

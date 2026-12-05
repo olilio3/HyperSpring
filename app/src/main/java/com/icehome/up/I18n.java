@@ -77,8 +77,9 @@ final class I18n {
         s("Recientes que se doblan", "Bending recents");
         s("Pausa automática", "Automatic pause");
         s("Carpetas", "Folders");
+        s("Dock", "Dock");
         s("Apertura ColorOS", "ColorOS opening");
-        s("Contorno de las fichas", "Tile outline");
+        s("Fichas sin cristal", "Tiles without glass");
         s("Menú de atajos", "Shortcut menu");
         s("Cajón de apps", "App drawer");
         s("Función", "Feature");
@@ -92,11 +93,11 @@ final class I18n {
         s("Interior del cristal", "Inside the glass");
         s("Refracción del borde", "Edge refraction");
         s("Calidad y fluidez", "Quality and smoothness");
-        s("Canto y línea de luz", "Edge and light rim");
+        s("Borde y línea de luz", "Edge and light line");
         s("Fondo", "Background");
         s("Ajustes", "Settings");
 
-        i("icehome_genie_on", "Genie effect when opening and closing apps",
+        i("icehome_genie_on", "Genie when opening and closing apps",
                 "The window comes out of its icon and goes back into it in a cup or genie shape. Applies after restarting the launcher.");
         i("icehome_stack_on", "Widget stack",
                 "Stacked widgets shuffle with a gesture and can be dragged freely. Applies after restarting the launcher.");
@@ -104,51 +105,51 @@ final class I18n {
                 "Open folders get a blurred glass background instead of a flat colour. Applies after restarting the launcher.");
         i("icehome_curtain_on", "Bending recents",
                 "In recents, cards bend the other way depending on how hard you swipe them. Applies after restarting the launcher.");
-        i("icehome_genie_style", "Style",
+        i("icehome_genie_style", "Animation style",
                 "0 = classic genie with a tail. 3 = Depth: no genie; the window comes out of the icon as a tilted sheet (top away, narrower), straightens as it fills the screen and does the same in reverse when closing, with a motion blur trail. Set it with Top narrowing and Motion blur. 8 = HyperOS: the real system animation, drawn by HyperOS; only the speed and bounce set here change (no motion blur). 10 = iOS 27: the app comes out of the icon in miniature, with its screen shape, and grows to fill the screen; the icon side is a little narrower (more with more Strength): bottom for icons at the bottom, top for icons at the top, straight in the middle. The background blur comes from HyperOS advanced textures. Removed styles (1, 2, 4, 5, 6, 7 and 9) are read as iOS 27.");
         i("icehome_push", "Push icons",
                 "When an app opens, the other icons move gently away from it, in step with the window; the farthest ones barely move. When it closes they come back the same way, in reverse. Works with any style. 0 turns it off.");
-        i("icehome_push_wave", "Wave",
+        i("icehome_push_wave", "Icons in a wave",
                 "With Push icons: the icons don't all move at once but one after another, depending on how far they are from the app, like a wave, and settle with a small bounce. 0 moves them all at once, in step with the window.");
-        i("icehome_genie_strength", "Strength",
-                "How much the window bends. 0 is a plain rectangle; 1.8–2.2 looks like Samsung.");
+        i("icehome_genie_strength", "Window distortion",
+                "How much the window distorts when opening or closing (classic and iOS 27 genie styles only). 0 is a plain rectangle; 1.8–2.2 looks like Samsung.");
         i("icehome_depth_taper", "Top narrowing",
                 "Depth only: how much narrower the window looks at the top than at the bottom while it leaves the icon or goes back to it, in %. 0 keeps it straight.");
         i("icehome_depth_blur", "Motion blur",
                 "The trail the window leaves as it moves, like a photo with the shutter open. Higher, more trail. 0 turns it off. iOS 27 doesn't use it. Uses some GPU while the window moves fast.");
-        i("icehome_genie_quality", "Resolution",
+        i("icehome_genie_quality", "Animation resolution",
                 "Sharpness of the animation. Higher looks sharper but uses more GPU; on modest phones, 50–60 %.");
         i("icehome_genie_fps", "Frames per second",
                 "Frame cap for the genie and the curtain. Auto picks an even pace for your screen: 90 on 90 Hz screens, 60 on 120 Hz and 72 on 144 Hz (every other refresh, always steady; more stuttered on many phones). More frames look smoother but use more GPU; if it stutters, try 60.");
-        i("icehome_genie_physics", "Drag physics",
-                "When you close an app with your finger, the window swings like a hanging lamp. 0 keeps it rigid.");
-        i("icehome_genie_live", "Live content",
-                "While opening, the app keeps updating as it grows. Off saves GPU work and the image stays still until the end.");
+        i("icehome_genie_physics", "Swing when closing with your finger",
+                "When you close an app by dragging it with your finger, the window swings like a hanging lamp. 0 keeps it rigid.");
+        i("icehome_genie_live", "Keep the app updating while it opens",
+                "While the window grows out of the icon, the app is captured again so you see it move (loading, videos, animations). Off uses a still capture: less GPU work, but the image stays frozen until the end.");
         i("icehome_press_on", "Icons sink when pressed",
                 "Pressing an icon shrinks it a little and it bounces back when released.");
         i("icehome_wallpaper_zoom", "Wallpaper zoom",
                 "The wallpaper zooms in when an app opens and out when you go back. 0 keeps the HyperOS behaviour.");
-        i("icehome_haptic", "Haptic on arrival",
+        i("icehome_haptic", "Haptic when landing on the icon",
                 "A very soft vibration when the window lands in its icon. 0 turns it off. Follows the system vibration setting.");
-        i("icehome_anim_speed", "Speed",
+        i("icehome_anim_speed", "Open and close speed",
                 "Speed of the open and close animations. Above 1 is faster.");
-        i("icehome_anim_bounce", "Bounce",
+        i("icehome_anim_bounce", "Window bounce",
                 "How far the window overshoots before settling. 0 lands without bouncing.");
-        i("icehome_curtain_strength", "Bend",
+        i("icehome_curtain_strength", "Bend strength",
                 "How much recents cards bend depending on your finger's speed.");
-        i("icehome_curtain_style", "Curtain style",
-                "On: the top stays fixed and the bottom bends, like a stage curtain. Off: the middle bends, like a drape.");
+        i("icehome_curtain_style", "Bend only the bottom",
+                "On: the top of the card stays fixed and only the bottom bends, like a stage curtain. Off: it bends in the middle, like a drape.");
         i("icehome_drawer_on", "HyperOS 4 style drawer",
                 "When the drawer opens, the home screen moves back and blurs little by little, and the categories become glass capsules. Applies after restarting the launcher.");
         i("icehome_drawer_blur", "Drawer blur",
                 "How much the background blurs when the drawer opens; it grows with your finger. 0 uses Xiaomi's blur (if you turned it on in the drawer settings).");
         i("icehome_menu_on", "Springy shortcut menu",
                 "When you long-press an icon, its menu pops out with a bounce and liquid glass. Applies after restarting the launcher.");
-        i("icehome_menu_bounce", "Bounce",
+        i("icehome_menu_bounce", "Menu bounce",
                 "How far the menu overshoots its size as it leaves the icon before settling. 0 keeps the HyperOS behaviour.");
-        i("icehome_menu_glass", "Liquid glass",
+        i("icehome_menu_glass", "Glass in the shortcut menu",
                 "Glass that shows the blurred wallpaper and bends it at the edge, with a highlight on top. Uses the folders' quality, thickness and refraction. Needs a static wallpaper.");
-        i("icehome_folder_blur", "Blur",
+        i("icehome_folder_blur", "Background blur",
                 "How much the content behind an open folder is blurred, in dp.");
         i("icehome_folder_quality", "Glass quality",
                 "How sharp the background seen through the glass is, in %. Higher looks finer but uses more memory; on modest phones, 50–67 %.");
@@ -169,7 +170,7 @@ final class I18n {
 
         i("telon_on", "Curtain when switching screens",
                 "Inside an app, the window coming in or going out tilts with its speed and the one below blurs. Applies after restarting System UI.");
-        i("telon_squeeze_on", "Screen that squeezes on screenshot",
+        i("telon_squeeze_on", "Shrink the screen on screenshot",
                 "When you take a screenshot, the screen sinks inwards and a little to the left, as if you pushed it, and springs back. Like calling Gemini on Pixel phones.");
         i("telon_squeeze_assist", "Squeeze when calling Gemini",
                 "The screen squeezes when you open the assistant (Gemini), with the power button or the corner gesture, and a coloured light fills the frame. Like on Pixel phones.");
@@ -190,7 +191,7 @@ final class I18n {
         i("telon_notif_speed", "Speed", "1 = like iOS 27. Higher is faster.");
         i("telon_notif_blur", "Blur",
                 "The notification starts blurred and sharpens as it grows. 0 turns it off (lighter).");
-        i("telon_lockclock_on", "Glass clock",
+        i("telon_lockclock_on", "Glass clock on the lock screen",
                 "Your lock screen clock (any style from the HyperOS editor) becomes liquid glass, like iOS 26 and HyperOS 4: the digits bend the wallpaper at the edge and shine on the rim. AOD keeps the usual one.");
         i("telon_lockclock_glass", "Rim light", "The thin light line on the edge (in the wallpaper's colour) and the faint shade on left edges. 0 removes it.");
         i("telon_lockclock_edge", "Refraction width", "How many dp from the edge inwards bend the wallpaper. At most half a stroke: the centre stays unbent.");
@@ -199,27 +200,33 @@ final class I18n {
         i("telon_pin_glass", "Glass PIN pad",
                 "The lock screen PIN keys get a frosted glass circle behind them, like iOS. Your theme is kept: digits and colours stay its own. Experimental.");
         i("telon_pin_light", "Light on press", "How much a key glows when you press it (the circle brightens and a light appears under your finger); it fades out slowly when you let go, like iOS. 0 removes it.");
-        i("telon_pin_size", "Size", "Size of the glass circle relative to the short side of the key. 1 = fills the whole key.");
         i("telon_pin_ios", "iOS layout", "Rearranges the keys into a grid of big circles with iOS spacing (3 columns, the 0 centred). Off keeps the HyperOS layout.");
-        i("telon_pin_scale", "Keypad size", "With the iOS layout: size of the circles (1 = 20 % of the screen width, like iOS). Without it: enlarges the whole key block.");
-        i("telon_pin_bloom", "Light on nearby keys", "The light under your finger also reaches the other keys: they glow more on the side facing your finger and their edge shines, like iOS. 0 removes it.");
-        i("telon_pin_follow", "Follow the finger", "How far the key moves towards your finger while you hold it and drag, with a rubber-band feel. 0 keeps it still.");
+        i("telon_pin_scale", "Key size",
+                "With the iOS layout: size of the circles (1 = 20 % of the screen width, like iOS). Without it: enlarges or shrinks the whole block of keys.");
+        i("telon_pin_bloom", "Light on nearby keys",
+                "When you press or drag, the light under your finger also reaches the nearby keys: they glow more on the side facing your finger and their edge shines, like iOS. 0 removes it.");
+        i("telon_pin_follow", "Stretch when dragging",
+                "While you hold a key and move your finger, the key stretches towards it like a rubber band. 0 keeps it still.");
         i("telon_pin_refr", "Refraction", "How much each key's glass drop magnifies and bends the wallpaper, like looking at the photo through a marble. 0 makes it flat.");
         i("telon_pin_clear", "Sharp background", "Removes the blur HyperOS puts behind the keypad so the glass has something to bend, like iOS. Applies the next time the keypad appears.");
         i("telon_pin_dim", "Darken background", "How much the background behind the keypad is darkened when the sharp background is on. 0 = none; HyperOS uses much more.");
-        i("telon_pin_center", "Centre on screen", "Puts the block of keys in the middle of the screen instead of where HyperOS leaves it. Applies when the keypad appears.");
-        i("telon_pin_offset", "Height", "Raises (negative) or lowers the centred keypad, in dp.");
-        i("telon_pin_fps", "Background frames", "Times per second the background is captured again while the keypad is on screen. Raise it with an animated wallpaper; 0 = a single capture (uses less).");
+        i("telon_pin_offset", "Keypad height",
+                "Raises (negative values) or lowers the keypad, in dp. 0 = centred on the screen. Applies when the keypad appears.");
+        i("telon_pin_fps", "Background smoothness (FPS)",
+                "Times per second the background is captured again while the keypad is on screen. Raise it with an animated wallpaper; 0 = a single capture (uses less).");
         i("telon_pin_sheet", "Glass sheet when swiping", "When you swipe up on the lock screen to bring up the PIN keypad, the screen rises like a sheet following your finger, with a liquid glass edge, like iOS 26. Needs the glass PIN pad.");
-        i("telon_notif_glass", "Liquid glass",
+        i("telon_notif_glass", "Glass on floating notifications",
                 "The floating notification is glass, like iOS 27: you see what's behind it blurred, with a rim of light. Only the floating one; the shade stays as usual.");
-        i("kashiplus_cc_quality", "Quality", "Resolution of the background seen through the glass: 0 low (faster), 1 medium, 2 high (sharper, uses more). Applies on the next capture.");
-        i("kashiplus_cc_fps", "Glass FPS", "How many times per second the notification glass is redrawn while it moves. Lower uses less, but the glass lags slightly.");
+        i("kashiplus_cc_quality", "Glass background quality",
+                "Resolution of the background seen through the glass: 0 low (faster), 1 medium, 2 high (sharper, uses more). Applies on the next capture.");
+        i("kashiplus_cc_fps", "Glass smoothness (FPS)",
+                "How many times per second the notification glass is redrawn while it moves. Lower uses less, but the glass lags slightly.");
         i("glass_easy_clear", "Transparency", "Higher: you see more of what is behind. Lower: milkier, more readable glass.");
         i("glass_easy_refr", "Refraction", "How much the background bends at the edge, with its rainbow. 0 leaves it flat.");
         i("glass_easy_rim", "Edge shine", "The line of light running along the glass edge.");
-        i("icehome_light_parallel", "Light parallel animation", "If you open another app while one is closing, the closing one flies to its icon as a rectangle of its colour instead of with the genie (two genies at once stutter on modest phones). 0 off, 1 auto (only if the phone stutters), 2 always.");
-        i("telon_notif_tint", "Glass veil",
+        i("icehome_light_parallel", "Simplify when two animations overlap",
+                "If you open another app while one is still closing, the closing one flies to its icon as a rectangle of its colour instead of with the genie (two genies at once stutter on modest phones). Off = always the genie; Auto = only if the phone stutters; Always = always this way.");
+        i("telon_notif_tint", "Notification glass veil",
                 "A light (or dark, in dark mode) layer over the glass so the text is readable. 0 leaves the glass clearer.");
         i("telon_squeeze_size", "Size",
                 "Size of the screen, in %, at the deepest point. Pixel phones stay at about 97 %, a soft push.");
@@ -252,7 +259,7 @@ final class I18n {
                 "While Game Turbo is boosting a game, HyperSpring pauses itself, to leave all the power to the game.");
         i("icehome_auto_saver", "With battery saver",
                 "With battery saver on, HyperSpring pauses itself. Off by default, in case you keep battery saver on all the time.");
-        i("kashiplus_cc_on", "Glass control center",
+        i("kashiplus_cc_on", "Control center glass",
                 "Control center tiles and buttons become liquid glass. Tested with the ModsCenter iOS control center and the stock HyperOS one.");
         i("kashiplus_cc_blur", "Blur",
                 "How much what you see through the tiles is blurred, in dp.");
@@ -260,12 +267,12 @@ final class I18n {
                 "Colour intensity seen through the large tiles. 1 = unchanged.");
         i("kashiplus_cc_sat_button", "Button saturation",
                 "The same for the small round buttons.");
-        i("kashiplus_cc_tone", "Light",
-                "Glass brightness. Above 1 lightens it; below 1 darkens it.");
+        i("kashiplus_cc_tone", "Glass brightness",
+                "Above 1 lightens the glass; below 1 darkens it.");
         i("kashiplus_cc_white", "White veil",
                 "A very subtle white layer on the glass so text reads better over dark backgrounds.");
-        i("kashiplus_cc_gloss", "Gloss",
-                "A soft reflection at the top of each tile.");
+        i("kashiplus_cc_gloss", "Top reflection",
+                "A soft reflection of light at the top of each tile, like the shine on a drop. 0 turns it off.");
         i("kashiplus_cc_magnify", "Magnifier",
                 "Magnifies what you see through the centre of the tile, like a thick lens.");
         i("kashiplus_cc_refr", "Refraction",
@@ -274,20 +281,20 @@ final class I18n {
                 "How far the refraction reaches inwards from the edge, in dp. Small buttons limit it automatically.");
         i("kashiplus_cc_chroma", "Colour dispersion",
                 "Rainbow-like colour fringing at the corners, like a prism. 0 turns it off.");
-        i("kashiplus_cc_bevel", "Flat bevel",
-                "Shape of the edge lens. 0 = the usual round curve; 1 = flat centre with all the bending right at the edge, like iOS 26. With 1, raise the refraction.");
-        i("kashiplus_cc_fresnel", "White edge line",
-                "A thin white line all around the edge: brightest on the side facing the light and a little softer on the opposite one. 0 turns it off.");
+        i("kashiplus_cc_bevel", "Flat lens (iOS 26 style)",
+                "Shape of the edge lens. 0 = the usual round curve; 1 = the tile's centre stays flat (undistorted) and all the bending is squeezed right at the edge, like iOS 26. With 1, raise the refraction.");
+        i("kashiplus_cc_fresnel", "Thin white outline",
+                "A very thin white thread all around the tile, stronger on the side facing the light and a little softer on the opposite one. 0 turns it off.");
         i("kashiplus_cc_shade", "Inner shadow",
                 "A soft shadow inside the bottom edge, so the glass looks thick. 0 turns it off.");
-        i("kashiplus_cc_depth", "Depth",
+        i("kashiplus_cc_depth", "Domed edge",
                 "The edge lens curves like a dome: what is behind opens outwards from the centre. 0 turns it off.");
-        i("kashiplus_cc_edge", "Lens edge",
-                "Thickness of each tile's lit edge, in dp.");
-        i("kashiplus_cc_edge_over", "Edge colour",
-                "The edge takes the colour of what is just outside the tile, up to this distance in dp.");
-        i("kashiplus_cc_edge_sat", "Edge saturation",
-                "Intensity of the edge colour.");
+        i("kashiplus_cc_edge", "Bright edge thickness",
+                "Width of each tile's lit edge, in dp. 0 removes it.");
+        i("kashiplus_cc_edge_over", "Edge tinted by the background",
+                "The bright edge picks up the colour of what is just outside the tile, up to this distance in dp. More distance, more outside colour on the edge.");
+        i("kashiplus_cc_edge_sat", "Edge tint strength",
+                "How saturated that colour is on the edge.");
         i("kashiplus_cc_rim", "Light rim width",
                 "The bright line running along the edge, in dp.");
         i("kashiplus_cc_rim_gain", "Light rim strength",
@@ -296,17 +303,17 @@ final class I18n {
                 "How much the screen behind the control center is darkened.");
         i("kashiplus_cc_bg_blur", "Background blur",
                 "How much the screen behind the control center is blurred. 1 = like HyperOS, 0 = no blur.");
-        i("kashiplus_cc_coloros", "ColorOS-style opening",
+        i("kashiplus_cc_coloros", "ColorOS-style wave opening",
                 "When the control center and the notifications open, rows appear in a top-to-bottom wave with ColorOS 16 springs, and the control center background blurs right away.");
-        i("kashiplus_cc_coloros_stag", "Stagger",
+        i("kashiplus_cc_coloros_stag", "Wave pace",
                 "How much each row lags the one above. Lower = a more visible, slower wave; higher = rows almost together. 450 = ColorOS.");
-        i("kashiplus_cc_coloros_speed", "Speed",
+        i("kashiplus_cc_coloros_speed", "Row speed",
                 "How fast the rows appear. 1 = ColorOS; lower is slower, higher is faster.");
-        i("kashiplus_cc_coloros_bounce", "Bounce",
+        i("kashiplus_cc_coloros_bounce", "Row bounce",
                 "How far rows overshoot before settling. 1 = ColorOS; 0 turns it off.");
         i("kashiplus_cc_coloros_trap", "Trapezoid effect",
                 "How small rows start, especially the lower ones: that is what makes the trapezoid. 1 = ColorOS; 0 turns it off.");
-        i("kashiplus_cc_coloros_finger", "Finger following",
+        i("kashiplus_cc_coloros_finger", "Follow the finger when opening",
                 "How much the control center moves down with your finger while opening. 1 = ColorOS; 0 keeps it still.");
         i("kashiplus_cc_coloros_drop", "Row drop",
                 "How much higher each row starts than the one above, in dp (control center; in the notifications, each card's drop). ColorOS uses 20.");
@@ -314,15 +321,15 @@ final class I18n {
                 "Rows come in blurred and sharpen, in dp. ColorOS does not have it (0). Costly on modest phones: it can stutter.");
         i("kashiplus_cc_coloros_zoom", "Background depth",
                 "How much the blurred background (HyperOS's advanced-textures reflection) shrinks when the control center or notifications open. ColorOS uses 10 and HyperOS 7.5; 0 turns it off.");
-        i("kashiplus_cc_coloros_bg", "Background smoothness",
+        i("kashiplus_cc_coloros_bg", "Background shrink time",
                 "Seconds the background takes to shrink when opening. Higher = slower and smoother. ColorOS uses 0.35.");
-        i("kashiplus_cc_outline", "Outline without glass",
+        i("kashiplus_cc_outline", "Light border when glass is off",
                 "With the control center glass off, a thin edge of light around the tiles, like ColorOS. 1 = normal; higher is brighter; 0 turns it off, and the material with it.");
-        i("kashiplus_cc_material", "Tile material",
-                "How HyperOS tints the background seen inside the tiles, with the glass off. Extra thin is the one notifications use.");
-        i("kashiplus_cc_coloros_back", "Background blur",
+        i("kashiplus_cc_material", "Tile tint when glass is off",
+                "What tint HyperOS puts on the tiles' background when the glass is off (with the light border on). Stock keeps your own; Extra thin is the one notifications use.");
+        i("kashiplus_cc_coloros_back", "Background blur on opening",
                 "How much the background blurs when the control center or notifications open. 1 = HyperOS's own; lower is sharper.");
-        i("kashiplus_cc_coloros_dim", "Darken background",
+        i("kashiplus_cc_coloros_dim", "Darken background on opening",
                 "How much the blurred background darkens when the control center or notifications open. 0 turns it off.");
     }
 

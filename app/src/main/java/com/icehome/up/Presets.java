@@ -36,8 +36,8 @@ final class Presets {
                     new String[]{"icehome_genie_strength", "1.5", "icehome_anim_speed", "1.4", "icehome_anim_bounce", "0",
                             "icehome_genie_physics", "0.5", "telon_strength", "0.7"}},
             {"Rendimiento", "Performance",
-                    "Para móviles modestos o para gastar menos: menos resolución, sin contenido en vivo y sin desenfoques del telón.",
-                    "For modest phones or to save power: lower resolution, no live content and no curtain blurs.",
+                    "Para móviles modestos o para gastar menos: menos resolución, sin actualizar la app mientras se abre y sin desenfoques del telón.",
+                    "For modest phones or to save power: lower resolution, no app refresh while it opens and no curtain blurs.",
                     new String[]{"icehome_genie_quality", "50", "icehome_genie_live", "0", "icehome_anim_speed", "1.2",
                             "icehome_wallpaper_zoom", "0", "telon_quality", "30", "telon_blur", "0", "telon_bg_blur", "0"}},
     };

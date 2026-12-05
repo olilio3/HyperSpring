@@ -961,7 +961,7 @@ public class SettingsActivity extends Activity {
             }
         }));
         a.addView(holdRow(Icons.RESTART, I18n.t("Reiniciar interfaz del sistema", "Restart System UI"),
-                I18n.t("Telón y centro de control", "Curtain and control center"), new Runnable() {
+                I18n.t("Telón, centro de control, notificaciones y bloqueo", "Curtain, control center, notifications and lock screen"), new Runnable() {
             @Override
             public void run() {
                 restart(true);
@@ -995,6 +995,11 @@ public class SettingsActivity extends Activity {
                 "Animations and liquid glass for HyperOS. Tap a feature to turn it on; hold it to see what it does."), false, c);
     }
 
+    /** Una ficha de la rejilla: icono, ajuste y su nombre. */
+    private static Object[] spec(int icon, Object[] it) {
+        return new Object[]{icon, it, I18n.title(it)};
+    }
+
     /**
      * Funciones de Inicio en rejilla compacta de dos columnas: cada baldosa es una pastilla baja
      * con el icono a la izquierda y el nombre y el estado al lado. La principal (el genio) ocupa
@@ -1002,16 +1007,19 @@ public class SettingsActivity extends Activity {
      * rejilla se despliega qué hace esa función.
      */
     private LinearLayout featuresGrid() {
+        // El nombre de cada ficha es el título del propio ajuste (I18n.title): así la rueda, la
+        // tarjeta de la presentación, el buscador y la página del cristal lo llaman siempre igual.
         Object[][] f = {
-                {Icons.SPARKLE, item(Tune.ITEMS, "icehome_genie_on"), I18n.t("Abrir y cerrar apps", "Opening and closing apps")},
-                {Icons.LAYERS, item(Tune.ITEMS, "icehome_curtain_on"), I18n.t("Recientes que se doblan", "Bending recents")},
-                {Icons.WIDGETS, item(Tune.ITEMS, "icehome_stack_on"), I18n.t("Pila de widgets", "Widget stack")},
-                {Icons.DROP, item(Tune.ITEMS, "icehome_folder_glass_on"), I18n.t("Carpetas de cristal", "Glass folders")},
-                {Icons.CURTAIN, item(com.icehome.up.telon.Tune.ITEMS, "telon_on"), I18n.t("Telón", "Curtain")},
-                {Icons.PHONE, item(com.icehome.up.telon.Tune.ITEMS, "telon_squeeze_on"), I18n.t("Captura que encoge", "Squeezing screenshot")},
-                {Icons.SLIDERS, item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_on"), I18n.t("Centro de control", "Control center")},
-                {Icons.DROP, item(Tune.ITEMS, "icehome_dock_glass_on"), I18n.t("Dock de cristal", "Glass dock")},
-                {Icons.DROP, item(com.icehome.up.telon.Tune.ITEMS, "telon_lockclock_on"), I18n.t("Reloj de cristal", "Glass clock")},
+                spec(Icons.SPARKLE, item(Tune.ITEMS, "icehome_genie_on")),
+                spec(Icons.LAYERS, item(Tune.ITEMS, "icehome_curtain_on")),
+                spec(Icons.WIDGETS, item(Tune.ITEMS, "icehome_stack_on")),
+                spec(Icons.DROP, item(Tune.ITEMS, "icehome_folder_glass_on")),
+                spec(Icons.DROP, item(Tune.ITEMS, "icehome_dock_glass_on")),
+                spec(Icons.CURTAIN, item(com.icehome.up.telon.Tune.ITEMS, "telon_on")),
+                spec(Icons.PHONE, item(com.icehome.up.telon.Tune.ITEMS, "telon_squeeze_on")),
+                spec(Icons.SLIDERS, item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_on")),
+                spec(Icons.SLIDERS, item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_coloros")),
+                spec(Icons.DROP, item(com.icehome.up.telon.Tune.ITEMS, "telon_lockclock_on")),
         };
         featureTiles.clear();
         featureSpecs = f;
@@ -1371,16 +1379,16 @@ public class SettingsActivity extends Activity {
     LinearLayout featuresCard() {
         LinearLayout f = card();
         f.setTag(Motion.CASCADE);
-        f.addView(toggleRow(Icons.SPARKLE, item(Tune.ITEMS, "icehome_genie_on"), I18n.t("Abrir y cerrar apps", "Opening and closing apps")));
-        f.addView(toggleRow(Icons.LAYERS, item(Tune.ITEMS, "icehome_curtain_on"), I18n.t("Recientes que se doblan al deslizarlas", "Recents that bend as you swipe")));
-        f.addView(toggleRow(Icons.WIDGETS, item(Tune.ITEMS, "icehome_stack_on"), I18n.t("Pila de widgets con baraja", "Shuffling widget stack")));
-        f.addView(toggleRow(Icons.DROP, item(Tune.ITEMS, "icehome_folder_glass_on"), I18n.t("Cristal en las carpetas", "Glass folders")));
-        f.addView(toggleRow(Icons.DROP, item(Tune.ITEMS, "icehome_dock_glass_on"), I18n.t("Dock de cristal", "Glass dock")));
-        f.addView(toggleRow(Icons.CURTAIN, item(com.icehome.up.telon.Tune.ITEMS, "telon_on"), I18n.t("Telón al cambiar de pantalla", "Curtain when switching screens")));
-        f.addView(toggleRow(Icons.PHONE, item(com.icehome.up.telon.Tune.ITEMS, "telon_squeeze_on"), I18n.t("Pantalla que se encoge al hacer una captura", "Screen that squeezes on screenshot")));
-        f.addView(toggleRow(Icons.SLIDERS, item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_on"), I18n.t("Cristal en el centro de control", "Glass control center")));
-        f.addView(toggleRow(Icons.SLIDERS, item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_coloros"), I18n.t("Centro de control y notificaciones como ColorOS", "ColorOS-style control center and notifications")));
-        f.addView(toggleRow(Icons.DROP, item(com.icehome.up.telon.Tune.ITEMS, "telon_lockclock_on"), I18n.t("Reloj de cristal en la pantalla de bloqueo", "Glass clock on the lock screen")));
+        f.addView(toggleRow(Icons.SPARKLE, item(Tune.ITEMS, "icehome_genie_on")));
+        f.addView(toggleRow(Icons.LAYERS, item(Tune.ITEMS, "icehome_curtain_on")));
+        f.addView(toggleRow(Icons.WIDGETS, item(Tune.ITEMS, "icehome_stack_on")));
+        f.addView(toggleRow(Icons.DROP, item(Tune.ITEMS, "icehome_folder_glass_on")));
+        f.addView(toggleRow(Icons.DROP, item(Tune.ITEMS, "icehome_dock_glass_on")));
+        f.addView(toggleRow(Icons.CURTAIN, item(com.icehome.up.telon.Tune.ITEMS, "telon_on")));
+        f.addView(toggleRow(Icons.PHONE, item(com.icehome.up.telon.Tune.ITEMS, "telon_squeeze_on")));
+        f.addView(toggleRow(Icons.SLIDERS, item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_on")));
+        f.addView(toggleRow(Icons.SLIDERS, item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_coloros")));
+        f.addView(toggleRow(Icons.DROP, item(com.icehome.up.telon.Tune.ITEMS, "telon_lockclock_on")));
         return f;
     }
 
@@ -1399,7 +1407,7 @@ public class SettingsActivity extends Activity {
         // tiene página: va aquí como interruptor, para que el launcher tenga todas sus funciones.
         c.addView(label(I18n.t("Widgets", "Widgets")));
         LinearLayout wg = card();
-        wg.addView(toggleRow(Icons.WIDGETS, item(Tune.ITEMS, "icehome_stack_on"), I18n.t("Pila de widgets", "Widget stack")));
+        wg.addView(toggleRow(Icons.WIDGETS, item(Tune.ITEMS, "icehome_stack_on")));
         c.addView(wg);
         return page(I18n.t("Escritorio", "Launcher"), I18n.t("Lo que pasa en la pantalla de inicio: abrir apps, recientes, carpetas y widgets.",
                 "What happens on your home screen: opening apps, recents, folders and widgets."), false, c);
@@ -1436,7 +1444,7 @@ public class SettingsActivity extends Activity {
         c.addView(t);
         c.addView(label(I18n.t("Centro de control y notificaciones", "Control center and notifications")));
         LinearLayout co = card();
-        for (Section s : sections(com.icehome.up.cc.Tune.ITEMS)) if (s.name.equals("Apertura ColorOS") || s.name.equals("Contorno de las fichas")) co.addView(sectionRow(s));
+        for (Section s : sections(com.icehome.up.cc.Tune.ITEMS)) if (s.name.equals("Apertura ColorOS") || s.name.equals("Fichas sin cristal")) co.addView(sectionRow(s));
         c.addView(co);
         if (lock != null) {
             c.addView(label(I18n.t("Pantalla de bloqueo", "Lock screen")));
@@ -1467,8 +1475,8 @@ public class SettingsActivity extends Activity {
                     }
                 }));
         c.addView(gl);
-        return page(I18n.t("Sistema", "System"), I18n.t("El telón al cambiar de pantalla, la captura y el cristal del centro de control.",
-                "The curtain between screens, the screenshot and the control center glass."), false, c);
+        return page(I18n.t("Sistema", "System"), I18n.t("El telón al cambiar de pantalla, la captura, las notificaciones, la pantalla de bloqueo y el centro de control.",
+                "The curtain between screens, the screenshot, notifications, the lock screen and the control center."), false, c);
     }
 
     // ---------------------------------------------------------------- cristal líquido
@@ -1613,7 +1621,7 @@ public class SettingsActivity extends Activity {
         easy.addView(qk);
 
         for (Section s : sections(com.icehome.up.cc.Tune.ITEMS)) {
-            if (s.name.equals("General") || s.name.equals("Apertura ColorOS") || s.name.equals("Contorno de las fichas")) continue;
+            if (s.name.equals("General") || s.name.equals("Apertura ColorOS") || s.name.equals("Fichas sin cristal")) continue;
             adv.addView(label(shortName(I18n.section(s.name))));
             LinearLayout k = card();
             for (Object[] it : s.items) k.addView(settingRow(it));
@@ -1631,13 +1639,14 @@ public class SettingsActivity extends Activity {
         on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_notif_tint")));
         on.addView(settingRow(item(Tune.ITEMS, "icehome_folder_glass_on")));
         on.addView(settingRow(item(Tune.ITEMS, "icehome_dock_glass_on")));
+        on.addView(settingRow(item(Tune.ITEMS, "icehome_menu_glass")));
         c.addView(on);
         TextView hint = text(I18n.t("El centro de control y la notificación cambian al momento. Las carpetas y el dock, al reiniciar el launcher.",
                 "The control center and the notification change at once. Folders and the dock, after restarting the launcher."), 13, text3);
         hint.setPadding(px(10), px(12), px(10), 0);
         c.addView(hint);
-        return page(I18n.t("Cristal líquido", "Liquid glass"), I18n.t("Un solo cristal para el centro de control, la notificación flotante y las carpetas.",
-                "One glass for the control center, the floating notification and folders."), true, c);
+        return page(I18n.t("Cristal líquido", "Liquid glass"), I18n.t("Un solo cristal para el centro de control, las notificaciones flotantes, las carpetas, el dock y el menú de atajos.",
+                "One glass for the control center, floating notifications, folders, the dock and the shortcut menu."), true, c);
     }
 
     private ScrollView aboutTab() {
@@ -1780,11 +1789,24 @@ public class SettingsActivity extends Activity {
                 I18n.t("Vuelve todos los ajustes a sus valores por defecto", "Puts every setting back to its default"), false, new Runnable() {
             @Override
             public void run() {
-                getSharedPreferences(PrefsProvider.PREFS, 0).edit().clear().commit();
-                send(Remote.TUNE);
-                for (Runnable rf : refreshers) rf.run();
-                toast(I18n.t("Valores por defecto. Reinicia el launcher y la interfaz para las funciones.",
-                        "Defaults restored. Restart the launcher and System UI for the features."));
+                // Borra toda la configuración: se pide confirmación para que un toque sin querer
+                // no haga perder los ajustes.
+                new android.app.AlertDialog.Builder(SettingsActivity.this)
+                        .setTitle(I18n.t("¿Restablecer todo?", "Reset everything?"))
+                        .setMessage(I18n.t("Se perderán todos tus ajustes. Si quieres conservarlos, expórtalos antes.",
+                                "All your settings will be lost. Export them first if you want to keep them."))
+                        .setNegativeButton(I18n.t("Cancelar", "Cancel"), null)
+                        .setPositiveButton(I18n.t("Restablecer", "Reset"), new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                getSharedPreferences(PrefsProvider.PREFS, 0).edit().clear().commit();
+                                send(Remote.TUNE);
+                                for (Runnable rf : refreshers) rf.run();
+                                toast(I18n.t("Valores por defecto. Reinicia el launcher y la interfaz para las funciones.",
+                                        "Defaults restored. Restart the launcher and System UI for the features."));
+                            }
+                        })
+                        .show();
             }
         }));
         c.addView(r);
@@ -2365,6 +2387,7 @@ public class SettingsActivity extends Activity {
         if (n.contains("recientes")) return Icons.LAYERS;
         if (n.contains("cristal de las carpetas")) return Icons.DROP;
         if (n.contains("carpeta")) return Icons.FOLDER;
+        if (n.equals("dock")) return Icons.DROP;
         if (n.contains("menú")) return Icons.LIST;
         if (n.contains("telón")) return Icons.CURTAIN;
         if (n.contains("captura")) return Icons.PHONE;
@@ -2766,6 +2789,11 @@ public class SettingsActivity extends Activity {
         } else if (key.equals("telon_on")) {
             pendingRestart(true);
         }
+    }
+
+    /** Interruptor con el nombre del propio ajuste. */
+    private View toggleRow(int iconKind, final Object[] it) {
+        return toggleRow(iconKind, it, I18n.title(it));
     }
 
     private View toggleRow(int iconKind, final Object[] it, String title) {
@@ -3790,8 +3818,8 @@ public class SettingsActivity extends Activity {
             String verdict = h.verdict == Health.SMOOTH
                     ? I18n.t("Va fluido. No hace falta tocar nada.", "It runs smoothly. Nothing to change.")
                     : h.verdict == Health.TIGHT
-                    ? I18n.t("Va justo. El perfil Rendimiento (menos resolución, sin contenido en vivo) debería notarse.",
-                    "It is a tight fit. The Performance preset (lower resolution, no live content) should help.")
+                    ? I18n.t("Va justo. El perfil Rendimiento (menos resolución, sin actualizar la app mientras se abre) debería notarse.",
+                    "It is a tight fit. The Performance preset (lower resolution, no app refresh while it opens) should help.")
                     : I18n.t("Le cuesta. Te recomiendo el perfil Rendimiento.", "It struggles. I recommend the Performance preset.");
             msg = stats + "\n\n" + verdict;
         }

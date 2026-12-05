@@ -366,7 +366,8 @@ public final class LockSheet {
         private final RectF rimRect = new RectF();
         private final Paint mClear = new Paint(), mLeft = new Paint(), mRight = new Paint(), mBottom = new Paint(),
                 mCornL = new Paint(), mCornR = new Paint();
-        private RuntimeShader lens;
+        private RuntimeShader lens, body;
+        private final Paint bodyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private GlassLook.Params params;
         private int glassTune = -1;
         private Bitmap placedWall;
@@ -477,6 +478,7 @@ public final class LockSheet {
             strokeRect.set(sw / 2f, -hs, w - sw / 2f, -sw / 2f);
             gradRect.set(0f, -(20f * dp + 2f * r), w, 0f);
             lens = null;                                                // el shader depende del tamaño
+            body = null;
             buildMask();
         }
 
@@ -535,11 +537,18 @@ public final class LockSheet {
             if (wall == null) return false;
 
             int tv = PinGlass.tuneVersion;
-            if (lens == null || glassTune != tv) {
+            if (lens == null || body == null || glassTune != tv) {
                 // Solo al cambiar tamaño o ajustes: crear un shader cuesta.
                 params = GlassLook.current();
                 lens = GlassLook.lens(params, w, hs, r, dp);
                 lensPaint.setShader(lens);
+                // El cuerpo es el que refracta (la lente solo pone la luz del borde). Se le fuerza
+                // un canto grueso propio: con el estilo «limpio» el grosor del ajuste puede ser 0 y
+                // entonces no habría ninguna refracción.
+                body = GlassLook.body(params, w, hs, r, dp);
+                body.setFloatUniform("band", Math.min(34f * dp, r));
+                body.setFloatUniform("disp", 16f * dp);
+                bodyPaint.setShader(body);
                 glassTune = tv;
                 placedWall = null;
             }
@@ -549,18 +558,22 @@ public final class LockSheet {
             float ox = loc[0] * bs, oy = (loc[1] + bottom - hs) * bs;
             if (placedWall != wall || placedScale != bs) {
                 GlassLook.place(lens, wall, ox, oy, bs, bs);
+                GlassLook.place(body, wall, ox, oy, bs, bs);
                 placedWall = wall;
                 placedScale = bs;
             } else {
                 GlassLook.move(lens, ox, oy, bs, bs);
+                GlassLook.move(body, ox, oy, bs, bs);
             }
             lensPaint.setAlpha(a255);
+            bodyPaint.setAlpha(a255);
             c.translate(0f, -hs);                                       // los shaders van de 0 a hs
             // Lente de borde: refracción fuerte en el borde exterior que se desvanece hacia dentro.
             // Solo se pinta la parte visible de la ficha (de la parte alta de la pantalla hacia abajo).
             float top = Math.max(0f, hs - bottom);
             int layer = c.saveLayer(0f, top, w, hs, null);
-            c.drawRect(0f, top, w, hs, lensPaint);
+            // En la capa va el cuerpo (fondo refractado); la máscara lo desvanece hacia dentro.
+            c.drawRect(0f, top, w, hs, bodyPaint);
             // Máscara DST_IN que cubre toda la capa: interior a 0, lados y fondo con degradado, esquinas radiales.
             c.drawRect(r, top, w - r, hs - r, mClear);
             c.drawRect(0f, top, r, hs - r, mLeft);
@@ -569,6 +582,8 @@ public final class LockSheet {
             c.drawRect(0f, hs - r, r, hs, mCornL);
             c.drawRect(w - r, hs - r, w, hs, mCornR);
             c.restoreToCount(layer);
+            // Encima, sin máscara, la luz del canto (la lente solo pinta cerca del borde).
+            GlassShader.drawRing(c, w, hs, r, GlassLook.lensReach(params, w, hs, dp), lensPaint);
             // Aro de luz fino en el borde exterior (blanco al 45 %), con las esquinas redondeadas.
             rimPaint.setAlpha((int) (level * 0.45f * 255f));
             c.drawRoundRect(rimRect, r, r, rimPaint);

@@ -18,7 +18,7 @@ public final class Tune {
     public static final Object[][] ITEMS = {
             {"#", "Función"},
             {"telon_on", "Telón al cambiar de pantalla", 0f, 1f, 1f, -1, "Dentro de una app, la ventana que entra o sale se inclina según su velocidad y la de debajo se desenfoca. Se aplica al reiniciar la interfaz del sistema."},
-            {"telon_squeeze_on", "Pantalla que se encoge al hacer una captura", 0f, 1f, 1f, -1, "Al hacer una captura, la pantalla se hunde hacia dentro y un poco a la izquierda, como si la empujaras, y vuelve con un muelle. Como al llamar a Gemini en los Pixel."},
+            {"telon_squeeze_on", "Encoger la pantalla al capturar", 0f, 1f, 1f, -1, "Al hacer una captura, la pantalla se hunde hacia dentro y un poco a la izquierda, como si la empujaras, y vuelve con un muelle. Como al llamar a Gemini en los Pixel."},
             {"#", "Telón"},
             {"telon_strength", "Inclinación", 0f, 3f, 1f, 1, "Cuánto se inclina la ventana según lo rápido que se mueve. 0 la deja recta."},
             {"telon_curve", "Forma", 0f, 1f, 0f, 2, "0 = se inclina recta, como un paralelogramo. 1 = se curva como un telón, con la parte de abajo más doblada."},
@@ -43,29 +43,27 @@ public final class Tune {
             {"telon_notif_bounce", "Rebote", 0f, 1.5f, 1f, 2, "Cuánto se pasa la notificación de su sitio al caer. 0 la deja llegar sin rebote."},
             {"telon_notif_speed", "Velocidad", 0.5f, 2f, 1f, 1, "1 = como en iOS 27. Más alto, más rápida."},
             {"telon_notif_blur", "Desenfoque", 0f, 1.5f, 1f, 2, "La notificación sale borrosa y se enfoca al crecer. 0 lo quita (gasta menos)."},
-            {"telon_notif_glass", "Cristal líquido", 0f, 1f, 1f, -1, "La notificación flotante es de cristal, como en iOS 27: se ve lo de detrás desenfocado, con un canto de luz. Solo la flotante; en el panel se queda como siempre."},
-            {"telon_notif_tint", "Velo del cristal", 0f, 1f, 0.35f, 2, "Capa clara (u oscura en modo oscuro) sobre el cristal para que el texto se lea. 0 deja el cristal más transparente."},
+            {"telon_notif_glass", "Cristal en las notificaciones flotantes", 0f, 1f, 1f, -1, "La notificación flotante es de cristal, como en iOS 27: se ve lo de detrás desenfocado, con un borde de luz. Solo la flotante; en el panel se queda como siempre."},
+            {"telon_notif_tint", "Velo del cristal de las notificaciones", 0f, 1f, 0.35f, 2, "Capa clara (u oscura en modo oscuro) sobre el cristal para que el texto se lea. 0 deja el cristal más transparente."},
             {"#", "Reloj de bloqueo"},
-            {"telon_lockclock_on", "Reloj de cristal", 0f, 1f, 0f, -1, "El reloj que tengas en la pantalla de bloqueo (cualquier estilo del editor de HyperOS) pasa a ser de cristal líquido, como en iOS 26 y HyperOS 4: las cifras doblan el fondo en el borde y brillan en el canto. En el AOD se queda el de siempre."},
-            {"telon_lockclock_glass", "Luz del canto", 0f, 1.5f, 1f, 2, "La línea de luz fina del borde (con el color del fondo) y la sombra finita de los cantos de la izquierda. 0 la quita."},
+            {"telon_lockclock_on", "Reloj de cristal en el bloqueo", 0f, 1f, 0f, -1, "El reloj que tengas en la pantalla de bloqueo (cualquier estilo del editor de HyperOS) pasa a ser de cristal líquido, como en iOS 26 y HyperOS 4: las cifras doblan el fondo en el borde y brillan en el borde. En el AOD se queda el de siempre."},
+            {"telon_lockclock_glass", "Luz del borde", 0f, 1.5f, 1f, 2, "La línea de luz fina del borde (con el color del fondo) y la sombra finita de los bordes de la izquierda. 0 la quita."},
             {"telon_lockclock_edge", "Ancho de la refracción", 0.3f, 12f, 8f, 1, "Cuántos dp desde el borde hacia dentro dobla el fondo. Como mucho, medio trazo: el centro queda sin desviar."},
             {"telon_lockclock_refr", "Refracción", 0f, 80f, 30f, 0, "Cuánto desvía el fondo, en dp. Más = los colores de alrededor se cuelan más dentro de las cifras."},
             {"telon_lockclock_opacity", "Opacidad del color", 0f, 1f, 0.15f, 2, "Cuánto se ve el color del reloj (el que elijas en el editor de la pantalla de bloqueo) sobre el cristal. 0 = cristal totalmente transparente; 1 = reloj sólido."},
             {"#", "Teclado PIN"},
             {"telon_pin_glass", "Teclado PIN de cristal", 0f, 1f, 0f, -1, "Las teclas del PIN de la pantalla de bloqueo llevan detrás un círculo de cristal esmerilado, como en iOS. Respeta tu tema: las cifras y los colores siguen siendo los suyos. En pruebas."},
-            {"telon_pin_light", "Luz al pulsar", 0f, 1.5f, 1f, 2, "Cuánto brilla la tecla al pulsarla (el círculo se aclara y aparece una luz bajo el dedo); al soltarla se apaga despacio, como en iOS. 0 la quita."},
-            {"telon_pin_size", "Tamaño", 0.4f, 1f, 0.9f, 2, "Tamaño del círculo de cristal respecto al lado corto de la tecla. 1 = ocupa toda la tecla."},
             {"telon_pin_ios", "Distribución como iOS", 0f, 1f, 1f, -1, "Recoloca las teclas en una rejilla de círculos grandes con la separación de iOS (3 columnas, el 0 centrado). Apagado, se queda la distribución de HyperOS."},
-            {"telon_pin_scale", "Tamaño del teclado", 0.8f, 1.3f, 1f, 2, "Con la distribución como iOS: tamaño de los círculos (1 = el 20 % del ancho de la pantalla, como iOS). Sin ella: agranda todo el bloque de teclas."},
-            {"telon_pin_bloom", "Luz en las teclas vecinas", 0f, 1.5f, 1f, 2, "La luz del dedo alcanza también a las demás teclas: se iluminan más por el lado que mira al dedo y su borde brilla, como en iOS. 0 lo quita."},
-            {"telon_pin_follow", "Seguir al dedo", 0f, 1.5f, 1f, 2, "Cuánto se desplaza la tecla hacia el dedo mientras la sujetas y lo mueves, con efecto goma. 0 la deja quieta."},
+            {"telon_pin_scale", "Tamaño de las teclas", 0.8f, 1.3f, 1f, 2, "Con la distribución como iOS: tamaño de los círculos (1 = el 20 % del ancho de la pantalla, como en iOS). Sin ella: agranda o encoge todo el bloque de teclas."},
+            {"telon_pin_offset", "Altura del teclado", -300f, 300f, 0f, 0, "Sube (valores negativos) o baja el teclado, en dp. 0 = centrado en la pantalla. Se aplica cuando aparece el teclado."},
+            {"telon_pin_light", "Luz al pulsar", 0f, 1.5f, 1f, 2, "Cuánto brilla la tecla al pulsarla (el círculo se aclara y aparece una luz bajo el dedo); al soltarla se apaga despacio, como en iOS. 0 la quita."},
+            {"telon_pin_bloom", "Luz en las teclas vecinas", 0f, 1.5f, 1f, 2, "Al pulsar o arrastrar, la luz del dedo alcanza también a las teclas cercanas: se iluminan más por el lado que mira al dedo y su borde brilla, como en iOS. 0 lo quita."},
+            {"telon_pin_follow", "Estirar al arrastrar", 0f, 1.5f, 1f, 2, "Mientras mantienes pulsada una tecla y mueves el dedo, la tecla se estira hacia él como una goma. 0 la deja quieta."},
             {"telon_pin_refr", "Refracción", 0f, 1.5f, 1f, 2, "Cuánto aumenta y deforma el fondo la gota de cristal de cada tecla, como mirar la foto a través de una canica. 0 la deja plana."},
             {"telon_pin_clear", "Fondo nítido", 0f, 1f, 1f, -1, "Quita el desenfoque que HyperOS pone detrás del teclado para que el cristal tenga qué doblar, como en iOS. Se aplica la próxima vez que aparece el teclado."},
             {"telon_pin_dim", "Oscurecer el fondo", 0f, 0.9f, 0.35f, 2, "Cuánto se oscurece el fondo detrás del teclado cuando está el fondo nítido. 0 = nada; más = más oscuro (HyperOS pone mucho más)."},
-            {"telon_pin_center", "Centrar en la pantalla", 0f, 1f, 1f, -1, "Pone el bloque de teclas en el centro de la pantalla en vez de donde lo deja HyperOS. Se aplica cuando aparece el teclado."},
-            {"telon_pin_offset", "Altura", -300f, 300f, 0f, 0, "Sube (negativo) o baja el teclado centrado, en dp."},
-            {"telon_pin_fps", "Fotogramas del fondo", 0f, 60f, 30f, 0, "Veces por segundo que se vuelve a capturar el fondo mientras el teclado está a la vista. Súbelo con fondo animado; 0 = una sola captura (gasta menos)."},
-            {"telon_pin_sheet", "Ficha de cristal al deslizar", 0f, 1f, 1f, -1, "Al deslizar hacia arriba en la pantalla de bloqueo para sacar el teclado PIN, la pantalla sube como una ficha siguiendo el dedo, con un canto de cristal líquido en sus bordes, como en iOS 26. Necesita el teclado PIN de cristal."},
+            {"telon_pin_fps", "Fluidez del fondo (FPS)", 0f, 60f, 30f, 0, "Veces por segundo que se vuelve a capturar el fondo mientras el teclado está a la vista. Súbelo si tu fondo de pantalla es animado; 0 = una sola captura (gasta menos)."},
+            {"telon_pin_sheet", "Ficha de cristal al deslizar", 0f, 1f, 1f, -1, "Al deslizar hacia arriba en la pantalla de bloqueo para sacar el teclado PIN, la pantalla sube como una ficha siguiendo el dedo, con un borde de cristal líquido en sus bordes, como en iOS 26. Necesita el teclado PIN de cristal."},
     };
 
     /**
@@ -104,7 +102,10 @@ public final class Tune {
         com.icehome.up.cc.LockClock.enabled = !paused && f(c, "telon_lockclock_on") >= 0.5f;
         com.icehome.up.cc.PinGlass.enabled = !paused && f(c, "telon_pin_glass") >= 0.5f;
         com.icehome.up.cc.PinGlass.light = f(c, "telon_pin_light");
-        com.icehome.up.cc.PinGlass.size = f(c, "telon_pin_size");
+        // «Tamaño» del círculo y «Centrar» ya no son ajustes: con la distribución iOS el tamaño lo da
+        // «Tamaño de las teclas» y el teclado va siempre centrado (la altura se ajusta aparte).
+        com.icehome.up.cc.PinGlass.size = 0.9f;
+        com.icehome.up.cc.PinGlass.center = true;
         com.icehome.up.cc.PinGlass.follow = f(c, "telon_pin_follow");
         com.icehome.up.cc.PinGlass.ios = f(c, "telon_pin_ios") >= 0.5f;
         com.icehome.up.cc.PinGlass.scale = f(c, "telon_pin_scale");
@@ -112,7 +113,6 @@ public final class Tune {
         com.icehome.up.cc.PinGlass.refr = f(c, "telon_pin_refr");
         com.icehome.up.cc.PinGlass.clear = f(c, "telon_pin_clear") >= 0.5f;
         com.icehome.up.cc.PinGlass.dim = f(c, "telon_pin_dim");
-        com.icehome.up.cc.PinGlass.center = f(c, "telon_pin_center") >= 0.5f;
         com.icehome.up.cc.PinGlass.offset = f(c, "telon_pin_offset");
         com.icehome.up.cc.PinGlass.fps = f(c, "telon_pin_fps");
         com.icehome.up.cc.LockSheet.enabled = f(c, "telon_pin_sheet") >= 0.5f;   // solo actúa además con PinGlass.enabled
