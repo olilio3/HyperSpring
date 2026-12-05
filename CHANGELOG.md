@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.7.8
+
+**Improvements**
+- **Glass sheet when swiping** (lock screen): the glass sheet now follows your finger when you swipe up the lock screen to get to the PIN, instead of only flashing for an instant.
+- **Glass PIN pad** (#67): the pressed key stretches like a liquid glass drop towards your finger and wobbles back into place when you let go.
+- **Softer touch light** on the glass PIN pad: the light under your finger is gentler.
+
+**Fixes**
+- **iOS layout on the glass PIN pad**: the keys sit a little lower and never go under the passcode dots, so the top row can be tapped fully again.
+
 ## 3.7.7
 
 **Improvements**

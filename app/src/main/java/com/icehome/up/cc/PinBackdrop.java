@@ -49,6 +49,11 @@ public final class PinBackdrop {
             hookPanel(panel);
         }
         try {
+            hookTouch(cl);
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("ficha de cristal (toque)", t);
+        }
+        try {
             hookScrim(cl);
         } catch (Throwable t) {
             com.icehome.up.telon.Log.e("fondo nítido del PIN (velo)", t);
@@ -109,6 +114,63 @@ public final class PinBackdrop {
         }
         if (!fraction) com.icehome.up.telon.Log.i("fondo nítido del PIN: no está setBouncerShowingFraction$default");
         LockSheet.hookInstalled(fraction);
+    }
+
+    /**
+     * Engancha {@code dispatchTouchEvent} de la vista raíz de la ventana del panel para que la
+     * ficha de cristal siga al dedo (solo observa el toque). Si la clase no declara el método
+     * (lo hereda de ViewGroup), se engancha el de ViewGroup, pero el filtro {@code skip} deja
+     * pasar solo a la raíz conocida: barato para las demás vistas.
+     */
+    private static void hookTouch(ClassLoader cl) {
+        Class<?> win = XposedHelpers.findClassIfExists("com.android.systemui.shade.NotificationShadeWindowView", cl);
+        if (win == null) win = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.phone.NotificationShadeWindowView", cl);
+        Method target = null;
+        boolean generic = false;
+        if (win != null) {
+            // El método puede estar declarado en la clase o en un padre que no sea ViewGroup/View.
+            for (Class<?> c = win; c != null && c != android.view.ViewGroup.class && c != android.view.View.class && target == null; c = c.getSuperclass()) {
+                for (Method m : XposedHelpers.declaredMethods(c)) {
+                    Class<?>[] pt = m.getParameterTypes();
+                    if (m.getName().equals("dispatchTouchEvent") && pt.length == 1
+                            && pt[0] == android.view.MotionEvent.class && !Modifier.isAbstract(m.getModifiers())) {
+                        target = m;
+                        break;
+                    }
+                }
+            }
+        }
+        if (target == null) {
+            try {
+                target = android.view.ViewGroup.class.getDeclaredMethod("dispatchTouchEvent", android.view.MotionEvent.class);
+                generic = true;
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("ficha de cristal (dispatchTouchEvent)", t);
+                return;
+            }
+            com.icehome.up.telon.Log.i("ficha de cristal: " + (win == null ? "no está NotificationShadeWindowView" : "NotificationShadeWindowView no declara dispatchTouchEvent")
+                    + "; se engancha el de ViewGroup (solo actúa en la raíz del panel)");
+        }
+        LockSheet.setFallbackHook(generic);
+        XposedBridge.hookMethod(target, new XC_MethodHook() {
+            @Override
+            protected boolean skip(Object self) {
+                return LockSheet.skipTouch(self);                       // apagado o no es la raíz: ni se crean datos de la llamada
+            }
+
+            @Override
+            protected void beforeHookedMethod(MethodHookParam p) {
+                try {
+                    // Solo se observa: el toque sigue su camino sin cambios.
+                    if (p.args != null && p.args.length > 0 && p.args[0] instanceof android.view.MotionEvent) {
+                        LockSheet.onTouch(p.thisObject, (android.view.MotionEvent) p.args[0]);
+                    }
+                } catch (Throwable t) {
+                    com.icehome.up.telon.Log.e("ficha de cristal (toque)", t);
+                }
+            }
+        });
+        com.icehome.up.telon.Log.i("ficha de cristal: toque enganchado en " + target.getDeclaringClass().getName());
     }
 
     private static void hookScrim(ClassLoader cl) {

@@ -24,7 +24,6 @@ import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
 import android.widget.TextView;
 
 import com.icehome.up.xp.XC_MethodHook;
@@ -768,6 +767,12 @@ public final class PinGlass {
             float dScreen = 0.20f * screenW * Math.max(0.8f, Math.min(1.3f, scale));
             float stepX = 1.28f * dScreen / sbx, stepY = 1.24f * dScreen / sby;
             int nRows = rows.size();
+            // Toda la rejilla baja 0,35·D: la fila de arriba quedaba justo bajo los puntos de la
+            // contraseña y estos se comían los toques de la parte alta de esas teclas.
+            float down = 0.35f * dScreen / sby;
+            float y0 = bh / 2f - (nRows - 1) / 2f * stepY + down;       // centro de la primera fila
+            // Y si aun así los círculos de la primera fila se meten bajo los puntos, baja lo que falte.
+            down += dotsExtra(block, y0, sby, dScreen);
             for (int r = 0; r < nRows; r++) {
                 List<Integer> row = rows.get(r);
                 java.util.Collections.sort(row, new java.util.Comparator<Integer>() {
@@ -781,7 +786,7 @@ public final class PinGlass {
                     View o = keys.get(i);
                     int col = gridCol(row, q, cx, o, bw);
                     float destX = bw / 2f + (col - 1) * stepX;
-                    float destY = bh / 2f + (r - (nRows - 1) / 2f) * stepY;
+                    float destY = bh / 2f + (r - (nRows - 1) / 2f) * stepY + down;
                     pathScale(o, block, IOS_P);
                     float tx = (destX - cx[i]) / IOS_P[0], ty = (destY - cy[i]) / IOS_P[1];
                     // Radio del círculo en px locales de la tecla: D fijo, sin depender de la celda.
@@ -797,6 +802,102 @@ public final class PinGlass {
         } catch (Throwable t) {
             com.icehome.up.telon.Log.e("teclado PIN como iOS", t);
         }
+    }
+
+    // ---- Vista de los puntos de la contraseña (para no tapar las teclas de arriba) ----
+
+    private static final class DotsRef {
+        WeakReference<View> ref;                                        // débil: el valor nunca retiene la vista
+        long tried;                                                     // última búsqueda (para no recorrer el árbol a cada reparto)
+    }
+
+    private static final WeakHashMap<View, DotsRef> DOTS = new WeakHashMap<>();
+    private static final int[] DOT_LOC = new int[2];
+
+    /** Busca en el subárbol una vista cuya clase se llame «PasswordText…» (puntos de longitud del PIN). */
+    private static View findDots(View v, View skipView) {
+        if (v == skipView) return null;
+        if (v.getClass().getName().contains("PasswordText")) return v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0, n = g.getChildCount(); i < n; i++) {
+                View f = findDots(g.getChildAt(i), skipView);
+                if (f != null) return f;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Cuánto hay que bajar la rejilla (px del bloque) para que el borde de arriba de los círculos
+     * de la primera fila quede al menos 0,2·D por debajo de los puntos. Todo en coordenadas de
+     * pantalla SIN las translaciones propias (la del centrado se sustituye por la que le tocará),
+     * como hace applyCenter: así repetirlo en cada reparto no se realimenta. 0 si no hay puntos.
+     */
+    private static float dotsExtra(View block, float y0, float sby, float dScreen) {
+        try {
+            DotsRef d = DOTS.get(block);
+            if (d == null) {
+                d = new DotsRef();
+                DOTS.put(block, d);
+            }
+            View dots = d.ref == null ? null : d.ref.get();
+            if (dots == null || !dots.isAttachedToWindow()) {
+                long now = SystemClock.uptimeMillis();
+                if (now - d.tried < 1000) return 0f;
+                d.tried = now;
+                // Desde el padre del bloque hacia arriba, hasta 3 niveles.
+                View found = null;
+                Object p = block.getParent();
+                for (int i = 0; i < 3 && found == null && p instanceof View; i++, p = ((View) p).getParent()) {
+                    found = findDots((View) p, null);
+                }
+                if (found == null) return 0f;
+                d.ref = new WeakReference<>(found);
+                dots = found;
+                com.icehome.up.telon.Log.i("teclado PIN: puntos de la contraseña en " + found.getClass().getName());
+            }
+            if (!dots.isShown() || dots.getHeight() <= 0) return 0f;
+            float cur = block.getTranslationY();
+            float want = centerWant(block);                             // deja la ubicación del bloque en LOC
+            if (Float.isNaN(want)) {
+                block.getLocationOnScreen(LOC);
+                want = cur;
+            }
+            float base = LOC[1] - cur;                                  // «top» de pantalla sin la translación del bloque
+            dots.getLocationOnScreen(DOT_LOC);
+            float bottom = DOT_LOC[1] + dots.getHeight();
+            for (Object p = dots.getParent(); p instanceof View; p = ((View) p).getParent()) {
+                if (p == block) {                                       // los puntos cuelgan del bloque: se mueven con él
+                    bottom += want - cur;
+                    break;
+                }
+            }
+            float circleTop = base + want + y0 * sby - dScreen / 2f;
+            float need = bottom + 0.2f * dScreen - circleTop;
+            return need > 0f ? need / sby : 0f;
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN (puntos)", t);
+            return 0f;
+        }
+    }
+
+    /**
+     * La translationY que debe tener el bloque para quedar centrado (más el desplazamiento), o NaN
+     * si el centrado no aplica. Calculada SIN la translationY actual. Deja la ubicación en pantalla
+     * del bloque en LOC.
+     */
+    private static float centerWant(View v) {
+        if (!enabled || !center || !v.isAttachedToWindow() || v.getHeight() <= 0) return Float.NaN;
+        float cur = v.getTranslationY();
+        v.getLocationOnScreen(LOC);
+        float dp = v.getResources().getDisplayMetrics().density;
+        float screenH = v.getResources().getDisplayMetrics().heightPixels;
+        // getLocationOnScreen devuelve la esquina YA transformada. Con la escala sobre su pivote,
+        // la esquina de arriba se ha movido pivotY * (1 - escala): se deshace para tener el
+        // «top» sin transformar (con el pivote en el centro, la escala no mueve el centro).
+        float top = LOC[1] - cur - v.getPivotY() * (1f - v.getScaleY());
+        return (screenH / 2f + offset * dp) - (top + v.getHeight() / 2f);
     }
 
     /**
@@ -817,15 +918,8 @@ public final class PinGlass {
                 CENTERED.remove(v);
                 return;
             }
-            if (!v.isAttachedToWindow() || v.getHeight() <= 0) return;
-            v.getLocationOnScreen(LOC);
-            float dp = v.getResources().getDisplayMetrics().density;
-            float screenH = v.getResources().getDisplayMetrics().heightPixels;
-            // getLocationOnScreen devuelve la esquina YA transformada. Con la escala sobre su pivote,
-            // la esquina de arriba se ha movido pivotY * (1 - escala): se deshace para tener el
-            // «top» sin transformar (con el pivote en el centro, la escala no mueve el centro).
-            float top = LOC[1] - cur - v.getPivotY() * (1f - v.getScaleY());
-            float want = (screenH / 2f + offset * dp) - (top + v.getHeight() / 2f);
+            float want = centerWant(v);
+            if (Float.isNaN(want)) return;
             if (Math.abs(want - cur) < 0.5f) {
                 CENTERED.put(v, cur);
                 return;
@@ -911,7 +1005,6 @@ public final class PinGlass {
      * en iOS. Mientras se sujeta, la tecla puede seguir al dedo con efecto goma.
      */
     static final class Key extends Drawable {
-        private static final OvershootInterpolator BOUNCE = new OvershootInterpolator(1.6f);
         private static final DecelerateInterpolator DECEL = new DecelerateInterpolator();
 
         private final float dp;
@@ -943,7 +1036,7 @@ public final class PinGlass {
         private boolean holding;              // dedo encima o rebote de vuelta (la vista está desplazada)
         private float rawX0, rawY0, baseTx, baseTy;
         private float offX, offY;             // desplazamiento actual sobre la translación original
-        private float stretch, angle;         // estiramiento (0 a 0.12) y su ángulo en grados
+        private float stretch, angle;         // estiramiento de la gota (0 a 0,28; negativo un instante en el bamboleo) y su ángulo en grados
         private float expand;                 // 0 a 1: el cristal crece un 6 %
         private float lx, ly;                 // luz: punto del dedo en coordenadas de la vista
         private WeakReference<View> viewRef;
@@ -1060,7 +1153,8 @@ public final class PinGlass {
                     offX = dx / (1f + Math.abs(dx) / max);
                     offY = dy / (1f + Math.abs(dy) / max);
                     float len = (float) Math.sqrt(offX * offX + offY * offY);
-                    stretch = Math.min(1f, len / max) * 0.12f;
+                    // Gota: se alarga en la dirección del dedo (hasta un 28 %) y se estrecha a lo ancho (ver draw).
+                    stretch = Math.min(1f, len / max) * 0.28f;
                     angle = (float) Math.toDegrees(Math.atan2(offY, offX));
                     applyTranslation(v);
                 }
@@ -1077,16 +1171,20 @@ public final class PinGlass {
             if (anim != null) anim.cancel();
             final float ox = offX, oy = offY, s0 = stretch, e0 = expand, g0 = glow;
             anim = ValueAnimator.ofFloat(0f, 1f);
-            anim.setDuration(450);
+            anim.setDuration(550);
+            anim.setInterpolator(new android.view.animation.LinearInterpolator());   // el tiempo es lineal: la física la pone la fórmula
             anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator va) {
                     float f = va.getAnimatedFraction();
-                    float k = 1f - BOUNCE.getInterpolation(f);          // pasa de 0 y vuelve: el rebote
-                    float d = 1f - DECEL.getInterpolation(f);
+                    // Muelle amortiguado con bamboleo: 1 - progreso = e^(-6t)·cos(4πt). Parte de 1,
+                    // cruza el 0 y pasa al otro lado (2 oscilaciones visibles) mientras se apaga.
+                    // Mismo factor para el desplazamiento y el estiramiento; sin objetos por fotograma.
+                    float k = (float) (Math.exp(-6.0 * f) * Math.cos(4.0 * Math.PI * f));
+                    float d = 1f - DECEL.getInterpolation(Math.min(1f, f * 1.22f));   // hinchado y brillo se apagan como antes (450 ms)
                     offX = ox * k;
                     offY = oy * k;
-                    stretch = s0 * d;
+                    stretch = s0 * k;
                     expand = e0 * d;
                     glow = g0 * d;
                     View view = viewRef == null ? null : viewRef.get();
@@ -1287,9 +1385,15 @@ public final class PinGlass {
             c.save();
             c.translate(cx, cy);
             c.scale(grow, grow);
-            if (s > 0f) {
+            if (Math.abs(s) > 0.001f) {
+                // Gota de cristal líquido: eje del dedo × (1+s), perpendicular × 1/√(1+s) (el área
+                // se conserva). El lado opuesto al dedo casi no se mueve: el centro de la elipse se
+                // adelanta s·r/2 hacia el dedo. Se gira al ángulo del dedo, se transforma y se
+                // des-gira para que el resto del dibujo siga con los ejes de la pantalla.
+                float sc = Math.max(0.5f, 1f + s);
                 c.rotate(angle);
-                c.scale(1f + s, 1f - s / 2f);
+                c.translate(s * r * 0.5f, 0f);
+                c.scale(sc, (float) (1.0 / Math.sqrt(sc)));
                 c.rotate(-angle);
             }
             boolean done = false;
@@ -1314,7 +1418,7 @@ public final class PinGlass {
                     }
                 }
                 // Dibujo sencillo. Reposo: 16 % de blanco. Pulsada: hasta 16 % + 40 %.
-                float a = 0.16f + 0.40f * gl;
+                float a = 0.16f + 0.28f * gl;                          // 0,40 - 30 %
                 fill.setColor(((int) (Math.min(1f, a) * 255f) << 24) | 0xFFFFFF);
                 c.drawCircle(0f, 0f, r, fill);
                 drawLight(c, r, cx, cy, grow, s, glT);
@@ -1349,9 +1453,9 @@ public final class PinGlass {
             nbM.setScale(lr, lr);
             nbM.postTranslate(fx, fy);
             nbShader.setLocalMatrix(nbM);
-            nbFill.setAlpha((int) (Math.min(1f, 0.45f * k) * 255f));
+            nbFill.setAlpha((int) (Math.min(1f, 0.34f * k) * 255f));            // vecinas: 0,45 - 25 %
             c.drawCircle(0f, 0f, r, nbFill);
-            nbRing.setAlpha((int) (Math.min(1f, 0.9f * k) * 255f));
+            nbRing.setAlpha((int) (Math.min(1f, 0.675f * k) * 255f));
             c.drawCircle(0f, 0f, r - nbRing.getStrokeWidth() / 2f, nbRing);
         }
 
@@ -1401,7 +1505,7 @@ public final class PinGlass {
             GlassShader.drawRing(c, d, d, r, GlassLook.lensReach(p, d, d, dp), lensPaint);
             // Brillo al pulsar (en reposo nada: el cristal ya se ve solo).
             if (gl > 0.01f) {
-                fill.setColor(((int) (Math.min(1f, 0.35f * gl) * 255f) << 24) | 0xFFFFFF);
+                fill.setColor(((int) (Math.min(1f, 0.245f * gl) * 255f) << 24) | 0xFFFFFF);   // brillo del toque: 0,35 - 30 %
                 c.drawCircle(r, r, r, fill);
             }
             c.translate(r, r);                          // de vuelta al centro para la luz del dedo
@@ -1447,12 +1551,15 @@ public final class PinGlass {
             float cos = (float) Math.cos(rad), sin = (float) Math.sin(rad);
             float ux = (px / grow) * cos + (py / grow) * sin;       // rotar -ángulo
             float uy = -(px / grow) * sin + (py / grow) * cos;
-            if (s > 0f) {
-                ux /= 1f + s;
-                uy /= 1f - s / 2f;
+            boolean deformed = Math.abs(s) > 0.001f;
+            if (deformed) {
+                // Inversa de la gota: se deshace el adelanto del centro, luego la escala de cada eje.
+                float sc = Math.max(0.5f, 1f + s);
+                ux = (ux - s * r * 0.5f) / sc;
+                uy *= (float) Math.sqrt(sc);
             }
             float lx2 = ux * cos - uy * sin, ly2 = ux * sin + uy * cos; // volver a girar +ángulo
-            if (s <= 0f) {
+            if (!deformed) {
                 lx2 = px / grow;
                 ly2 = py / grow;
             }
@@ -1460,7 +1567,7 @@ public final class PinGlass {
             lightM.setScale(lr, lr);
             lightM.postTranslate(lx2, ly2);
             lightPaint.getShader().setLocalMatrix(lightM);
-            lightPaint.setAlpha((int) (Math.min(1f, 0.45f * gl) * 255f));
+            lightPaint.setAlpha((int) (Math.min(1f, 0.315f * gl) * 255f));       // 0,45 - 30 %
             c.drawCircle(0f, 0f, r, lightPaint);
         }
         @Override

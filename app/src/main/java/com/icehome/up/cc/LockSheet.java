@@ -15,7 +15,14 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.app.KeyguardManager;
 import android.view.Display;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.animation.DecelerateInterpolator;
 import android.view.RoundedCorner;
 import android.view.View;
 
@@ -84,6 +91,7 @@ public final class LockSheet {
     /** Llamado desde el hook en cada cambio de fracción. Barato cuando está apagada. */
     static void onFraction(Object controller, float f) {
         try {
+            lastFrac = f;                                               // la usa el gesto del dedo para saber si el PIN ya está a la vista
             boolean on = enabled && PinGlass.enabled && Build.VERSION.SDK_INT >= 33;
             if (!on && !shown) return;
             if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -114,14 +122,13 @@ public final class LockSheet {
 
             View root = rootOf(controller);
             if (root == null) return;
-            Sheet s = SHEETS.get(root);
-            if (s == null) {
-                if (f <= 0.01f) return;                                 // sin gesto, no hace falta crear nada
-                s = new Sheet(root);
-                root.getOverlay().add(s);
-                SHEETS.put(root, s);
-            }
-            s.setFraction(root, f);
+            rootRef = new WeakReference<>(root);                        // para el gancho de reserva del toque
+            // Si el dedo (o su animación) manda, la fracción del sistema no toca la ficha: HyperOS
+            // la salta casi de 0 a 1 y la ficha apenas se vería.
+            if (owned) return;
+            Sheet s = sheetFor(root, f > 0.01f);
+            if (s == null) return;
+            s.setEdge(root, root.getHeight() * (1f - f));
             shown = s.visible();
 
             if ((f <= 0.01f || f >= 0.99f) && gMax - gMin > 0.02f) {   // fin del gesto: una línea
@@ -131,6 +138,158 @@ public final class LockSheet {
             }
         } catch (Throwable t) {
             com.icehome.up.telon.Log.e("ficha de cristal", t);
+        }
+    }
+
+    /** La ficha de esa raíz; si no existe y {@code create}, la crea y la mete en el overlay. */
+    private static Sheet sheetFor(View root, boolean create) {
+        Sheet s = SHEETS.get(root);
+        if (s == null && create) {
+            s = new Sheet(root);
+            root.getOverlay().add(s);
+            SHEETS.put(root, s);
+        }
+        return s;
+    }
+
+    // ---------------------------------------------------------------- el dedo manda
+
+    // Estado del gesto del dedo (solo hilo principal: dispatchTouchEvent corre ahí).
+    private static volatile float lastFrac;                             // última fracción conocida del bouncer
+    private static boolean tracking;                                    // DOWN aceptado
+    private static boolean fingerOn;                                    // el gesto ya pasó el umbral de 8 dp
+    private static boolean owned;                                       // dedo o animación propia manejan la ficha
+    private static float y0, x0, dyMax;
+    private static KeyguardManager kgm;
+    private static VelocityTracker vt;                                  // uno solo, reutilizado
+    private static WeakReference<View> rootRef;                         // raíz conocida (para el gancho de reserva)
+    private static volatile boolean fallbackHook;                       // el gancho está en ViewGroup: solo vale para rootRef
+    private static final ValueAnimator ANIM = ValueAnimator.ofFloat(0f, 1f);   // un solo animador reutilizado
+    private static float animFrom, animTo;
+    private static WeakReference<View> animRoot;
+    private static boolean animInit;
+
+    /** El gancho del toque se instaló sobre ViewGroup: solo debe actuar en la raíz conocida. */
+    static void setFallbackHook(boolean on) {
+        fallbackHook = on;
+    }
+
+    /** Para {@code XC_MethodHook.skip}: true = no hacer nada (apagado, o no es la raíz en modo reserva). */
+    static boolean skipTouch(Object self) {
+        if (!enabled || !PinGlass.enabled) return true;
+        if (!fallbackHook) return false;
+        WeakReference<View> r = rootRef;
+        return r == null || r.get() != self;
+    }
+
+    private static void initAnim() {
+        animInit = true;
+        ANIM.setDuration(280);
+        ANIM.setInterpolator(new DecelerateInterpolator());
+        ANIM.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator va) {
+                try {
+                    View root = animRoot == null ? null : animRoot.get();
+                    if (root == null) return;
+                    Sheet s = SHEETS.get(root);
+                    if (s == null) return;
+                    s.setEdge(root, animFrom + (animTo - animFrom) * va.getAnimatedFraction());
+                    shown = s.visible();
+                } catch (Throwable t) {
+                    com.icehome.up.telon.Log.e("ficha de cristal (animación)", t);
+                }
+            }
+        });
+        ANIM.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator a) {
+                // También salta al cancelar; quien cancela pone después su propio estado.
+                owned = false;
+            }
+        });
+    }
+
+    /**
+     * Observa el toque de la ventana del panel (solo lee, nunca lo consume ni lo cambia). El dedo
+     * sube la ficha: el borde inferior va en {@code H - dy}. Al soltar se anima hasta arriba o de
+     * vuelta según la distancia y la velocidad. Nunca lanza.
+     */
+    static void onTouch(Object self, MotionEvent e) {
+        try {
+            if (!(self instanceof View) || e == null) return;
+            if (Looper.myLooper() != Looper.getMainLooper()) return;
+            View v = (View) self;
+            View root = v.getRootView();
+            if (root == null) root = v;
+            int act = e.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                tracking = false;
+                fingerOn = false;
+                if (!enabled || !PinGlass.enabled || Build.VERSION.SDK_INT < 33 || !root.isAttachedToWindow()) return;
+                if (kgm == null) kgm = v.getContext().getSystemService(KeyguardManager.class);
+                // Solo en la pantalla de bloqueo y con el PIN aún sin asomar.
+                if (kgm == null || !kgm.isKeyguardLocked() || lastFrac >= 0.5f) return;
+                if (root.getHeight() <= 0) return;
+                if (ANIM.isRunning()) ANIM.cancel();
+                owned = false;
+                if (vt == null) vt = VelocityTracker.obtain();
+                vt.clear();
+                vt.addMovement(e);
+                tracking = true;
+                x0 = e.getRawX();
+                y0 = e.getRawY();
+                dyMax = 0f;
+                rootRef = new WeakReference<>(root);
+                return;
+            }
+            if (!tracking) return;
+            if (vt != null) vt.addMovement(e);
+            float h = root.getHeight();
+            if (act == MotionEvent.ACTION_MOVE) {
+                float dy = y0 - e.getRawY();
+                if (!fingerOn) {
+                    float dp = root.getResources().getDisplayMetrics().density;
+                    // Empieza al pasar 8 dp hacia arriba y más vertical que horizontal (así no
+                    // se mezcla con los deslizamientos laterales de la pantalla de bloqueo).
+                    if (dy <= 8f * dp || dy <= Math.abs(e.getRawX() - x0)) return;
+                    fingerOn = true;
+                    owned = true;
+                }
+                if (dy > dyMax) dyMax = dy;
+                Sheet s = sheetFor(root, true);
+                if (s == null) return;
+                s.setEdge(root, Math.max(0f, Math.min(h, h - dy)));
+                shown = s.visible();
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                tracking = false;
+                if (!fingerOn) return;
+                fingerOn = false;
+                float dy = y0 - e.getRawY();
+                float vy = 0f;
+                if (vt != null) {
+                    vt.computeCurrentVelocity(1000);
+                    vy = -vt.getYVelocity();                            // positivo = hacia arriba
+                }
+                boolean up = dy > 0.18f * h || vy > 1000f;
+                Sheet s = sheetFor(root, false);
+                float from = Math.max(0f, Math.min(h, h - dy));
+                if (s == null) {
+                    owned = false;
+                    return;
+                }
+                if (!animInit) initAnim();
+                animFrom = from;
+                animTo = up ? 0f : h;
+                animRoot = new WeakReference<>(root);
+                owned = true;                                           // la animación manda hasta que termine
+                ANIM.start();
+                com.icehome.up.telon.Log.i("ficha de cristal: dedo dy max=" + Math.round(dyMax)
+                        + " px, fin=" + (up ? "arriba" : "abajo"));
+            }
+        } catch (Throwable t) {
+            owned = false;
+            com.icehome.up.telon.Log.e("ficha de cristal (toque)", t);
         }
     }
 
@@ -186,7 +345,7 @@ public final class LockSheet {
     private static final class Sheet extends Drawable {
         private final WeakReference<View> rootRef;
         private final float dp;
-        private float frac, level;                                      // fracción y opacidad (0..1)
+        private float edge = Float.NaN, level;                          // borde inferior en px (0 = arriba del todo, H = en reposo) y opacidad (0..1)
         private int w, h;
         private float r, hs;                                            // radio de esquina y alto del shader (h + 2r: la parte de arriba queda fuera)
 
@@ -222,8 +381,8 @@ public final class LockSheet {
             return level > 0f;
         }
 
-        /** Nueva fracción: recalcula opacidad y tamaño, y repinta solo si cambió algo. */
-        void setFraction(View root, float f) {
+        /** Nuevo borde inferior (px): recalcula opacidad y tamaño, y repinta solo si cambió algo. */
+        void setEdge(View root, float e) {
             int rw = root.getWidth(), rh = root.getHeight();
             if (rw != w || rh != h) {
                 w = rw;
@@ -231,13 +390,15 @@ public final class LockSheet {
                 setBounds(0, 0, w, h);                                  // el overlay invalida según los bounds
                 corner(root);
             }
+            // Opacidad plena mientras el borde esté entre el 6 % y el 94 % de la altura; fuera se
+            // desvanece (en reposo, p = 1, y arriba del todo, p = 0, no se pinta nada).
             float a = 0f;
-            if (f > 0.01f && f < 0.99f) {
-                a = Math.min(1f, Math.min(f / 0.08f, (1f - f) / 0.15f));    // sube hasta 0,08 y baja desde 0,85
-                if (a < 0f) a = 0f;
+            if (h > 0) {
+                float p = Math.max(0f, Math.min(1f, e / h));
+                a = Math.max(0f, Math.min(1f, Math.min(p, 1f - p) / 0.06f));
             }
-            if (f != frac || a != level) {
-                frac = f;
+            if (e != edge || a != level) {
+                edge = e;
                 level = a;
                 invalidateSelf();
             }
@@ -269,7 +430,7 @@ public final class LockSheet {
             try {
                 View root = rootRef.get();
                 if (root == null || level <= 0f || w <= 0 || h <= 0) return;
-                float bottom = h * (1f - frac);
+                float bottom = edge;                                    // lo pone el dedo (o la fracción de reserva)
                 int a255 = (int) (level * 255f);
                 c.save();
                 c.translate(0f, bottom);
