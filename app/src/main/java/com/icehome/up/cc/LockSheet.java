@@ -6,6 +6,9 @@ import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 
 import android.graphics.RuntimeShader;
@@ -355,9 +358,15 @@ public final class LockSheet {
         private final RectF strokeRect = new RectF(), gradRect = new RectF();
 
         // Cristal de verdad.
-        private final Paint bodyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        // Solo la lente de borde (sin cuerpo teñido: su anillo era el «cuadrado» de bordes duros).
+        // La lente se pinta en una capa y una máscara de alfa (DST_IN) la desvanece hacia dentro
+        // sin ningún escalón; las máscaras se construyen una vez por tamaño, no por fotograma.
         private final Paint lensPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private RuntimeShader body, lens;
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);   // aro de luz fino del borde exterior
+        private final RectF rimRect = new RectF();
+        private final Paint mClear = new Paint(), mLeft = new Paint(), mRight = new Paint(), mBottom = new Paint(),
+                mCornL = new Paint(), mCornR = new Paint();
+        private RuntimeShader lens;
         private GlassLook.Params params;
         private int glassTune = -1;
         private Bitmap placedWall;
@@ -375,6 +384,52 @@ public final class LockSheet {
             // Degradado vertical respecto al borde inferior (y = 0 en el borde, negativo hacia arriba):
             // así la geometría no depende de la fracción y no hay que rehacer nada al moverse.
             grad.setShader(new LinearGradient(0f, 0f, 0f, -20f * dp, 0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(1.25f * dp);
+            rimPaint.setColor(0xFFFFFFFF);
+            PorterDuffXfermode dstIn = new PorterDuffXfermode(PorterDuff.Mode.DST_IN);
+            Paint[] ms = {mClear, mLeft, mRight, mBottom, mCornL, mCornR};
+            for (Paint m : ms) m.setXfermode(dstIn);                    // la máscara solo multiplica el alfa de la capa
+            mClear.setColor(0x00000000);                                // el interior queda del todo transparente
+        }
+
+        /**
+         * Máscara de la lente: alfa 1 en el borde exterior de la ficha y 0 en el borde interior de
+         * la banda, con curva smoothstep (varias paradas) para que no haya escalón. Lados y borde
+         * inferior con degradado lineal y las esquinas de abajo con uno radial centrado en el
+         * centro de la esquina. Solo se rehace al cambiar el tamaño.
+         */
+        private void buildMask() {
+            float band = Math.min(34f * dp, r);                         // la banda no puede pasar del radio de la esquina
+            int n = 7;
+            int[] cols = new int[n];
+            float[] pos = new float[n];
+            for (int i = 0; i < n; i++) {
+                float t = i / (float) (n - 1);                          // 0 = borde interior, 1 = exterior
+                float sm = t * t * (3f - 2f * t);
+                cols[i] = ((int) (sm * 255f + 0.5f) << 24) | 0xFFFFFF;
+                pos[i] = t;
+            }
+            // Lados e inferior: de dentro (alfa 0) a fuera (alfa 1). Fuera de la banda se queda en 0 (CLAMP).
+            mLeft.setShader(new LinearGradient(band, 0f, 0f, 0f, cols, pos, Shader.TileMode.CLAMP));
+            mRight.setShader(new LinearGradient(w - band, 0f, w, 0f, cols, pos, Shader.TileMode.CLAMP));
+            mBottom.setShader(new LinearGradient(0f, hs - band, 0f, hs, cols, pos, Shader.TileMode.CLAMP));
+            // Esquinas: radial desde el centro de la esquina. Se alarga 2 px más allá de r y cae a 0
+            // para dar un borde suave (antialias) a la forma redondeada, sin clipPath.
+            float rad = r + 2f, inner = r - band;
+            int[] cc = new int[n + 1];
+            float[] cp = new float[n + 1];
+            for (int i = 0; i < n; i++) {
+                cc[i] = cols[i];
+                cp[i] = (inner + band * i / (float) (n - 1)) / rad;
+            }
+            cc[n] = 0x00FFFFFF;
+            cp[n] = 1f;
+            cp[n - 1] = Math.min(cp[n - 1], 0.999f);
+            mCornL.setShader(new RadialGradient(r, hs - r, rad, cc, cp, Shader.TileMode.CLAMP));
+            mCornR.setShader(new RadialGradient(w - r, hs - r, rad, cc, cp, Shader.TileMode.CLAMP));
+            float rw = rimPaint.getStrokeWidth();
+            rimRect.set(rw / 2f, rw / 2f, w - rw / 2f, hs - rw / 2f);
         }
 
         boolean visible() {
@@ -421,8 +476,8 @@ public final class LockSheet {
             // Todo relativo al borde inferior (y = 0): los lados llegan hasta mucho más arriba.
             strokeRect.set(sw / 2f, -hs, w - sw / 2f, -sw / 2f);
             gradRect.set(0f, -(20f * dp + 2f * r), w, 0f);
-            body = null;                                                // los shaders dependen del tamaño
-            lens = null;
+            lens = null;                                                // el shader depende del tamaño
+            buildMask();
         }
 
         @Override
@@ -480,12 +535,10 @@ public final class LockSheet {
             if (wall == null) return false;
 
             int tv = PinGlass.tuneVersion;
-            if (body == null || lens == null || glassTune != tv) {
+            if (lens == null || glassTune != tv) {
                 // Solo al cambiar tamaño o ajustes: crear un shader cuesta.
                 params = GlassLook.current();
-                body = GlassLook.body(params, w, hs, r, dp);
                 lens = GlassLook.lens(params, w, hs, r, dp);
-                bodyPaint.setShader(body);
                 lensPaint.setShader(lens);
                 glassTune = tv;
                 placedWall = null;
@@ -495,20 +548,30 @@ public final class LockSheet {
             root.getLocationOnScreen(loc);
             float ox = loc[0] * bs, oy = (loc[1] + bottom - hs) * bs;
             if (placedWall != wall || placedScale != bs) {
-                GlassLook.place(body, wall, ox, oy, bs, bs);
                 GlassLook.place(lens, wall, ox, oy, bs, bs);
                 placedWall = wall;
                 placedScale = bs;
             } else {
-                GlassLook.move(body, ox, oy, bs, bs);
                 GlassLook.move(lens, ox, oy, bs, bs);
             }
-            bodyPaint.setAlpha(a255);
             lensPaint.setAlpha(a255);
             c.translate(0f, -hs);                                       // los shaders van de 0 a hs
-            // Banda de lente de 28 dp por dentro del borde, y encima el aro de luz.
-            GlassShader.drawRing(c, w, hs, r, 28f * dp, bodyPaint);
-            GlassShader.drawRing(c, w, hs, r, GlassLook.lensReach(params, w, hs, dp), lensPaint);
+            // Lente de borde: refracción fuerte en el borde exterior que se desvanece hacia dentro.
+            // Solo se pinta la parte visible de la ficha (de la parte alta de la pantalla hacia abajo).
+            float top = Math.max(0f, hs - bottom);
+            int layer = c.saveLayer(0f, top, w, hs, null);
+            c.drawRect(0f, top, w, hs, lensPaint);
+            // Máscara DST_IN que cubre toda la capa: interior a 0, lados y fondo con degradado, esquinas radiales.
+            c.drawRect(r, top, w - r, hs - r, mClear);
+            c.drawRect(0f, top, r, hs - r, mLeft);
+            c.drawRect(w - r, top, w, hs - r, mRight);
+            c.drawRect(r, hs - r, w - r, hs, mBottom);
+            c.drawRect(0f, hs - r, r, hs, mCornL);
+            c.drawRect(w - r, hs - r, w, hs, mCornR);
+            c.restoreToCount(layer);
+            // Aro de luz fino en el borde exterior (blanco al 45 %), con las esquinas redondeadas.
+            rimPaint.setAlpha((int) (level * 0.45f * 255f));
+            c.drawRoundRect(rimRect, r, r, rimPaint);
             return true;
         }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.7.9
+
+**Improvements**
+- **Glass PIN pad** (#67): the pressed key follows your finger with iOS-like rubber-band resistance and stretches as a drop towards it.
+
+**Fixes**
+- **Glass PIN pad** (#67): PIN keys are easier to hit: touches go to the nearest glass circle, not to the original cell.
+- **Glass sheet edge**: the glass sheet no longer shows a hard inner square. The refraction fades smoothly inward and the corners are rounded.
+
 ## 3.7.8
 
 **Improvements**

@@ -365,6 +365,153 @@ public final class PinGlass {
         }
     }
 
+    // ---------------------------------------------------------------- reparto de toques por círculos
+
+    /** Clases cuyo dispatchTouchEvent ya enganchamos (una vez por clase). */
+    private static final Set<Class<?>> HOOKED_DISPATCH = new HashSet<>();
+    /** Gesto en curso: la tecla objetivo y su bloque. Débiles: nunca retienen la vista. */
+    private static WeakReference<View> dispKey, dispBlock;
+    private static final int[] DISP_LOC = new int[2];                  // reutilizados: solo hilo principal
+    private static final float[] DISP_S = new float[2];
+    private static final float[] DISP_C = new float[2];
+
+    /**
+     * Engancha {@code dispatchTouchEvent} del bloque de teclas para repartir los toques por
+     * círculos. Por qué: en modo iOS cada círculo es mayor que la vista de su tecla y está
+     * desplazado, así que tocar el borde del círculo caía fuera de la tecla (o en una vecina cuya
+     * vista se solapa) y costaba «pillar el sitio». Aquí el toque se manda a la tecla cuyo círculo
+     * está más cerca. Si el bloque no lo sobrescribe sale el de {@code ViewGroup}; {@code skip}
+     * descarta casi todas las llamadas sin crear objetos.
+     */
+    private static void hookDispatch(View block) {
+        try {
+            Class<?> cls = block.getClass();
+            Method m = null;
+            for (Class<?> c = cls; c != null && m == null; c = c.getSuperclass()) {
+                try {
+                    m = c.getDeclaredMethod("dispatchTouchEvent", MotionEvent.class);
+                } catch (NoSuchMethodException ignored) {
+                }
+                if (c == ViewGroup.class) break;
+            }
+            if (m == null || Modifier.isAbstract(m.getModifiers())) return;
+            if (!HOOKED_DISPATCH.add(m.getDeclaringClass())) return;
+            XposedBridge.hookMethod(m, new XC_MethodHook() {
+                @Override
+                protected boolean skip(Object self) {
+                    return !enabled || !(self instanceof View) || !BLOCKS.contains(self);
+                }
+
+                @Override
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        if (!enabled || !(p.thisObject instanceof View) || p.args == null
+                                || p.args.length == 0 || !(p.args[0] instanceof MotionEvent)) return;
+                        if (routeTouch((View) p.thisObject, (MotionEvent) p.args[0])) p.setResult(true);
+                    } catch (Throwable t) {
+                        dispKey = null;
+                        com.icehome.up.telon.Log.e("teclado PIN de cristal (reparto de toques)", t);
+                    }
+                }
+            });
+            com.icehome.up.telon.Log.i("teclado PIN de cristal: dispatchTouchEvent enganchado en "
+                    + m.getDeclaringClass().getName());
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN de cristal (dispatchTouchEvent)", t);
+        }
+    }
+
+    /**
+     * Centro del círculo de la tecla en píxeles de pantalla (en {@code c}) y su diámetro en pantalla
+     * (valor devuelto; 0 si no se puede). Incluye translación y escala de la tecla y sus padres.
+     */
+    private static float circleOnScreen(View k, Key g, float[] c) {
+        float r = g.radius();
+        if (r <= 0f || !k.isAttachedToWindow() || k.getVisibility() != View.VISIBLE) return 0f;
+        Rect b = g.getBounds();
+        k.getLocationOnScreen(DISP_LOC);
+        chainScale(k, DISP_S);
+        float sx = DISP_S[0] > 0.01f ? DISP_S[0] : 1f, sy = DISP_S[1] > 0.01f ? DISP_S[1] : 1f;
+        c[0] = DISP_LOC[0] + b.exactCenterX() * sx;
+        c[1] = DISP_LOC[1] + b.exactCenterY() * sy;
+        return 2f * r * (sx + sy) * 0.5f;
+    }
+
+    /**
+     * Devuelve true si el toque lo ha repartido a una tecla (entonces el bloque no debe hacerlo).
+     * DOWN: elige la tecla de círculo más cercano (a menos de 0,6·D) y desde ahí todo el gesto se
+     * le manda a ella, en coordenadas locales. Los dedos extra se ignoran. Hilo principal.
+     */
+    private static boolean routeTouch(View block, MotionEvent ev) {
+        int a = ev.getActionMasked();
+        View key = dispKey == null ? null : dispKey.get();
+        View blk = dispBlock == null ? null : dispBlock.get();
+        float[] c = DISP_C;
+        if (a == MotionEvent.ACTION_DOWN) {
+            dispKey = null;
+            dispBlock = null;
+            View best = null;
+            float bestD = Float.MAX_VALUE, bestDia = 0f;
+            for (View o : DECORATED) {
+                Key g = keyGlass(o);
+                if (g == null || blockOf(o) != block) continue;
+                float dia = circleOnScreen(o, g, c);
+                if (dia <= 0f) continue;
+                float dx = ev.getRawX() - c[0], dy = ev.getRawY() - c[1];
+                float d = (float) Math.sqrt(dx * dx + dy * dy);
+                if (d < bestD) {
+                    bestD = d;
+                    best = o;
+                    bestDia = dia;
+                }
+            }
+            if (best == null || bestD > 0.6f * bestDia) return false;   // lejos de todo círculo: reparto normal
+            dispKey = new WeakReference<>(best);
+            dispBlock = new WeakReference<>(block);
+            key = best;
+        } else if (key == null || blk != block) {
+            if (key == null && blk == block) dispBlock = null;           // la tecla desapareció a mitad
+            return false;
+        }
+        Key g = keyGlass(key);
+        boolean end = a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL;
+        MotionEvent cp = MotionEvent.obtain(ev);
+        try {
+            if (g == null || !key.isAttachedToWindow()) {
+                // La tecla ya no está: se cancela el gesto y se suelta el objetivo.
+                if (g != null || key.isAttachedToWindow()) {
+                    cp.setAction(MotionEvent.ACTION_CANCEL);
+                    key.dispatchTouchEvent(cp);
+                }
+                dispKey = null;
+                dispBlock = null;
+                return true;
+            }
+            if (a == MotionEvent.ACTION_POINTER_DOWN || a == MotionEvent.ACTION_POINTER_UP) return true;
+            float dia = circleOnScreen(key, g, c);
+            chainScale(key, DISP_S);
+            float sx = DISP_S[0] > 0.01f ? DISP_S[0] : 1f, sy = DISP_S[1] > 0.01f ? DISP_S[1] : 1f;
+            key.getLocationOnScreen(DISP_LOC);
+            float lx = (ev.getRawX() - DISP_LOC[0]) / sx, ly = (ev.getRawY() - DISP_LOC[1]) / sy;
+            // Mientras el dedo esté dentro del círculo, el toque se queda dentro de la vista:
+            // View.onTouchEvent anula el clic si el punto sale de sus límites (más una holgura).
+            float dx = ev.getRawX() - c[0], dy = ev.getRawY() - c[1];
+            if (dia > 0f && Math.sqrt(dx * dx + dy * dy) <= 0.6f * dia) {
+                lx = Math.max(1f, Math.min(key.getWidth() - 1f, lx));
+                ly = Math.max(1f, Math.min(key.getHeight() - 1f, ly));
+            }
+            cp.setLocation(lx, ly);
+            key.dispatchTouchEvent(cp);
+        } finally {
+            cp.recycle();
+        }
+        if (end) {
+            dispKey = null;
+            dispBlock = null;
+        }
+        return true;
+    }
+
     /**
      * Quita el recorte de los padres de la tecla hasta el contenedor del PIN (incluido): la tecla
      * desplazada por el dedo y el cristal que crece un 6 % se salen de su caja y, con el recorte
@@ -514,6 +661,7 @@ public final class PinGlass {
 
     private static void centerBlock(final View block) {
         BLOCKS.add(block);
+        hookDispatch(block);
         if (LISTENED.add(block)) block.addOnLayoutChangeListener(RELAYOUT);
         if (PREDRAWN.add(block)) block.addOnAttachStateChangeListener(REATTACH);
         watchPreDraw(block);
@@ -1036,7 +1184,7 @@ public final class PinGlass {
         private boolean holding;              // dedo encima o rebote de vuelta (la vista está desplazada)
         private float rawX0, rawY0, baseTx, baseTy;
         private float offX, offY;             // desplazamiento actual sobre la translación original
-        private float stretch, angle;         // estiramiento de la gota (0 a 0,28; negativo un instante en el bamboleo) y su ángulo en grados
+        private float stretch, angle;         // estiramiento de la gota (0 a 0,6; negativo un instante en el bamboleo) y su ángulo en grados
         private float expand;                 // 0 a 1: el cristal crece un 6 %
         private float lx, ly;                 // luz: punto del dedo en coordenadas de la vista
         private WeakReference<View> viewRef;
@@ -1146,16 +1294,26 @@ public final class PinGlass {
             ly = e.getY();
             float fol = follow;
             if (fol > 0f) {
-                float max = 0.22f * 2f * radius() * fol;
-                if (max > 0f) {
-                    // Goma: cuanto más lejos del punto inicial, menos se mueve de más.
+                float dia = 2f * radius();
+                float lim = 0.75f * dia * fol;                          // L: hasta donde llega la goma
+                if (lim > 0f) {
+                    // Goma de iOS: f(d) = (1 - 1/(|d|*0,55/L + 1))*L. Casi 1:1 al empezar y satura
+                    // en L, así el frente de la gota sigue al dedo y la resistencia crece poco a poco.
                     float dx = (e.getRawX() - rawX0) / pSx, dy = (e.getRawY() - rawY0) / pSy;
-                    offX = dx / (1f + Math.abs(dx) / max);
-                    offY = dy / (1f + Math.abs(dy) / max);
-                    float len = (float) Math.sqrt(offX * offX + offY * offY);
-                    // Gota: se alarga en la dirección del dedo (hasta un 28 %) y se estrecha a lo ancho (ver draw).
-                    stretch = Math.min(1f, len / max) * 0.28f;
-                    angle = (float) Math.toDegrees(Math.atan2(offY, offX));
+                    float dl = (float) Math.sqrt(dx * dx + dy * dy);
+                    if (dl > 0.01f) {
+                        float f = (1f - 1f / (dl * 0.55f / lim + 1f)) * lim;
+                        // El borde delantero llega a f y el trasero solo a 0,3·f: el centro de la
+                        // gota (la vista) se mueve 0,65·f y el eje del dedo crece 0,7·f. Así
+                        // desplazamiento y deformación son coherentes y el frente queda bajo el dedo.
+                        offX = 0.65f * f * dx / dl;
+                        offY = 0.65f * f * dy / dl;
+                        stretch = Math.min(0.6f, 0.7f * f / dia);
+                        angle = (float) Math.toDegrees(Math.atan2(dy, dx));
+                    } else {
+                        offX = offY = 0f;
+                        stretch = 0f;
+                    }
                     applyTranslation(v);
                 }
             }
@@ -1387,12 +1545,11 @@ public final class PinGlass {
             c.scale(grow, grow);
             if (Math.abs(s) > 0.001f) {
                 // Gota de cristal líquido: eje del dedo × (1+s), perpendicular × 1/√(1+s) (el área
-                // se conserva). El lado opuesto al dedo casi no se mueve: el centro de la elipse se
-                // adelanta s·r/2 hacia el dedo. Se gira al ángulo del dedo, se transforma y se
-                // des-gira para que el resto del dibujo siga con los ejes de la pantalla.
+                // se conserva). La translación de la vista ya adelanta el centro 0,65·f, así que
+                // aquí solo se escala sobre el centro. Se gira al ángulo del dedo, se transforma y
+                // se des-gira para que el resto del dibujo siga con los ejes de la pantalla.
                 float sc = Math.max(0.5f, 1f + s);
                 c.rotate(angle);
-                c.translate(s * r * 0.5f, 0f);
                 c.scale(sc, (float) (1.0 / Math.sqrt(sc)));
                 c.rotate(-angle);
             }
@@ -1553,9 +1710,9 @@ public final class PinGlass {
             float uy = -(px / grow) * sin + (py / grow) * cos;
             boolean deformed = Math.abs(s) > 0.001f;
             if (deformed) {
-                // Inversa de la gota: se deshace el adelanto del centro, luego la escala de cada eje.
+                // Inversa de la gota: la escala de cada eje (el centro ya no se adelanta aquí).
                 float sc = Math.max(0.5f, 1f + s);
-                ux = (ux - s * r * 0.5f) / sc;
+                ux = ux / sc;
                 uy *= (float) Math.sqrt(sc);
             }
             float lx2 = ux * cos - uy * sin, ly2 = ux * sin + uy * cos; // volver a girar +ángulo
