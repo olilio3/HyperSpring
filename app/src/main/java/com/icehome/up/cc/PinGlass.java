@@ -93,9 +93,14 @@ public final class PinGlass {
     public static volatile float light = 1f;
     /** Tamaño del círculo respecto al lado corto de la tecla (0.4 a 1). */
     public static volatile float size = 0.9f;
-    /** Tamaño de todo el bloque de teclas (1 = el de HyperOS), como en iOS. */
-    public static volatile float scale = 1.15f;
-    /** Cuánto afecta una tecla pulsada a sus vecinas (onda y arrastre; 0 = nada). */
+    /**
+     * Con {@link #ios}: tamaño de los círculos (1 = 20 % del ancho de pantalla, como iOS). Sin él:
+     * tamaño de todo el bloque de teclas (1 = el de HyperOS).
+     */
+    public static volatile float scale = 1f;
+    /** Colocar las teclas en la rejilla de iOS (círculos grandes, 3 columnas, el 0 centrado). */
+    public static volatile boolean ios = true;
+    /** Cuánta luz del dedo llega a las teclas vecinas (0 = nada). */
     public static volatile float bloom = 1f;
     /** Cuánto sigue la tecla al dedo (0 = quieta). */
     public static volatile float follow = 1f;
@@ -476,7 +481,8 @@ public final class PinGlass {
     private static void applyScale(View v) {
         try {
             Float ours = SCALED.get(v);
-            float s = Math.max(1f, Math.min(2f, scale));
+            // En modo iOS no se escala el bloque: se recolocan las teclas (applyIos).
+            float s = ios ? 1f : Math.max(1f, Math.min(2f, scale));
             if (!enabled || s <= 1.001f) {
                 if (ours != null && Math.abs(v.getScaleX() - ours) < 0.001f) {
                     v.setScaleX(1f);
@@ -545,38 +551,193 @@ public final class PinGlass {
         return true;
     }
 
-    /** Una vecina de la tecla pulsada, con lo que se calcula una sola vez por toque. */
-    private static final class Nb {
-        final WeakReference<View> ref;
-        final float dragW;                                              // peso del arrastre sobre ella
+    // ---- Luz del dedo en las vecinas: un único estado para todo el teclado ----
 
-        Nb(View v, float dragW) {
-            this.ref = new WeakReference<>(v);
-            this.dragW = dragW;
+    /** Posición del dedo en la pantalla (rawX/rawY). Solo hilo principal. */
+    private static float touchX, touchY;
+    /** 0 a 1: sube al pulsar (80 ms) y baja al soltar (350 ms). Lo leen las teclas vecinas al dibujar. */
+    private static float touchLight;
+    /** Vecinas de la tecla pulsada (calculadas una vez al pulsar). Débiles: no retienen vistas. */
+    private static ArrayList<WeakReference<View>> litKeys;
+    /** El bloque de la tecla pulsada: solo se ilumina lo que cuelga de él. */
+    private static WeakReference<View> litBlock;
+    private static ValueAnimator lightAnim;
+
+    /** Sin estado ni capturas: un solo objeto para todas las animaciones de luz. */
+    private static final ValueAnimator.AnimatorUpdateListener LIGHT_UPD = new ValueAnimator.AnimatorUpdateListener() {
+        @Override
+        public void onAnimationUpdate(ValueAnimator a) {
+            touchLight = (Float) a.getAnimatedValue();
+            invalidateLit();
+        }
+    };
+
+    private static final android.animation.AnimatorListenerAdapter LIGHT_END = new android.animation.AnimatorListenerAdapter() {
+        @Override
+        public void onAnimationEnd(android.animation.Animator a) {
+            // Al apagarse del todo se olvida la lista (así no se retiene nada). Si la animación se
+            // cancela a medias porque llega otro toque, touchLight no es 0 y la lista se conserva.
+            if (touchLight <= 0.001f) {
+                touchLight = 0f;
+                litKeys = null;
+                litBlock = null;
+            }
+        }
+    };
+
+    /** Anima la luz del dedo hasta {@code target}. Hilo principal; se crea un animador por toque, no por fotograma. */
+    private static void lightTo(float target, long ms) {
+        if (lightAnim != null) {
+            ValueAnimator old = lightAnim;
+            lightAnim = null;
+            old.cancel();
+        }
+        ValueAnimator a = ValueAnimator.ofFloat(touchLight, target);
+        a.setDuration(ms);
+        a.addUpdateListener(LIGHT_UPD);
+        a.addListener(LIGHT_END);
+        lightAnim = a;
+        a.start();
+    }
+
+    /** Repinta las vecinas (al mover el dedo y en cada paso de la animación). Sin crear objetos. */
+    private static void invalidateLit() {
+        ArrayList<WeakReference<View>> l = litKeys;
+        if (l == null) return;
+        for (int i = 0, n = l.size(); i < n; i++) {
+            View o = l.get(i).get();
+            if (o != null) o.invalidate();
         }
     }
 
-    /** Onda retrasada de una vecina. Solo guarda una referencia débil a la vista. */
-    private static final class WaveRun implements Runnable {
-        final WeakReference<View> ref;
-        final float amp, vx, vy;
-
-        WaveRun(View v, float amp, float vx, float vy) {
-            this.ref = new WeakReference<>(v);
-            this.amp = amp;
-            this.vx = vx;
-            this.vy = vy;
+    /** Corta la luz de golpe (al apagar el módulo). */
+    private static void lightOff() {
+        if (lightAnim != null) {
+            ValueAnimator a = lightAnim;
+            lightAnim = null;
+            a.cancel();
         }
+        touchLight = 0f;
+        invalidateLit();
+        litKeys = null;
+        litBlock = null;
+    }
 
-        @Override
-        public void run() {
-            try {
-                View v = ref.get();
-                Key k = v == null ? null : keyGlass(v);
-                if (k != null) k.startWave(v, amp, vx, vy);
-            } catch (Throwable t) {
-                com.icehome.up.telon.Log.e("teclado PIN (onda)", t);
+    // ---- Distribución como iOS ----
+
+    private static boolean iosNoted;
+    private static final float[] IOS_S = new float[2];                 // solo hilo principal
+    private static final float[] IOS_P = new float[2];
+
+    /** Escala acumulada de los padres de la vista hasta el bloque (sin incluirlo). */
+    private static void pathScale(View v, View block, float[] out) {
+        float sx = 1f, sy = 1f;
+        for (Object p = v.getParent(); p instanceof View && p != block; p = ((View) p).getParent()) {
+            sx *= ((View) p).getScaleX();
+            sy *= ((View) p).getScaleY();
+        }
+        out[0] = sx > 0.01f ? sx : 1f;
+        out[1] = sy > 0.01f ? sy : 1f;
+    }
+
+    /** Columna (0 a 2) de la tecla {@code q} de una fila de {@code n} teclas ya ordenadas por X. */
+    private static int gridCol(List<Integer> row, int q, float[] cx, View o, int bw) {
+        int n = row.size();
+        if (n == 1) return 1;                                           // el 0: columna central
+        if (n != 2) return q;
+        // Dos teclas (p. ej. borrar y emergencia): por su posición respecto al centro del bloque.
+        float cell = Math.max(1f, o.getWidth());
+        int a = Math.max(0, Math.min(2, Math.round((cx[row.get(0)] - bw / 2f) / cell) + 1));
+        int b = Math.max(0, Math.min(2, Math.round((cx[row.get(1)] - bw / 2f) / cell) + 1));
+        if (a == b) {                                                   // chocan en la misma columna: izquierda y derecha
+            a = 0;
+            b = 2;
+        }
+        return q == 0 ? a : b;
+    }
+
+    /**
+     * Recoloca las teclas del bloque en la rejilla de iOS (o las devuelve a su sitio si el modo
+     * está apagado). En vez de escalar el bloque, cada tecla recibe una translación propia (su
+     * «desplazamiento de rejilla») que se suma a la base: así la goma del dedo sigue funcionando
+     * encima. Todo se calcula con las posiciones de reparto (left/top), nunca con las
+     * translaciones actuales, para que repetirlo en cada reparto no se realimente. Nunca lanza.
+     */
+    private static void applyIos(View block) {
+        try {
+            boolean on = enabled && ios;
+            List<View> keys = new ArrayList<>();
+            for (View o : DECORATED) {
+                if (o.isAttachedToWindow() && blockOf(o) == block && keyGlass(o) != null) keys.add(o);
             }
+            if (keys.isEmpty()) return;
+            if (!on) {
+                for (View o : keys) keyGlass(o).setGridShift(o, 0f, 0f, 0f);
+                return;
+            }
+            int bw = block.getWidth(), bh = block.getHeight();
+            if (bw <= 0 || bh <= 0) return;
+            // Filas: se ordenan por el centro Y y se juntan las que distan menos de media altura.
+            final float[] cy = new float[keys.size()];
+            final float[] cx = new float[keys.size()];
+            Integer[] ord = new Integer[keys.size()];
+            for (int i = 0; i < keys.size(); i++) {
+                if (!centerIn(keys.get(i), block, IOS_P)) return;
+                cx[i] = IOS_P[0];
+                cy[i] = IOS_P[1];
+                ord[i] = i;
+            }
+            java.util.Arrays.sort(ord, new java.util.Comparator<Integer>() {
+                @Override
+                public int compare(Integer a, Integer b) {
+                    return Float.compare(cy[a], cy[b]);
+                }
+            });
+            List<List<Integer>> rows = new ArrayList<>();
+            float rowY = 0f;
+            for (Integer i : ord) {
+                float half = keys.get(i).getHeight() * 0.5f;
+                if (rows.isEmpty() || Math.abs(cy[i] - rowY) > half) {
+                    rows.add(new ArrayList<Integer>());
+                    rowY = cy[i];
+                }
+                rows.get(rows.size() - 1).add(i);
+            }
+            // Tamaños en px de pantalla, pasados a px del bloque (que puede estar escalado por los padres).
+            chainScale(block, IOS_S);
+            float sbx = IOS_S[0] > 0.01f ? IOS_S[0] : 1f, sby = IOS_S[1] > 0.01f ? IOS_S[1] : 1f;
+            float screenW = block.getResources().getDisplayMetrics().widthPixels;
+            float dScreen = 0.20f * screenW * Math.max(0.8f, Math.min(1.3f, scale));
+            float stepX = 1.28f * dScreen / sbx, stepY = 1.24f * dScreen / sby;
+            int nRows = rows.size();
+            for (int r = 0; r < nRows; r++) {
+                List<Integer> row = rows.get(r);
+                java.util.Collections.sort(row, new java.util.Comparator<Integer>() {
+                    @Override
+                    public int compare(Integer a, Integer b) {
+                        return Float.compare(cx[a], cx[b]);
+                    }
+                });
+                for (int q = 0; q < row.size(); q++) {
+                    int i = row.get(q);
+                    View o = keys.get(i);
+                    int col = gridCol(row, q, cx, o, bw);
+                    float destX = bw / 2f + (col - 1) * stepX;
+                    float destY = bh / 2f + (r - (nRows - 1) / 2f) * stepY;
+                    pathScale(o, block, IOS_P);
+                    float tx = (destX - cx[i]) / IOS_P[0], ty = (destY - cy[i]) / IOS_P[1];
+                    // Radio del círculo en px locales de la tecla: D fijo, sin depender de la celda.
+                    chainScale(o, IOS_S);
+                    float rLocal = dScreen / 2f / (IOS_S[0] > 0.01f ? IOS_S[0] : 1f);
+                    keyGlass(o).setGridShift(o, tx, ty, rLocal);
+                }
+            }
+            if (!iosNoted) {
+                iosNoted = true;
+                com.icehome.up.telon.Log.i("teclado PIN como iOS: " + nRows + " filas, D=" + Math.round(dScreen) + "px");
+            }
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN como iOS", t);
         }
     }
 
@@ -586,8 +747,9 @@ public final class PinGlass {
      * (getLocationOnScreen ya la incluye), si no el cálculo se realimentaría. Nunca lanza.
      */
     private static void applyCenter(View v) {
-        // Primero la escala: el centrado se calcula ya con ella puesta.
+        // Primero la escala (o la rejilla de iOS): el centrado se calcula ya con ella puesta.
         applyScale(v);
+        applyIos(v);
         try {
             Float ours = CENTERED.get(v);
             float cur = v.getTranslationY();
@@ -693,9 +855,6 @@ public final class PinGlass {
     static final class Key extends Drawable {
         private static final OvershootInterpolator BOUNCE = new OvershootInterpolator(1.6f);
         private static final DecelerateInterpolator DECEL = new DecelerateInterpolator();
-        private static final OvershootInterpolator OVER2 = new OvershootInterpolator(2f);
-        /** La onda dura 520 ms: sube en 120 (fracción RISE) y baja en 400 con rebote. */
-        private static final float RISE = 120f / 520f;
 
         private final float dp;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -731,19 +890,21 @@ public final class PinGlass {
         private float lx, ly;                 // luz: punto del dedo en coordenadas de la vista
         private WeakReference<View> viewRef;
 
-        // Efecto en las vecinas. La translación de la vista es SIEMPRE
-        // base + goma propia (offX/Y) + empujón de las vecinas (onda + arrastre), y solo se pone
-        // desde applyTranslation: así los tres no se pisan.
+        // La translación de la vista es SIEMPRE base + goma propia (offX/Y), y solo se pone desde
+        // applyTranslation. La base incluye el desplazamiento de rejilla del modo iOS (lsX/lsY).
         private boolean based;                // baseTx/baseTy guardadas (solo se leen cuando está en reposo)
-        private float waveW, waveVx, waveVy;  // onda: valor (sube a 1 y vuelve, con rebote) y empujón máximo en px
-        private float waveExp, waveGl;        // lo que la onda hincha y ilumina el cristal (a * 0,5 y a * 0,35)
-        private ValueAnimator waveAnim, dragAnim;
-        private Runnable pending;             // onda programada que aún no ha empezado
-        private float dragX, dragY;           // empujón por el arrastre de otra tecla
-        private ArrayList<Nb> nbs;            // vecinas de la tecla mientras se sujeta
-        private float pSx = 1f, pSy = 1f;     // escala acumulada de los padres (px de pantalla por px local)
+        private float lsX, lsY;               // desplazamiento de rejilla que pusimos (modo iOS)
+        private float lastTx = Float.NaN, lastTy = Float.NaN;   // translación que dejamos en reposo (para saber si la tocó otro)
+        private float iosR;                   // radio fijo del círculo en modo iOS (0 = el normal)
         private final float[] acc = new float[2];
         private final float[] tmp = new float[2];
+        // Luz del dedo sobre esta tecla cuando es vecina de la pulsada: un solo shader (radio 1,
+        // centrado en 0,0) que se coloca con una matriz, sin crear objetos por fotograma.
+        private final Paint nbFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint nbRing = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Shader nbShader = new RadialGradient(0f, 0f, 1f, 0xFFFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
+        private final Matrix nbM = new Matrix();
+        private float pSx = 1f, pSy = 1f;     // escala acumulada de los padres (px de pantalla por px local)
 
         Key(float dp, View host) {
             this.dp = dp;
@@ -751,9 +912,14 @@ public final class PinGlass {
             rim.setStyle(Paint.Style.STROKE);
             rim.setStrokeWidth(Math.max(1f, dp));
             lightPaint.setShader(new RadialGradient(0f, 0f, 1f, 0xFFFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            nbFill.setShader(nbShader);
+            nbRing.setShader(nbShader);
+            nbRing.setStyle(Paint.Style.STROKE);
+            nbRing.setStrokeWidth(Math.max(1f, 1.5f * dp));
         }
 
         private float radius() {
+            if (iosR > 0f) return iosR;                                 // modo iOS: diámetro fijo, no limitado por la celda
             Rect b = getBounds();
             float sz = Math.max(0.4f, Math.min(1f, size));
             return Math.min(b.width(), b.height()) / 2f * sz;
@@ -818,10 +984,9 @@ public final class PinGlass {
             anim.start();
             invalidateSelf();
             try {
-                bloomDown(v);
+                lightDown(v, e);
             } catch (Throwable t) {
-                nbs = null;
-                com.icehome.up.telon.Log.e("teclado PIN (onda al pulsar)", t);
+                com.icehome.up.telon.Log.e("teclado PIN (luz en las vecinas)", t);
             }
         }
 
@@ -840,15 +1005,17 @@ public final class PinGlass {
                     stretch = Math.min(1f, len / max) * 0.12f;
                     angle = (float) Math.toDegrees(Math.atan2(offY, offX));
                     applyTranslation(v);
-                    dragNeighbours();
                 }
             }
+            touchX = e.getRawX();                                       // la luz de las vecinas sigue al dedo
+            touchY = e.getRawY();
+            invalidateLit();
             invalidateSelf();
         }
 
         private void up(View v) {
             touching = false;
-            releaseNeighbours();                                        // las vecinas vuelven con el mismo rebote
+            if (touchLight > 0f) lightTo(0f, 350);                      // la luz de las vecinas se apaga despacio
             if (anim != null) anim.cancel();
             final float ox = offX, oy = offY, s0 = stretch, e0 = expand, g0 = glow;
             anim = ValueAnimator.ofFloat(0f, 1f);
@@ -897,184 +1064,91 @@ public final class PinGlass {
             if (based) return;
             baseTx = v.getTranslationX();
             baseTy = v.getTranslationY();
+            // Si otro (HyperOS) cambió la translación después de nuestro desplazamiento de rejilla,
+            // la base es la suya más el nuestro.
+            if ((lsX != 0f || lsY != 0f) && !(Math.abs(baseTx - lastTx) < 0.5f && Math.abs(baseTy - lastTy) < 0.5f)) {
+                baseTx += lsX;
+                baseTy += lsY;
+            }
             based = true;
         }
 
-        /** El único sitio que pone la translación: así goma, onda y arrastre no se pisan. */
+        /** El único sitio que pone la translación mientras hay toque: base + goma propia. */
         private void applyTranslation(View v) {
             if (v == null || !based) return;
-            v.setTranslationX(baseTx + offX + waveW * waveVx + dragX);
-            v.setTranslationY(baseTy + offY + waveW * waveVy + dragY);
+            v.setTranslationX(baseTx + offX);
+            v.setTranslationY(baseTy + offY);
         }
 
         /** Si no queda nada en marcha, devuelve la vista a su base y olvida la base; si no, reaplica. */
         private void idle(View v) {
             if (v == null) return;
-            boolean busy = holding || touching || waveAnim != null || dragAnim != null || pending != null
-                    || waveW != 0f || dragX != 0f || dragY != 0f;
-            if (busy) {
+            if (holding || touching) {
                 applyTranslation(v);
             } else if (based) {
                 v.setTranslationX(baseTx);
                 v.setTranslationY(baseTy);
+                lastTx = baseTx;
+                lastTy = baseTy;
                 based = false;
             }
         }
 
-        // ---- Efecto en las vecinas ----
-
-        /** Al pulsar esta tecla: lista de vecinas y onda hacia cada una. Hilo principal. */
-        private void bloomDown(View v) {
-            nbs = null;
-            float bl = Math.max(0f, Math.min(2f, bloom));
-            if (bl <= 0f || !enabled) return;
-            View block = blockOf(v);
-            float dia = 2f * radius();                                  // diámetro D del círculo
-            if (block == null || dia <= 0f || !centerIn(v, block, tmp)) return;
-            float tx = tmp[0], ty = tmp[1];
-            ArrayList<Nb> list = new ArrayList<>();
-            for (View o : DECORATED) {
-                if (o == v || !o.isShown() || blockOf(o) != block) continue;
-                Key ko = keyGlass(o);
-                if (ko == null || !centerIn(o, block, tmp)) continue;
-                float dx = tmp[0] - tx, dy = tmp[1] - ty;
-                float d = (float) Math.sqrt(dx * dx + dy * dy);
-                if (d < 1f) continue;
-                // Amplitud: cae con la distancia (1,6 diámetros de alcance). Retraso: la onda tarda
-                // 35 ms por diámetro en llegar, así se ve que sale de la tecla pulsada.
-                float a = bl * (float) Math.exp(-d / (1.6f * dia));
-                float push = a * 0.10f * dia;
-                ko.schedule(o, a, dx / d * push, dy / d * push, (long) (d / dia * 35f));
-                list.add(new Nb(o, bl * 0.35f * (float) Math.exp(-d / (1.2f * dia))));
+        /**
+         * Modo iOS: pone el desplazamiento de rejilla de la tecla (su translación extra para caer en
+         * la rejilla) y el radio fijo de su círculo. Solo se deshace lo que pusimos nosotros: si la
+         * translación ya no es la que dejamos, se toma la actual como original. (0, 0, 0) lo quita
+         * todo. Hilo principal.
+         */
+        void setGridShift(View v, float tx, float ty, float rLocal) {
+            boolean grew = iosR != rLocal;
+            iosR = rLocal;
+            if (rLocal > 0f) {
+                // El círculo sobresale de la celda: ni la tecla ni sus hijos deben recortarlo.
+                v.setClipToOutline(false);
+                if (v instanceof ViewGroup) ((ViewGroup) v).setClipChildren(false);
             }
-            nbs = list;
-        }
-
-        /** Mientras se arrastra: cada vecina se deja llevar un poco por la goma de esta tecla. */
-        private void dragNeighbours() {
-            ArrayList<Nb> l = nbs;
-            if (l == null) return;
-            for (int i = 0, n = l.size(); i < n; i++) {
-                Nb nb = l.get(i);
-                View o = nb.ref.get();
-                Key ko = o == null ? null : keyGlass(o);
-                if (ko != null) ko.setDrag(o, offX * nb.dragW, offY * nb.dragW);
+            if (based) {
+                baseTx += tx - lsX;
+                baseTy += ty - lsY;
+                lsX = tx;
+                lsY = ty;
+                applyTranslation(v);
+            } else {
+                float cx = v.getTranslationX(), cy = v.getTranslationY();
+                boolean ours = (lsX != 0f || lsY != 0f) && Math.abs(cx - lastTx) < 0.5f && Math.abs(cy - lastTy) < 0.5f;
+                float ox = ours ? cx - lsX : cx, oy = ours ? cy - lsY : cy;
+                if (Math.abs(ox + tx - cx) > 0.01f) v.setTranslationX(ox + tx);
+                if (Math.abs(oy + ty - cy) > 0.01f) v.setTranslationY(oy + ty);
+                lastTx = ox + tx;
+                lastTy = oy + ty;
+                lsX = tx;
+                lsY = ty;
             }
+            if (grew) invalidateSelf();
         }
 
-        private void releaseNeighbours() {
-            ArrayList<Nb> l = nbs;
-            nbs = null;
-            if (l == null) return;
-            for (int i = 0, n = l.size(); i < n; i++) {
-                View o = l.get(i).ref.get();
-                Key ko = o == null ? null : keyGlass(o);
-                if (ko != null) ko.releaseDrag();
-            }
-        }
-
-        private void setDrag(View v, float x, float y) {
-            if (dragAnim != null) {
-                ValueAnimator a = dragAnim;
-                dragAnim = null;                                        // así su fin no cuenta
-                a.cancel();
-            }
-            ensureBase(v);
-            dragX = x;
-            dragY = y;
-            applyTranslation(v);
-        }
-
-        /** Las vecinas vuelven a empujón 0 con el mismo rebote que la tecla (450 ms). */
-        private void releaseDrag() {
-            if (dragAnim != null) {
-                ValueAnimator a = dragAnim;
-                dragAnim = null;
-                a.cancel();
-            }
-            if (dragX == 0f && dragY == 0f) return;
-            final float x0 = dragX, y0 = dragY;
-            final ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
-            dragAnim = va;
-            va.setDuration(450);
-            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator a) {
-                    float k = 1f - BOUNCE.getInterpolation(a.getAnimatedFraction());
-                    dragX = x0 * k;
-                    dragY = y0 * k;
-                    applyTranslation(host.get());
-                }
-            });
-            va.addListener(new android.animation.AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(android.animation.Animator a) {
-                    if (dragAnim != va) return;                         // cancelada por otra
-                    dragAnim = null;
-                    dragX = dragY = 0f;
-                    idle(host.get());
-                }
-            });
-            va.start();
-        }
-
-        /** Programa la onda de esta tecla; si había otra pendiente, se descarta. */
-        void schedule(View v, float amp, float vx, float vy, long delay) {
-            if (pending != null) v.removeCallbacks(pending);
-            WaveRun r = new WaveRun(v, amp, vx, vy);
-            pending = r;
-            v.postDelayed(r, Math.max(0L, delay));
-        }
+        // ---- Luz en las vecinas ----
 
         /**
-         * La onda: un valor w que sube de golpe a 1 (120 ms, DecelerateInterpolator) y baja a 0
-         * en 400 ms con OvershootInterpolator(2): pasa de 0 hacia el otro lado y vuelve, que es el
-         * rebote de un muelle. Si ya había una onda, empieza desde su valor actual (proyectado en
-         * la nueva dirección) para que no haya saltos.
+         * Al pulsar esta tecla: se calcula una sola vez la lista de vecinas (las del mismo bloque,
+         * con referencia débil) y la luz del dedo sube en 80 ms. Hilo principal.
          */
-        void startWave(View v, float amp, float vx, float vy) {
-            pending = null;
-            float len2 = vx * vx + vy * vy;
-            float w0 = len2 > 0f ? (waveW * waveVx * vx + waveW * waveVy * vy) / len2 : 0f;
-            w0 = Math.max(-1f, Math.min(1f, w0));
-            if (waveAnim != null) {
-                ValueAnimator a = waveAnim;
-                waveAnim = null;
-                a.cancel();
+        private void lightDown(View v, MotionEvent e) {
+            if (bloom <= 0f || !enabled) return;
+            View block = blockOf(v);
+            if (block == null) return;
+            touchX = e.getRawX();
+            touchY = e.getRawY();
+            lightTo(1f, 80);                                            // primero: cancelar una luz anterior puede vaciar la lista
+            ArrayList<WeakReference<View>> list = new ArrayList<>();
+            for (View o : DECORATED) {
+                if (o != v && o.isShown() && blockOf(o) == block && keyGlass(o) != null) {
+                    list.add(new WeakReference<>(o));
+                }
             }
-            ensureBase(v);
-            waveVx = vx;
-            waveVy = vy;
-            waveExp = amp * 0.5f;
-            waveGl = amp * 0.35f;
-            waveW = w0;
-            final float start = w0;
-            final ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
-            waveAnim = va;
-            va.setDuration(520);
-            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator a) {
-                    float f = a.getAnimatedFraction();
-                    waveW = f < RISE
-                            ? start + (1f - start) * DECEL.getInterpolation(f / RISE)
-                            : 1f - OVER2.getInterpolation((f - RISE) / (1f - RISE));
-                    applyTranslation(host.get());
-                    invalidateSelf();
-                }
-            });
-            va.addListener(new android.animation.AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(android.animation.Animator a) {
-                    if (waveAnim != va) return;                         // cancelada por otra onda
-                    waveAnim = null;
-                    waveW = 0f;
-                    invalidateSelf();
-                    idle(host.get());
-                }
-            });
-            va.start();
-            invalidateSelf();
+            litKeys = list;
+            litBlock = new WeakReference<>(block);
         }
 
         /** Al apagar el módulo: corta todo y devuelve la tecla a su sitio. */
@@ -1082,23 +1156,9 @@ public final class PinGlass {
             touching = false;
             if (anim != null) anim.cancel();
             viewRef = new WeakReference<>(v);
-            // Fuera onda y arrastre: todo a cero para que settle() devuelva la vista a su base.
-            if (pending != null) v.removeCallbacks(pending);
-            pending = null;
-            if (waveAnim != null) {
-                ValueAnimator a = waveAnim;
-                waveAnim = null;
-                a.cancel();
-            }
-            if (dragAnim != null) {
-                ValueAnimator a = dragAnim;
-                dragAnim = null;
-                a.cancel();
-            }
-            waveW = 0f;
-            dragX = dragY = 0f;
-            releaseNeighbours();
+            lightOff();
             settle();
+            setGridShift(v, 0f, 0f, 0f);                                // fuera la rejilla de iOS
         }
 
         // ---- Dibujo ----
@@ -1112,9 +1172,8 @@ public final class PinGlass {
             if (r <= 0f) return;
             float cx = b.exactCenterX(), cy = b.exactCenterY();
             float lt = Math.max(0f, Math.min(1.5f, light));
-            float ww = Math.max(0f, waveW);                             // la onda solo hincha e ilumina al subir
-            float glT = glow * lt;                                      // brillo del toque propio (con luz bajo el dedo)
-            float gl = Math.max(glow, waveGl * ww) * lt;                // brillo total: el toque o la onda
+            float gl = glow * lt;                                       // brillo del toque propio (con luz bajo el dedo)
+            float glT = gl;
             if (r != lastR) {                                           // solo si cambia el tamaño
                 lastR = r;
                 // Canto de luz, en coordenadas locales (centro en 0,0). Los colores van al máximo y
@@ -1124,7 +1183,7 @@ public final class PinGlass {
                         new float[]{0f, 0.4f, 0.6f, 1f}, Shader.TileMode.CLAMP));
             }
             float s = stretch;
-            float grow = 1f + 0.06f * (expand + waveExp * ww);
+            float grow = 1f + 0.06f * expand;
             View hv = host.get();
             Bitmap wall = null;
             float wallScale = 1f;
@@ -1188,7 +1247,38 @@ public final class PinGlass {
                 rim.setAlpha((int) (Math.min(1f, 0.85f * (1f + gl)) * 255f));
                 c.drawCircle(0f, 0f, r - rim.getStrokeWidth() / 2f, rim);
             }
+            drawNeighbourLight(c, hv, r, cx, cy, grow);
             c.restore();
+        }
+
+        /**
+         * Luz del dedo de OTRA tecla sobre esta: un degradado radial blanco centrado en el dedo
+         * (radio 2,2 diámetros), recortado al círculo, más un anillo fino en el borde con el mismo
+         * degradado. Así la tecla se ilumina más por el lado que mira al dedo, y su canto brilla
+         * cerca de él, como en iOS. Sin objetos nuevos: un shader fijo movido con una matriz.
+         * Canvas ya en el centro del círculo.
+         */
+        private void drawNeighbourLight(Canvas c, View hv, float r, float cx, float cy, float grow) {
+            float tl = touchLight;
+            if (tl <= 0.001f || bloom <= 0f || !enabled || hv == null || touching || holding) return;
+            WeakReference<View> lb = litBlock;
+            View blk = lb == null ? null : lb.get();
+            if (blk == null || blockOf(hv) != blk) return;              // solo las del mismo bloque
+            // El dedo (pantalla) a coordenadas locales de la vista, deshaciendo la escala acumulada.
+            hv.getLocationOnScreen(loc);
+            chainScale(hv, acc);
+            float sx = acc[0] > 0.01f ? acc[0] : 1f, sy = acc[1] > 0.01f ? acc[1] : 1f;
+            float fx = ((touchX - loc[0]) / sx - cx) / grow;
+            float fy = ((touchY - loc[1]) / sy - cy) / grow;
+            float k = tl * Math.max(0f, Math.min(1.5f, bloom));
+            float lr = 2.2f * 2f * r;                                   // alcance: 2,2 diámetros
+            nbM.setScale(lr, lr);
+            nbM.postTranslate(fx, fy);
+            nbShader.setLocalMatrix(nbM);
+            nbFill.setAlpha((int) (Math.min(1f, 0.45f * k) * 255f));
+            c.drawCircle(0f, 0f, r, nbFill);
+            nbRing.setAlpha((int) (Math.min(1f, 0.9f * k) * 255f));
+            c.drawCircle(0f, 0f, r - nbRing.getStrokeWidth() / 2f, nbRing);
         }
 
         /**

@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.6
+
+**Improvements**
+- **Glass PIN pad** (#67): **iOS layout** setting: the keys are arranged in a 3×4 grid of big circles, with iOS spacing. The effect on nearby keys is now light: the light under your finger reaches the keys next to it (**Light on nearby keys**) instead of pushing them away.
+
 ## 3.7.5
 
 **Improvements**

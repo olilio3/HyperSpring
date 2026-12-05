@@ -200,8 +200,9 @@ final class I18n {
                 "The lock screen PIN keys get a frosted glass circle behind them, like iOS. Your theme is kept: digits and colours stay its own. Experimental.");
         i("telon_pin_light", "Light on press", "How much a key glows when you press it (the circle brightens and a light appears under your finger); it fades out slowly when you let go, like iOS. 0 removes it.");
         i("telon_pin_size", "Size", "Size of the glass circle relative to the short side of the key. 1 = fills the whole key.");
-        i("telon_pin_scale", "Keypad size", "Enlarges the whole keypad (keys, digits and spacing), like iOS. 1 = HyperOS size.");
-        i("telon_pin_bloom", "Effect on neighbours", "Pressing a key sends out a ripple: the keys around it move away a little and swell, more the closer they are, and spring back with a bounce. While dragging, the neighbours get pulled along a little. 0 removes it.");
+        i("telon_pin_ios", "iOS layout", "Rearranges the keys into a grid of big circles with iOS spacing (3 columns, the 0 centred). Off keeps the HyperOS layout.");
+        i("telon_pin_scale", "Keypad size", "With the iOS layout: size of the circles (1 = 20 % of the screen width, like iOS). Without it: enlarges the whole key block.");
+        i("telon_pin_bloom", "Light on nearby keys", "The light under your finger also reaches the other keys: they glow more on the side facing your finger and their edge shines, like iOS. 0 removes it.");
         i("telon_pin_follow", "Follow the finger", "How far the key moves towards your finger while you hold it and drag, with a rubber-band feel. 0 keeps it still.");
         i("telon_pin_refr", "Refraction", "How much each key's glass drop magnifies and bends the wallpaper, like looking at the photo through a marble. 0 makes it flat.");
         i("telon_pin_clear", "Sharp background", "Removes the blur HyperOS puts behind the keypad so the glass has something to bend, like iOS. Applies the next time the keypad appears.");

@@ -55,8 +55,9 @@ public final class Tune {
             {"telon_pin_glass", "Teclado PIN de cristal", 0f, 1f, 0f, -1, "Las teclas del PIN de la pantalla de bloqueo llevan detrás un círculo de cristal esmerilado, como en iOS. Respeta tu tema: las cifras y los colores siguen siendo los suyos. En pruebas."},
             {"telon_pin_light", "Luz al pulsar", 0f, 1.5f, 1f, 2, "Cuánto brilla la tecla al pulsarla (el círculo se aclara y aparece una luz bajo el dedo); al soltarla se apaga despacio, como en iOS. 0 la quita."},
             {"telon_pin_size", "Tamaño", 0.4f, 1f, 0.9f, 2, "Tamaño del círculo de cristal respecto al lado corto de la tecla. 1 = ocupa toda la tecla."},
-            {"telon_pin_scale", "Tamaño del teclado", 1f, 1.5f, 1.15f, 2, "Agranda todo el teclado (teclas, cifras y separación), como en iOS. 1 = el de HyperOS."},
-            {"telon_pin_bloom", "Efecto en las vecinas", 0f, 1.5f, 1f, 2, "Al pulsar una tecla sale una onda: las de alrededor se apartan un poco y se hinchan, más cuanto más cerca, y vuelven con un rebote. Al arrastrar, las vecinas se dejan llevar un poco. 0 lo quita."},
+            {"telon_pin_ios", "Distribución como iOS", 0f, 1f, 1f, -1, "Recoloca las teclas en una rejilla de círculos grandes con la separación de iOS (3 columnas, el 0 centrado). Apagado, se queda la distribución de HyperOS."},
+            {"telon_pin_scale", "Tamaño del teclado", 0.8f, 1.3f, 1f, 2, "Con la distribución como iOS: tamaño de los círculos (1 = el 20 % del ancho de la pantalla, como iOS). Sin ella: agranda todo el bloque de teclas."},
+            {"telon_pin_bloom", "Luz en las teclas vecinas", 0f, 1.5f, 1f, 2, "La luz del dedo alcanza también a las demás teclas: se iluminan más por el lado que mira al dedo y su borde brilla, como en iOS. 0 lo quita."},
             {"telon_pin_follow", "Seguir al dedo", 0f, 1.5f, 1f, 2, "Cuánto se desplaza la tecla hacia el dedo mientras la sujetas y lo mueves, con efecto goma. 0 la deja quieta."},
             {"telon_pin_refr", "Refracción", 0f, 1.5f, 1f, 2, "Cuánto aumenta y deforma el fondo la gota de cristal de cada tecla, como mirar la foto a través de una canica. 0 la deja plana."},
             {"telon_pin_clear", "Fondo nítido", 0f, 1f, 1f, -1, "Quita el desenfoque que HyperOS pone detrás del teclado para que el cristal tenga qué doblar, como en iOS. Se aplica la próxima vez que aparece el teclado."},
@@ -104,6 +105,7 @@ public final class Tune {
         com.icehome.up.cc.PinGlass.light = f(c, "telon_pin_light");
         com.icehome.up.cc.PinGlass.size = f(c, "telon_pin_size");
         com.icehome.up.cc.PinGlass.follow = f(c, "telon_pin_follow");
+        com.icehome.up.cc.PinGlass.ios = f(c, "telon_pin_ios") >= 0.5f;
         com.icehome.up.cc.PinGlass.scale = f(c, "telon_pin_scale");
         com.icehome.up.cc.PinGlass.bloom = f(c, "telon_pin_bloom");
         com.icehome.up.cc.PinGlass.refr = f(c, "telon_pin_refr");
