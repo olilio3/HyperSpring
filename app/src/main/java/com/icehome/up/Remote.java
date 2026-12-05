@@ -90,6 +90,16 @@ public final class Remote {
         } catch (Throwable t) {
             Log.e("pausa automática: no se pudo instalar", t);
         }
+        // Si al arrancar la app no contestó (móvil aún sin desbloquear, #66), se relee después.
+        final Context lapp = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        TuneStore.retryLater(lapp, new Runnable() {
+            @Override
+            public void run() {
+                Tune.reload(lapp);
+                GlassFolder.retune(lapp);
+                Log.i(TuneStore.failed() ? "ajustes: la app sigue sin contestar" : "ajustes: leídos tras el arranque");
+            }
+        });
         seen(ctx, "launcher_seen");
         IntentFilter f = new IntentFilter(TUNE);
         f.addAction(RESTART_LAUNCHER);
@@ -125,6 +135,15 @@ public final class Remote {
         } catch (Throwable t) {
             com.icehome.up.telon.Log.e("pausa automática: no se pudo instalar", t);
         }
+        final Context sapp = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        TuneStore.retryLater(sapp, new Runnable() {
+            @Override
+            public void run() {
+                com.icehome.up.telon.Tune.reload(sapp);
+                if (MainHook.ccInstalled) CcGlass.retune(sapp);
+                com.icehome.up.telon.Log.i(TuneStore.failed() ? "ajustes: la app sigue sin contestar" : "ajustes: leídos tras el arranque");
+            }
+        });
         seen(ctx, "systemui_seen");
         IntentFilter f = new IntentFilter(TUNE);
         f.addAction(RESTART_SYSTEMUI);

@@ -51,6 +51,9 @@ public final class Tune {
             {"telon_lockclock_edge", "Ancho de la refracción", 0.3f, 12f, 8f, 1, "Cuántos dp desde el borde hacia dentro dobla el fondo. Como mucho, medio trazo: el centro queda sin desviar."},
             {"telon_lockclock_refr", "Refracción", 0f, 80f, 30f, 0, "Cuánto desvía el fondo, en dp. Más = los colores de alrededor se cuelan más dentro de las cifras."},
             {"telon_lockclock_opacity", "Opacidad del color", 0f, 1f, 0.15f, 2, "Cuánto se ve el color del reloj (el que elijas en el editor de la pantalla de bloqueo) sobre el cristal. 0 = cristal totalmente transparente; 1 = reloj sólido."},
+            {"#", "Teclado PIN"},
+            {"telon_pin_glass", "Teclado PIN de cristal", 0f, 1f, 0f, -1, "Las teclas del PIN de la pantalla de bloqueo llevan detrás un círculo de cristal esmerilado, como en iOS. Respeta tu tema: las cifras y los colores siguen siendo los suyos. En pruebas."},
+            {"telon_pin_light", "Luz al pulsar", 0f, 1.5f, 1f, 2, "Cuánto se ilumina la tecla al pulsarla; al soltarla se apaga despacio, como en iOS. 0 la quita."},
     };
 
     /**
@@ -69,7 +72,9 @@ public final class Tune {
         com.icehome.up.AutoPause.configure(m);
         boolean paused = (m != null && "1".equals(m.get(PAUSE_KEY))) || com.icehome.up.AutoPause.active();
         // En pausa el telón no se dibuja (fuerza 0 = no empieza), sin reiniciar la interfaz.
-        Telon.strength = paused ? 0f : f(c, "telon_strength");
+        // Si el telón se instaló de serie porque al arrancar no se pudieron leer los ajustes (#66),
+        // aquí se apaga en cuanto se leen: fuerza 0, igual que en pausa.
+        Telon.strength = paused || f(c, "telon_on") < 0.5f ? 0f : f(c, "telon_strength");
         // Las apps de «Apps sin genio» tampoco llevan telón.
         Telon.exclude = com.icehome.up.Exclude.parse(m == null ? null : m.get(com.icehome.up.Exclude.KEY));
         Telon.maxFps = com.icehome.up.Tune.fpsCap(c, m);   // el mismo tope que el genio
@@ -85,6 +90,8 @@ public final class Tune {
         com.icehome.up.cc.NotifGlass.enabled = !paused && f(c, "telon_notif_glass") >= 0.5f;
         com.icehome.up.cc.NotifGlass.tint = f(c, "telon_notif_tint");
         com.icehome.up.cc.LockClock.enabled = !paused && f(c, "telon_lockclock_on") >= 0.5f;
+        com.icehome.up.cc.PinGlass.enabled = !paused && f(c, "telon_pin_glass") >= 0.5f;
+        com.icehome.up.cc.PinGlass.light = f(c, "telon_pin_light");
         com.icehome.up.cc.LockClock.glass = f(c, "telon_lockclock_glass");
         com.icehome.up.cc.LockClock.edge = f(c, "telon_lockclock_edge");
         com.icehome.up.cc.LockClock.refr = f(c, "telon_lockclock_refr");
@@ -177,12 +184,7 @@ public final class Tune {
     }
 
     private static Map<String, String> read(Context c) {
-        Map<String, String> m = new HashMap<>();
-        try (android.database.Cursor cur = c.getContentResolver().query(com.icehome.up.PrefsProvider.URI, null, null, null, null)) {
-            while (cur != null && cur.moveToNext()) m.put(cur.getString(0), cur.getString(1));
-        } catch (Throwable ignored) {
-        }
-        return m;
+        return com.icehome.up.TuneStore.read(c);           // con copia por si la app no contesta (#66)
     }
 
     private static Object[] item(String key) {

@@ -1598,6 +1598,14 @@ public final class CcGlass {
         final View host;
         final float dp;
         float active, radius = -1;
+        /**
+         * Último radio de esquina real que tuvo la pieza (contorno o forma del fondo). Las piezas
+         * del volumen cambian de forma al ampliarse y, durante algunos fotogramas, su contorno
+         * queda vacío o es un trazado sin radio: el cristal pasaba entonces a esquinas de 22 dp o
+         * dejaba de dibujarse («nada de cuadrados») y las esquinas desaparecían de golpe (#59).
+         * Mientras no haya un radio nuevo, se sigue usando este.
+         */
+        private float realRadius = -1;
         private boolean on = true, eligible;
         boolean strong;               // marcada por el material del mod (no la apaga el framework)
         boolean auto;                 // encontrada recorriendo la ventana (fondo propio redondeado)
@@ -1753,7 +1761,7 @@ public final class CcGlass {
                     // colocarlas, el cristal se queda con el radio de un fotograma antes (el del
                     // círculo que crecía) y sale un «círculo» dentro de la baldosa. Aquí se vuelve a
                     // mirar antes de cada fotograma; layout() no hace nada si no ha cambiado.
-                    if (host.isAttachedToWindow() && radius >= 0 && radiusOf(host) != radius) layout();
+                    if (host.isAttachedToWindow() && radius >= 0 && currentRadius() != radius) layout();
                     if (backdrop == null || !on || !eligible || !host.isAttachedToWindow()) return true;
                     place(true);
                     if (loc[0] != last[0] || loc[1] != last[1] || sc[0] != lastSx || sc[1] != lastSy) {
@@ -1790,9 +1798,20 @@ public final class CcGlass {
             });
         }
 
+        /** Radio de esquina para dibujar: el real si lo hay; si no, el último real (#59). */
+        private float currentRadius() {
+            float sr = strictRadius(host);
+            if (sr > 0f) {
+                realRadius = sr;
+                return radiusOf(host);
+            }
+            if (realRadius > 0f) return Math.min(realRadius, Math.min(host.getWidth(), host.getHeight()) / 2f);
+            return radiusOf(host);
+        }
+
         void layout() {
             int nw = host.getWidth(), nh = host.getHeight();
-            float nr = radiusOf(host);
+            float nr = currentRadius();
             if (nw == w && nh == h && nr == radius) return;
             w = nw;
             h = nh;
@@ -1802,7 +1821,7 @@ public final class CcGlass {
             edged = w > 0 && h > 0 && Math.min(w, h) >= EDGE_MIN_DP * dp
                     && !(w > dm.widthPixels * 0.92f && h > dm.heightPixels * 0.5f)
                     && ours(host)
-                    && (strong || strictRadius(host) >= AUTO_MIN_RADIUS_DP * dp);   // nada de cuadrados
+                    && (strong || Math.max(strictRadius(host), realRadius) >= AUTO_MIN_RADIUS_DP * dp);   // nada de cuadrados
             eligible = edged && Math.min(w, h) >= MIN_DP * dp && !(host instanceof TextView);
             outline();
             if (!edged) return;

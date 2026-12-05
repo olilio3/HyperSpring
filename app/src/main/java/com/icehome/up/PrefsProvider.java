@@ -84,6 +84,9 @@ public class PrefsProvider extends ContentProvider {
         MatrixCursor c = new MatrixCursor(new String[]{"key", "value"});
         SharedPreferences p = getContext().getSharedPreferences(PREFS, 0);
         for (Map.Entry<String, ?> e : p.getAll().entrySet()) c.addRow(new Object[]{e.getKey(), String.valueOf(e.getValue())});
+        // Marca de respuesta completa: sin ella, quien lee sabe que la lectura falló y usa su
+        // copia en vez de los valores por defecto (ver TuneStore, #66).
+        c.addRow(new Object[]{TuneStore.OK, "1"});
         return c;
     }
 

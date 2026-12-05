@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.7.0
+
+**New**
+- **Glass PIN pad** (System → Lock screen, off by default, experimental) (#67): the lock screen PIN keys get a frosted glass circle behind them and light up when you press them, fading out slowly when you let go, like iOS. It works with themes (.mtz): nothing of the theme is replaced, the glass goes under each key's own background, so digits and colours stay the theme's. **Light on press** sets how much keys light up.
+
+**Fixes**
+- **Settings lost after a reboot** (#66): System UI (and sometimes the launcher) starts before the phone is unlocked for the first time, when HyperSpring can't answer yet. Features you had turned off (the genie, the curtain…) came back on with their default values. Now each process keeps a copy of your settings that can be read before unlocking, and reads them again as soon as you unlock. The genie and the curtain also turn off without restarting if they were started by mistake.
+- **Genie on HyperOS 2 launchers** (#58): it didn't install (`getFloatingIcons` missing in launcher 6.01.02). Now it looks for the floating icons another way, or works without them.
+- **Volume panel corners** (#59): the glass kept the last real corner radius while the volume pieces change shape, instead of switching to square-ish corners or disappearing for a moment.
+
 ## 3.6.0
 
 **New**

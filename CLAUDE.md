@@ -30,11 +30,13 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
 - **Interfaz del sistema:**
   - `telon/`: transición de cortina y modo seguro de SystemUI.
   - `cc/CcGlass.java` + `cc/GlassShader.java`: cristal del centro de control (y del volumen). Tiene la captura del fondo que comparten todos los cristales de SystemUI.
+  - `cc/PinGlass.java`: teclado PIN de cristal (#67). Busca las teclas por sus cifras (no por nombres de clase) y pone el cristal debajo del fondo del tema.
 - **App de ajustes:**
   - `SettingsActivity.java`: toda la interfaz, sin XML.
   - `I18n.java`: textos en español e inglés. Todo texto visible pasa por `I18n.t(es, en)`.
   - `Tune.java` / `telon/Tune.java` / `cc/Tune.java`: ajustes y sus valores por defecto. La tabla `ITEMS` es la fuente de verdad.
   - `PrefsProvider.java`: guarda los ajustes. `Remote.java`: avisos entre la app y los procesos enganchados.
+  - `TuneStore.java`: cómo leen los ajustes el launcher y SystemUI. Guarda una copia en su almacenamiento «device protected», porque al reiniciar arrancan antes de desbloquear y la app no contesta (#66). Una respuesta buena del proveedor lleva la fila `TuneStore.OK`.
   - `FeatureWheel.java`: la rueda de funciones de Inicio. `Health.java`: «¿Cómo va mi móvil?». `AutoPause.java`: pausa sola con calor, juegos o ahorro de batería.
   - `Presets.java`: perfiles (`ALL`), estilos de cristal (`GLASS`) y modos de sistema (`MODES`). Cada uno solo toca sus claves (`Presets.keys`). `Backup.java`: exportar e importar ajustes en JSON.
 - **Registro:** `Log.java` / `telon/Log.java`. Se ve en la app con **Acerca de → Copiar registro**. Es lo que piden los usuarios en los issues.

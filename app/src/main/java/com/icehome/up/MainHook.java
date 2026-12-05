@@ -86,6 +86,10 @@ public class MainHook {
     }
 
     private static void installLauncher(android.content.Context c, ClassLoader cl) {
+        Tune.on(c, "icehome_genie_on");                     // primera lectura (para saber si falló)
+        if (TuneStore.failed()) {
+            Log.i("ajustes: la app no contestó al arrancar (¿móvil sin desbloquear?); uso la última copia guardada y vuelvo a leer al desbloquear");
+        }
         Log.i("funciones: genio " + onOff(Tune.on(c, "icehome_genie_on"))
                 + ", recientes " + onOff(Tune.on(c, "icehome_curtain_on"))
                 + ", pila " + onOff(Tune.on(c, "icehome_stack_on"))
@@ -95,6 +99,7 @@ public class MainHook {
             fxTotal++;
             try {
                 WindowAnim.install(cl);
+                Genie.installed = true;
                 Genie.enabled = true;
                 Genie.startThreads();
                 fxOk++;
@@ -328,6 +333,12 @@ public class MainHook {
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("no se pudo instalar el reloj de cristal (¿otra versión de HyperOS?)", t);
             }
+            // Teclado PIN de cristal (#67): también mira su interruptor cada vez que aparece.
+            try {
+                com.icehome.up.cc.PinGlass.install(cl);
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("no se pudo instalar el teclado PIN de cristal", t);
+            }
             onAttach(new WithContext() {
                 @Override
                 public void run(android.content.Context c) {
@@ -345,6 +356,9 @@ public class MainHook {
                 @Override
                 public void run(android.content.Context c) {
                     boolean on = com.icehome.up.telon.Tune.on(c, "telon_on");
+                    if (TuneStore.failed()) {
+                        com.icehome.up.telon.Log.i("ajustes: la app no contestó al arrancar (¿móvil sin desbloquear?); uso la última copia guardada y vuelvo a leer al desbloquear");
+                    }
                     com.icehome.up.telon.Log.i("telón " + onOff(on));
                     if (!on) return;
                     try {

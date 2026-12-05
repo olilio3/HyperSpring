@@ -1420,11 +1420,15 @@ public class SettingsActivity extends Activity {
         c.addView(ap);
         c.addView(label(I18n.t("Transiciones", "Transitions")));
         LinearLayout t = card();
-        Section lock = null;
+        Section lock = null, pin = null;
         for (Section s : sections(com.icehome.up.telon.Tune.ITEMS)) {
             if (s.name.startsWith("Función")) continue;
             if (s.name.equals("Reloj de bloqueo")) {           // va en su propia tarjeta, más abajo
                 lock = s;
+                continue;
+            }
+            if (s.name.equals("Teclado PIN")) {                // también en la de la pantalla de bloqueo
+                pin = s;
                 continue;
             }
             t.addView(sectionRow(s));
@@ -1438,6 +1442,7 @@ public class SettingsActivity extends Activity {
             c.addView(label(I18n.t("Pantalla de bloqueo", "Lock screen")));
             LinearLayout lk = card();
             lk.addView(sectionRow(lock));
+            if (pin != null) lk.addView(sectionRow(pin));
             c.addView(lk);
         }
         // Para ver las notificaciones iOS 27 sin esperar a que llegue una de verdad.

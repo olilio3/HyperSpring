@@ -159,6 +159,8 @@ final class Genie {
     private static final long SHARED_FRAME_NS = 20_000_000L;
 
     static volatile boolean enabled;
+    /** Los hooks del genio se instalaron al cargar el launcher (luego {@link #enabled} lo enciende o apaga). */
+    static volatile boolean installed;
     static volatile float strength = 2.2f;
     /**
      * Estilo de la animación de abrir y cerrar apps (ver los STYLE_ de abajo).

@@ -74,6 +74,9 @@ public final class Tune {
         Genie.strength = f(c, "icehome_genie_strength");
         int style = Math.round(f(c, "icehome_genie_style"));
         Genie.style = Genie.migrate(style);   // los estilos quitados pasan a iOS
+        // El interruptor del genio también se respeta sin reiniciar: si al arrancar no se pudieron
+        // leer los ajustes (#66) el genio se instaló de serie, y aquí se apaga en cuanto se leen.
+        Genie.enabled = Genie.installed && f(c, "icehome_genie_on") >= 0.5f;
         Genie.depthTaper = f(c, "icehome_depth_taper") / 100f;
         Genie.depthBlur = f(c, "icehome_depth_blur");
         Genie.live = f(c, "icehome_genie_live") >= 0.5f;
@@ -217,12 +220,7 @@ public final class Tune {
     }
 
     private static Map<String, String> read(Context c) {
-        Map<String, String> m = new HashMap<>();
-        try (android.database.Cursor cur = c.getContentResolver().query(PrefsProvider.URI, null, null, null, null)) {
-            while (cur != null && cur.moveToNext()) m.put(cur.getString(0), cur.getString(1));
-        } catch (Throwable ignored) {
-        }
-        return m;
+        return TuneStore.read(c);                           // con copia por si la app no contesta (#66)
     }
 
     private static Object[] item(String key) {

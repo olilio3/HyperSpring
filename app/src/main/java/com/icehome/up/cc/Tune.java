@@ -73,12 +73,7 @@ public final class Tune {
 
     /** Valores guardados por la app (vía PrefsProvider); si no, "settings put global". */
     private static java.util.Map<String, String> read(Context c) {
-        java.util.Map<String, String> m = new java.util.HashMap<>();
-        try (android.database.Cursor cur = c.getContentResolver().query(com.icehome.up.PrefsProvider.URI, null, null, null, null)) {
-            while (cur != null && cur.moveToNext()) m.put(cur.getString(0), cur.getString(1));
-        } catch (Throwable ignored) {
-        }
-        return m;
+        return com.icehome.up.TuneStore.read(c);           // con copia por si la app no contesta (#66)
     }
 
     static float get(Context c, String key) {

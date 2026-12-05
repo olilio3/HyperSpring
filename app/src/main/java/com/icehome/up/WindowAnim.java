@@ -11,6 +11,7 @@ import android.view.View;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -48,7 +49,9 @@ final class WindowAnim {
     private static Method lastAnimType, currentParams;
     private static Field animContext;
     // WindowAnimContext / RemoteAnimationTargetSet / RemoteAnimationTargetCompat
-    private static Method targetSet, floatingIcons, firstTarget, hasMultiTask;
+    private static Method targetSet, firstTarget, hasMultiTask;
+    /** Cómo sacar los iconos flotantes del contexto: método o campo (ver {@link #findIcons}); null si no hay. */
+    private static Member floatingIcons;
     private static Field targetLeash, targetPosition, targetTask;
     // RectFParams / WindowAnimParams / CornerRadii / FloatingIconInterface
     private static Method windowParams, quickSwitch, startRect, targetRect, outerRadius, iconSurface, shade;
@@ -77,7 +80,7 @@ final class WindowAnim {
         currentParams = method(impl, "getCurrentRectFParams");
         animContext = field(impl, "windowAnimContext");
         targetSet = method(ctx, "getRemoteAnimationTargetSet");
-        floatingIcons = method(ctx, "getFloatingIcons");
+        floatingIcons = findIcons(ctx, floating);
         firstTarget = method(set, "getFirstTarget");
         hasMultiTask = method(set, "hasMultiTask");
         targetLeash = field(target, "leash");
@@ -89,8 +92,14 @@ final class WindowAnim {
         targetRect = method(wp, "getTargetRect");
         outerRadius = method(XposedHelpers.findClass("com.android.systemui.shared.recents.utilities.CornerRadii", cl),
                 "getOuterCornerRadius");
-        iconSurface = method(floating, "getFloatingIconSurfaceControl");
-        shade = method(floating, "getShadeColor");
+        // Opcionales: los launcher de HyperOS 2 (6.01.02…) no los tienen todos (#58). Sin ellos el
+        // genio funciona igual, solo que sin tapar el icono flotante de MIUI ni el color de fondo.
+        iconSurface = optMethod(floating, "getFloatingIconSurfaceControl");
+        shade = optMethod(floating, "getShadeColor");
+        if (floatingIcons == null || iconSurface == null || shade == null) {
+            Log.i("genio: launcher sin parte del icono flotante (iconos " + (floatingIcons != null)
+                    + ", capa " + (iconSurface != null) + ", color " + (shade != null) + "); sigue sin ello");
+        }
         compatSurface = field(compat, "mSurfaceControl");
         paramsSurface = field(params, "surface");
         paramsAlpha = field(params, "alpha");
@@ -738,7 +747,7 @@ final class WindowAnim {
         // responde a la apertura, unos fotogramas después de empezar: hasta tenerlo, se relee.
         boolean wantShade = open && (starting || Genie.needsShade(impl));
         if (starting || wantIcon || wantShade) {
-            Object icons = floatingIcons.invoke(ctx);
+            Object icons = iconsOf(ctx);
             Object first = icons != null && Array.getLength(icons) > 0 ? Array.get(icons, 0) : null;
             if (starting) {
                 f.root = launcherSurface();
@@ -748,7 +757,7 @@ final class WindowAnim {
                 }
                 f.exclude = iconLayers(icons);
             }
-            if (first != null && (starting || wantShade)) f.bg = (Integer) shade.invoke(first);
+            if (first != null && shade != null && (starting || wantShade)) f.bg = (Integer) shade.invoke(first);
             // El icono solo cuando ya se sabe cuál es (al cerrar, al soltar el dedo).
             if (wantIcon && first != null) f.iconDrawable = copy(drawableOf(first));
         }
@@ -850,6 +859,7 @@ final class WindowAnim {
     /** Capas del icono flotante de MIUI: se excluyen de la captura de la ventana. */
     private static SurfaceControl[] iconLayers(Object icons) throws Throwable {
         List<SurfaceControl> out = new ArrayList<>();
+        if (iconSurface == null) return out.toArray(new SurfaceControl[0]);
         for (int i = 0, n = icons == null ? 0 : Array.getLength(icons); i < n; i++) {
             SurfaceControl sc = surface(iconSurface.invoke(Array.get(icons, i)));
             if (sc != null && sc.isValid()) out.add(sc);
@@ -887,6 +897,64 @@ final class WindowAnim {
 
     private static SurfaceControl surface(Object compat) throws IllegalAccessException {
         return compat == null ? null : (SurfaceControl) compatSurface.get(compat);
+    }
+
+    /**
+     * Busca en el contexto de la animación los iconos flotantes. En HyperOS 3 es
+     * {@code getFloatingIcons()} (un array); en launchers más antiguos (HyperOS 2, #58) no existe y
+     * puede haber otro método o un campo con un icono suelto o un array. Se mira por el tipo, no
+     * por el nombre, y en la clase y sus padres.
+     */
+    private static Member findIcons(Class<?> ctx, Class<?> floating) {
+        try {
+            return method(ctx, "getFloatingIcons");
+        } catch (Throwable ignored) {
+        }
+        for (Class<?> c = ctx; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Method m : XposedHelpers.declaredMethods(c)) {
+                if (m.getParameterCount() == 0 && iconType(m.getReturnType(), floating)) {
+                    m.setAccessible(true);
+                    return m;
+                }
+            }
+        }
+        for (Class<?> c = ctx; c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                for (Field f : c.getDeclaredFields()) {
+                    if (!java.lang.reflect.Modifier.isStatic(f.getModifiers()) && iconType(f.getType(), floating)) {
+                        f.setAccessible(true);
+                        return f;
+                    }
+                }
+            } catch (Throwable ignored) {                                // un campo de una clase que no existe
+            }
+        }
+        return null;
+    }
+
+    private static boolean iconType(Class<?> t, Class<?> floating) {
+        if (t.isArray()) t = t.getComponentType();
+        return floating.isAssignableFrom(t);
+    }
+
+    /** Los iconos flotantes como array (aunque el launcher tenga uno suelto), o null. */
+    private static Object iconsOf(Object ctx) throws Throwable {
+        Member m = floatingIcons;
+        if (m == null || ctx == null) return null;
+        Object v = m instanceof Method ? ((Method) m).invoke(ctx) : ((Field) m).get(ctx);
+        if (v == null || v.getClass().isArray()) return v;
+        Object[] one = (Object[]) Array.newInstance(v.getClass(), 1);
+        one[0] = v;
+        return one;
+    }
+
+    /** Como {@link #method}, pero null si el launcher no lo tiene. */
+    static Method optMethod(Class<?> c, String name, Class<?>... types) {
+        try {
+            return method(c, name, types);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     static Method method(Class<?> c, String name, Class<?>... types) {
