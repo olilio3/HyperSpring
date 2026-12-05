@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.7.7
+
+**Improvements**
+- **Glass sheet when swiping** (lock screen): when you swipe up the lock screen to get to the PIN, its edges carry liquid glass (setting **Glass sheet when swiping**).
+
+**Fixes**
+- **iOS grid on the glass PIN pad**: the iOS grid was not applied until you touched a key, so the digits came out together and the glass overlapped.
+
 ## 3.7.6
 
 **Improvements**

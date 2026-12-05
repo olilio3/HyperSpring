@@ -21,6 +21,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
@@ -289,6 +290,14 @@ public final class PinGlass {
     }
 
     /** El cristal de la tecla (fondo directo o capa 0 de un LayerDrawable), o null. */
+    /** Una tecla decorada y puesta en pantalla (para encontrar la ventana del teclado). Null si no hay. */
+    static View anyKey() {
+        for (View v : DECORATED) {
+            if (v.isAttachedToWindow()) return v;
+        }
+        return null;
+    }
+
     private static Key keyGlass(View v) {
         Drawable bg = v.getBackground();
         if (bg instanceof Key) return (Key) bg;
@@ -457,9 +466,58 @@ public final class PinGlass {
         return null;
     }
 
+    /**
+     * Antes de cada fotograma: si HyperOS (Folme, la animación de entrada del bouncer) ha vuelto a
+     * escribir la translación de una tecla sin hacer un nuevo reparto, nuestro desplazamiento de
+     * rejilla se habría perdido y las cifras saldrían juntas hasta tocar una. Aquí se vuelve a
+     * sumar encima de lo que anime HyperOS. Un único objeto sin estado (no retiene vistas) vale
+     * para todas las ventanas. Cuando nada ha cambiado no hace nada (sin objetos ni logs).
+     */
+    private static final ViewTreeObserver.OnPreDrawListener PREDRAW = new ViewTreeObserver.OnPreDrawListener() {
+        @Override
+        public boolean onPreDraw() {
+            try {
+                for (View o : DECORATED) {
+                    Key k = keyGlass(o);
+                    if (k != null) k.followForeign(o);
+                }
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("teclado PIN como iOS (antes de dibujar)", t);
+            }
+            return true;
+        }
+    };
+
+    /** Bloques con el listener de ventana (débil). Al reponer la ventana se vuelve a registrar el PREDRAW. */
+    private static final Set<View> PREDRAWN = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    private static final View.OnAttachStateChangeListener REATTACH = new View.OnAttachStateChangeListener() {
+        @Override
+        public void onViewAttachedToWindow(View v) {
+            watchPreDraw(v);
+        }
+
+        @Override
+        public void onViewDetachedFromWindow(View v) {
+        }
+    };
+
+    /** Registra el PREDRAW en el observador actual del bloque (quita antes el suyo: sin duplicados). */
+    private static void watchPreDraw(View block) {
+        try {
+            ViewTreeObserver o = block.getViewTreeObserver();
+            if (o == null || !o.isAlive()) return;
+            o.removeOnPreDrawListener(PREDRAW);
+            o.addOnPreDrawListener(PREDRAW);
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN como iOS (registro)", t);
+        }
+    }
+
     private static void centerBlock(final View block) {
         BLOCKS.add(block);
         if (LISTENED.add(block)) block.addOnLayoutChangeListener(RELAYOUT);
+        if (PREDRAWN.add(block)) block.addOnAttachStateChangeListener(REATTACH);
+        watchPreDraw(block);
         applyCenter(block);
         // HyperOS anima la aparición del teclado: se mira otra vez tras el primer reparto y cuando
         // la animación ya ha acabado.
@@ -1092,6 +1150,22 @@ public final class PinGlass {
                 lastTy = baseTy;
                 based = false;
             }
+        }
+
+        /**
+         * Si otro (HyperOS) ha cambiado la translación de la tecla en reposo, se vuelve a sumar
+         * nuestro desplazamiento de rejilla encima de la suya. Con toque en curso no se hace nada
+         * (ensureBase/applyTranslation ya llevan la cuenta), así no se suma dos veces. Barato:
+         * dos comparaciones cuando no hay cambios. Hilo principal.
+         */
+        void followForeign(View v) {
+            if (based || (lsX == 0f && lsY == 0f) || Float.isNaN(lastTx)) return;
+            float cx = v.getTranslationX(), cy = v.getTranslationY();
+            if (Math.abs(cx - lastTx) < 0.5f && Math.abs(cy - lastTy) < 0.5f) return;
+            lastTx = cx + lsX;
+            lastTy = cy + lsY;
+            v.setTranslationX(lastTx);
+            v.setTranslationY(lastTy);
         }
 
         /**

@@ -88,9 +88,13 @@ public final class PinBackdrop {
                         protected void beforeHookedMethod(MethodHookParam p) {
                             try {
                                 // Es el método sintético de Kotlin con valores por defecto: el
-                                // argumento 1 es la fracción que gobierna el desenfoque del bouncer.
-                                if (active() && p.args != null && p.args.length > 1 && p.args[1] instanceof Float) {
-                                    p.args[1] = 0f;
+                                // argumento 0 es el controlador (método estático) y el 1 la
+                                // fracción que gobierna el desenfoque del bouncer.
+                                if (p.args != null && p.args.length > 1 && p.args[1] instanceof Float) {
+                                    // La ficha de cristal necesita la fracción REAL, así que se avisa
+                                    // antes de ponerla a 0. Lleva su propio try/catch y sus interruptores.
+                                    LockSheet.onFraction(p.args[0], (Float) p.args[1]);
+                                    if (active()) p.args[1] = 0f;
                                 }
                             } catch (Throwable t) {
                                 com.icehome.up.telon.Log.e("fondo nítido del PIN (fracción)", t);
@@ -104,6 +108,7 @@ public final class PinBackdrop {
             com.icehome.up.telon.Log.e("fondo nítido del PIN (fracción)", t);
         }
         if (!fraction) com.icehome.up.telon.Log.i("fondo nítido del PIN: no está setBouncerShowingFraction$default");
+        LockSheet.hookInstalled(fraction);
     }
 
     private static void hookScrim(ClassLoader cl) {

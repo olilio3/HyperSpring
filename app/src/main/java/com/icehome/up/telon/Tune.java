@@ -65,6 +65,7 @@ public final class Tune {
             {"telon_pin_center", "Centrar en la pantalla", 0f, 1f, 1f, -1, "Pone el bloque de teclas en el centro de la pantalla en vez de donde lo deja HyperOS. Se aplica cuando aparece el teclado."},
             {"telon_pin_offset", "Altura", -300f, 300f, 0f, 0, "Sube (negativo) o baja el teclado centrado, en dp."},
             {"telon_pin_fps", "Fotogramas del fondo", 0f, 60f, 30f, 0, "Veces por segundo que se vuelve a capturar el fondo mientras el teclado está a la vista. Súbelo con fondo animado; 0 = una sola captura (gasta menos)."},
+            {"telon_pin_sheet", "Ficha de cristal al deslizar", 0f, 1f, 1f, -1, "Al deslizar hacia arriba en la pantalla de bloqueo para sacar el teclado PIN, la pantalla sube como una ficha siguiendo el dedo, con un canto de cristal líquido en sus bordes, como en iOS 26. Necesita el teclado PIN de cristal."},
     };
 
     /**
@@ -114,6 +115,7 @@ public final class Tune {
         com.icehome.up.cc.PinGlass.center = f(c, "telon_pin_center") >= 0.5f;
         com.icehome.up.cc.PinGlass.offset = f(c, "telon_pin_offset");
         com.icehome.up.cc.PinGlass.fps = f(c, "telon_pin_fps");
+        com.icehome.up.cc.LockSheet.enabled = f(c, "telon_pin_sheet") >= 0.5f;   // solo actúa además con PinGlass.enabled
         com.icehome.up.cc.PinGlass.retune();   // el cristal de las teclas se recrea con los ajustes nuevos
         com.icehome.up.cc.LockClock.glass = f(c, "telon_lockclock_glass");
         com.icehome.up.cc.LockClock.edge = f(c, "telon_lockclock_edge");
