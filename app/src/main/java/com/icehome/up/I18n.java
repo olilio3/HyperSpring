@@ -204,6 +204,9 @@ final class I18n {
         i("telon_pin_refr", "Refraction", "How much each key's glass drop magnifies and bends the wallpaper, like looking at the photo through a marble. 0 makes it flat.");
         i("telon_pin_clear", "Sharp background", "Removes the blur HyperOS puts behind the keypad so the glass has something to bend, like iOS. Applies the next time the keypad appears.");
         i("telon_pin_dim", "Darken background", "How much the background behind the keypad is darkened when the sharp background is on. 0 = none; HyperOS uses much more.");
+        i("telon_pin_center", "Centre on screen", "Puts the block of keys in the middle of the screen instead of where HyperOS leaves it. Applies when the keypad appears.");
+        i("telon_pin_offset", "Height", "Raises (negative) or lowers the centred keypad, in dp.");
+        i("telon_pin_fps", "Background frames", "Times per second the background is captured again while the keypad is on screen. Raise it with an animated wallpaper; 0 = a single capture (uses less).");
         i("telon_notif_glass", "Liquid glass",
                 "The floating notification is glass, like iOS 27: you see what's behind it blurred, with a rim of light. Only the floating one; the shade stays as usual.");
         i("kashiplus_cc_quality", "Quality", "Resolution of the background seen through the glass: 0 low (faster), 1 medium, 2 high (sharper, uses more). Applies on the next capture.");

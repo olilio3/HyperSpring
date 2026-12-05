@@ -947,10 +947,18 @@ public final class CcGlass {
 
     /** Captura lo que hay debajo del centro de control (sin su ventana), en segundo plano. */
     private static void capture(final View cc) {
+        capture(cc, 300);
+    }
+
+    /**
+     * Igual, con el tiempo mínimo entre capturas. 300 ms es lo normal (unas 3 por segundo); el
+     * teclado PIN lo baja si el usuario quiere más fotogramas para un fondo animado.
+     */
+    private static void capture(final View cc, final long gap) {
         if (captureBroken || cc == null || Build.VERSION.SDK_INT < 34) return;
         long now = android.os.SystemClock.uptimeMillis();
         if (captureInFlight && now - lastCapture > 2000) captureInFlight = false;   // nunca se queda bloqueada
-        if (captureInFlight || now - lastCapture < 300) {
+        if (captureInFlight || now - lastCapture < gap) {
             // Demasiado pronto: un único reintento pendiente (se pide en cada dibujo y no deben
             // acumularse), en cuanto se pueda, en vez de quedarse sin captura.
             if (retryView == null) {
@@ -962,9 +970,9 @@ public final class CcGlass {
                     public void run() {
                         View v = retryView;
                         retryView = null;
-                        if (v != null && v.isAttachedToWindow()) capture(v);
+                        if (v != null && v.isAttachedToWindow()) capture(v, gap);
                     }
-                }, Math.max(60, 300 - (now - lastCapture)));
+                }, Math.max(16, gap - (now - lastCapture)));
             } else {
                 retryView = cc;                    // el último que la pidió
             }
@@ -1008,6 +1016,9 @@ public final class CcGlass {
                         return;
                     }
                     final float scale = 1f / pxPerSample;
+                    // Se mira aquí, en el hilo de la captura, no en el principal: el teclado PIN
+                    // descarta una foto negra (fondo dibujado dentro de SystemUI) y usa la suya.
+                    final boolean isDark = LockClock.dark(small);
                     float bgPx = BG_SAMPLE_DP * dm.density;
                     final Bitmap soft = VIBRANT_BACKGROUND
                             ? GlassShader.shrinkBlur(shot, 1f / frame, bgPx, BG_BLUR_DP * dm.density) : null;
@@ -1021,6 +1032,8 @@ public final class CcGlass {
                             backdrop = small;
                             backdropScale = scale;
                             backdropRoot = new java.lang.ref.WeakReference<>(window);
+                            backdropAt = android.os.SystemClock.uptimeMillis();
+                            backdropDark = isDark;
                             WINDOW_STALE.remove(window);
                             captureFails = 0;
                             captureInFlight = false;
@@ -1030,6 +1043,7 @@ public final class CcGlass {
                             View root = ccRoot != null ? ccRoot.get() : null;
                             if (root != null) root.invalidate();
                             NotifGlass.backdropChanged();
+                            PinGlass.backdropChanged();     // las teclas del PIN también se repintan
                         }
                     });
                 } catch (Throwable t) {
@@ -1064,6 +1078,35 @@ public final class CcGlass {
         if (root == null || captureBroken) return;
         WINDOW_STALE.add(root);
         capture(root);
+    }
+
+    /** Pide una captura nueva con un tiempo mínimo propio entre capturas (teclado PIN con fondo animado). */
+    static void captureFor(View host, long gap) {
+        View root = host.getRootView();
+        if (root == null || captureBroken) return;
+        WINDOW_STALE.add(root);
+        capture(root, Math.max(16L, gap));
+    }
+
+    /** Uptime de la última captura buena y si salió negra. Para el teclado PIN. */
+    private static volatile long backdropAt;
+    private static volatile boolean backdropDark;
+
+    /**
+     * La captura del centro de control para el teclado PIN (misma foto, mismo desenfoque y misma
+     * escala que los botones). Solo vale si es de la ventana de {@code host} (el bouncer es la
+     * ventana de las notificaciones de SystemUI, y la captura la deja fuera), si se hizo después
+     * de {@code since} (la de antes puede ser de otra pantalla: la misma ventana la usan las
+     * notificaciones) y si no salió negra. No pide ninguna: eso lo hace PinGlass.
+     */
+    static Bitmap pinBackdrop(View host, long since) {
+        Bitmap b = backdropFor(host);
+        return b != null && backdropAt >= since && !backdropDark ? b : null;
+    }
+
+    /** ¿Hay una captura buena y reciente de esta ventana, pero negra? Entonces el PIN usa su fondo de bloqueo. */
+    static boolean pinDark(View host, long since) {
+        return backdropFor(host) != null && backdropAt >= since && backdropDark;
     }
 
     /** px de la captura por px de pantalla. */

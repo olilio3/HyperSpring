@@ -59,6 +59,9 @@ public final class Tune {
             {"telon_pin_refr", "Refracción", 0f, 1.5f, 1f, 2, "Cuánto aumenta y deforma el fondo la gota de cristal de cada tecla, como mirar la foto a través de una canica. 0 la deja plana."},
             {"telon_pin_clear", "Fondo nítido", 0f, 1f, 1f, -1, "Quita el desenfoque que HyperOS pone detrás del teclado para que el cristal tenga qué doblar, como en iOS. Se aplica la próxima vez que aparece el teclado."},
             {"telon_pin_dim", "Oscurecer el fondo", 0f, 0.9f, 0.35f, 2, "Cuánto se oscurece el fondo detrás del teclado cuando está el fondo nítido. 0 = nada; más = más oscuro (HyperOS pone mucho más)."},
+            {"telon_pin_center", "Centrar en la pantalla", 0f, 1f, 1f, -1, "Pone el bloque de teclas en el centro de la pantalla en vez de donde lo deja HyperOS. Se aplica cuando aparece el teclado."},
+            {"telon_pin_offset", "Altura", -300f, 300f, 0f, 0, "Sube (negativo) o baja el teclado centrado, en dp."},
+            {"telon_pin_fps", "Fotogramas del fondo", 0f, 60f, 30f, 0, "Veces por segundo que se vuelve a capturar el fondo mientras el teclado está a la vista. Súbelo con fondo animado; 0 = una sola captura (gasta menos)."},
     };
 
     /**
@@ -102,6 +105,9 @@ public final class Tune {
         com.icehome.up.cc.PinGlass.refr = f(c, "telon_pin_refr");
         com.icehome.up.cc.PinGlass.clear = f(c, "telon_pin_clear") >= 0.5f;
         com.icehome.up.cc.PinGlass.dim = f(c, "telon_pin_dim");
+        com.icehome.up.cc.PinGlass.center = f(c, "telon_pin_center") >= 0.5f;
+        com.icehome.up.cc.PinGlass.offset = f(c, "telon_pin_offset");
+        com.icehome.up.cc.PinGlass.fps = f(c, "telon_pin_fps");
         com.icehome.up.cc.PinGlass.retune();   // el cristal de las teclas se recrea con los ajustes nuevos
         com.icehome.up.cc.LockClock.glass = f(c, "telon_lockclock_glass");
         com.icehome.up.cc.LockClock.edge = f(c, "telon_lockclock_edge");

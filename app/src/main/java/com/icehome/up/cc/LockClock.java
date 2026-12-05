@@ -183,7 +183,7 @@ public final class LockClock {
         return backdropScale;
     }
 
-    private static boolean dark(Bitmap b) {
+    static boolean dark(Bitmap b) {
         long sum = 0;
         int n = 0;
         for (int y = 0; y < b.getHeight(); y += 4) {

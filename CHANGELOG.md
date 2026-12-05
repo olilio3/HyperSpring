@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.4
+
+**Improvements**
+- **Glass PIN pad** (#67): the same blur as the control center glass; keys now really follow your finger (the touch is read from the key itself, so HyperOS's own press animation no longer swallows it, and moved keys are no longer clipped); the pad can be **centered on the screen** (**Height** moves it up or down); and with an animated wallpaper the glass keeps up, refreshing the background while the pad is on screen (**Background frames**, 30 per second by default; 0 = one capture).
+
 ## 3.7.3
 
 **Improvements**

@@ -12,6 +12,10 @@ import android.graphics.Rect;
 import android.graphics.RuntimeShader;
 import android.graphics.Bitmap;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
@@ -27,7 +31,12 @@ import com.icehome.up.xp.XposedBridge;
 import com.icehome.up.xp.XposedHelpers;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -48,11 +57,15 @@ import java.util.WeakHashMap;
  * anota en el registro qué vista era, para poder afinarlo con el registro del usuario.
  *
  * <p><b>Toques sin depender de «pulsado»:</b> las teclas de HyperOS (MiuiNumPadKey) no pasan por el
- * estado «pressed» de Android, así que el fondo nunca se enteraba de que las tocabas. Por eso a
- * cada tecla se le pone además un {@code OnTouchListener} propio. Este listener nunca se queda con
- * el toque: mira el evento, mueve su efecto y devuelve lo que devolvía el listener que ya hubiera
- * (o {@code false}), de modo que la tecla sigue escribiendo la cifra, vibrando, etc. El listener
- * anterior se guarda para devolvérselo a la tecla al apagar el módulo.
+ * estado «pressed» de Android, así que el fondo nunca se enteraba de que las tocabas. Antes se
+ * ponía un {@code OnTouchListener}, pero HyperOS (Folme) pone el suyo encima y el nuestro no
+ * llegaba a llamarse. Ahora se engancha {@code onTouchEvent} de la clase de la tecla (el más
+ * derivado de la jerarquía): ahí no hay listener que nos pise. El hook solo mira el evento, nunca
+ * se queda con él, así que la tecla sigue escribiendo la cifra, vibrando, etc.
+ *
+ * <p><b>Centrado y refresco:</b> el bloque de teclas (el antecesor común de todas) puede
+ * centrarse en la pantalla con una {@code translationY} propia, y mientras haya teclas a la vista
+ * se vuelve a capturar el fondo varias veces por segundo (fondos animados).
  *
  * <p><b>Seguir al dedo, con efecto goma:</b> mientras sujetas la tecla y mueves el dedo, la tecla
  * se desplaza hacia él, pero cada vez menos cuanto más lejos vas (d / (1 + d / máximo)), como un
@@ -63,9 +76,11 @@ import java.util.WeakHashMap;
  *
  * <p><b>Cristal líquido de verdad (Android 13+):</b> cada círculo refracta el fondo de la pantalla
  * de bloqueo con la misma lente que el centro de control ({@link GlassLook}). El fondo sale de la
- * captura privada de {@link LockClock}, no del bouncer: esa captura excluye la ventana de SystemUI,
- * así que es el fondo de pantalla real y no el teclado ya desenfocado. Mientras no haya captura (o
- * si el shader falla) se dibuja el círculo blanco sencillo de antes.
+ * MISMA captura que los botones del centro de control ({@code CcGlass}: misma foto, mismo
+ * desenfoque y misma escala). Esa captura excluye la ventana del bouncer (y las capas de SystemUI),
+ * así que es el fondo de pantalla real y no el teclado ya desenfocado. Solo si no se puede capturar
+ * (Android &lt; 14, captura rota) o sale negra, se usa la captura privada de {@link LockClock}.
+ * Mientras no haya captura (o si el shader falla) se dibuja el círculo blanco sencillo de antes.
  *
  * <p>Mira su interruptor en cada vez que aparece el teclado: se enciende y se apaga sin reiniciar
  * la interfaz. En pruebas: se ha visto en un Redmi con HyperOS 3.
@@ -86,6 +101,12 @@ public final class PinGlass {
     public static volatile boolean clear = true;
     /** Cuánto se oscurece el fondo detrás del teclado con el fondo nítido (0 a 0,9). */
     public static volatile float dim = 0.35f;
+    /** Centrar el bloque de teclas en la pantalla. */
+    public static volatile boolean center = true;
+    /** Desplazamiento del teclado centrado, en dp (negativo = sube). */
+    public static volatile float offset = 0f;
+    /** Capturas del fondo por segundo mientras el teclado está a la vista (0 = una sola). */
+    public static volatile float fps = 30f;
 
     /** Sube cuando cambian los ajustes del cristal: cada tecla recrea sus shaders. */
     static volatile int tuneVersion;
@@ -97,6 +118,28 @@ public final class PinGlass {
     /** Lo llama telon.Tune.reload tras leer los ajustes. */
     public static void retune() {
         tuneVersion++;
+        // Los ajustes de centrado se aplican a los bloques que ya están en pantalla. Se hace en el
+        // hilo principal (retune puede llamarse desde otro) y sin dejar que un fallo se escape.
+        try {
+            main().post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        for (View b : new ArrayList<>(BLOCKS)) applyCenter(b);
+                    } catch (Throwable t) {
+                        com.icehome.up.telon.Log.e("teclado PIN centrado (ajustes)", t);
+                    }
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Handler mainHandler;
+
+    private static Handler main() {
+        if (mainHandler == null) mainHandler = new Handler(Looper.getMainLooper());
+        return mainHandler;
     }
 
     /** Llega una captura de fondo nueva (hilo principal): se repintan las teclas. */
@@ -111,11 +154,8 @@ public final class PinGlass {
     /** Fondo original de cada tecla decorada (para devolverlo al apagar). El valor no retiene la vista. */
     private static final WeakHashMap<View, WeakReference<Drawable>> ORIGINAL = new WeakHashMap<>();
     /**
-     * Nuestro listener de toques. Cada tecla lleva el suyo, con el que tenía antes dentro
-     * ({@code prev}), para llamarlo después y devolverlo al apagar. Así no hace falta un mapa
-     * aparte: si el listener anterior retuviera la tecla, un mapa con vistas como clave no la
-     * soltaría nunca. Aquí todo cuelga de la propia tecla y se libera con ella. No captura la
-     * vista: usa la que recibe.
+     * Listener de toques de versiones anteriores: ya no se pone (HyperOS lo pisaba), pero se
+     * conserva la clase para reconocerlo y quitarlo en {@link #off} si alguna vez quedó puesto.
      */
     private static final class Wrap implements View.OnTouchListener {
         final View.OnTouchListener prev;
@@ -126,15 +166,6 @@ public final class PinGlass {
 
         @Override
         public boolean onTouch(View v, MotionEvent e) {
-            try {
-                if (enabled) {
-                    Key k = keyGlass(v);
-                    if (k != null) k.touch(v, e);
-                }
-            } catch (Throwable t) {
-                com.icehome.up.telon.Log.e("teclado PIN de cristal (toque)", t);
-            }
-            // false = la tecla sigue haciendo lo suyo (escribir la cifra, vibrar...).
             return prev != null && prev.onTouch(v, e);
         }
     }
@@ -173,11 +204,18 @@ public final class PinGlass {
     }
 
     private static void decorate(final ViewGroup g, boolean retry) {
-        int n = walk(g, g);
+        List<View> keys = new ArrayList<>();
+        int n = walk(g, g, keys);
         if (n > 0) {
             String name = g.getClass().getName();
             if (enabled && NOTED.add(name)) {
                 com.icehome.up.telon.Log.i("teclado PIN de cristal: " + n + " teclas en " + name);
+            }
+            try {
+                View block = commonBlock(g, keys);
+                if (block != null) centerBlock(block);
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("teclado PIN centrado", t);
             }
             return;
         }
@@ -200,14 +238,15 @@ public final class PinGlass {
     }
 
     /** Recorre el contenedor y pone (o quita) el cristal en cada tecla de cifra. Devuelve cuántas hay. */
-    private static int walk(ViewGroup root, View v) {
+    private static int walk(ViewGroup root, View v, List<View> keys) {
         if (v instanceof TextView) {
             CharSequence t = ((TextView) v).getText();
             if (t != null && t.length() == 1 && t.charAt(0) >= '0' && t.charAt(0) <= '9') {
                 View key = keyOf(root, v);
                 if (key != null) {
-                    if (enabled) on(key);
+                    if (enabled) on(key, root);
                     else off(key);
+                    keys.add(key);
                     return 1;
                 }
             }
@@ -216,16 +255,22 @@ public final class PinGlass {
         if (!(v instanceof ViewGroup)) return 0;
         ViewGroup g = (ViewGroup) v;
         int n = 0;
-        for (int i = 0; i < g.getChildCount(); i++) n += walk(root, g.getChildAt(i));
+        for (int i = 0; i < g.getChildCount(); i++) n += walk(root, g.getChildAt(i), keys);
         return n;
     }
 
     /**
-     * El primer padre pulsable de la cifra (la propia cifra si es pulsable), sin salir del
-     * contenedor. Si ninguno es pulsable (teclas que van con un detector de toques propio), el
+     * La tecla de una cifra. Si en la cadena de padres (sin salir del contenedor) hay una vista
+     * cuya clase lleva «NumPadKey» (MiuiNumPadKey en HyperOS 3), esa es la tecla: es la que
+     * recibe los toques de verdad. Si no, el primer padre pulsable de la cifra (la propia cifra
+     * si es pulsable), sin salir del contenedor. Si ninguno es pulsable (teclas que van con un detector de toques propio), el
      * padre directo de la cifra.
      */
     private static View keyOf(ViewGroup root, View digit) {
+        for (View v = digit; v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            if (v.getClass().getName().contains("NumPadKey")) return v;
+            if (v == root) break;
+        }
         for (View v = digit; v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
             if (v.isClickable()) return v;
             if (v == root) break;
@@ -245,42 +290,275 @@ public final class PinGlass {
         return null;
     }
 
-    /** Instala nuestro listener de toques conservando el que hubiera. Si no se puede leer, no toca nada. */
-    private static void hookTouch(View key) {
+    /** Clases de tecla ya revisadas, y clases que declaran el onTouchEvent que ya enganchamos. */
+    private static final Set<Class<?>> SEEN = new HashSet<>();
+    private static final Set<Class<?>> HOOKED = new HashSet<>();
+
+    /**
+     * Engancha {@code onTouchEvent(MotionEvent)} de la clase de la tecla (una sola vez por clase).
+     * Se busca el más derivado subiendo por la jerarquía; si la tecla no lo sobrescribe sale el de
+     * {@code View}, que lo usan todas las vistas: entonces {@link XC_MethodHook#skip} descarta casi
+     * todas las llamadas sin crear objetos (solo mira el fondo de la vista).
+     *
+     * <p>Nota: si HyperOS se quedara con el DOWN antes de {@code onTouchEvent} (en
+     * {@code dispatchTouchEvent}) no llegaría aquí; no se ha podido comprobar en el móvil. Por eso
+     * {@link Key#touch} no depende de «pressed» y usa solo {@code getRawX/Y} de los eventos.
+     */
+    private static void hookTouchEvent(View key) {
+        Class<?> cls = key.getClass();
+        if (!SEEN.add(cls)) return;
         try {
-            Object info = XposedHelpers.getObjectField(key, "mListenerInfo");
-            Object cur = info == null ? null : XposedHelpers.getObjectField(info, "mOnTouchListener");
-            if (cur instanceof Wrap) return;                                // ya lleva el nuestro
-            key.setOnTouchListener(new Wrap((View.OnTouchListener) cur));
+            Method m = null;
+            for (Class<?> c = cls; c != null && m == null; c = c.getSuperclass()) {
+                try {
+                    m = c.getDeclaredMethod("onTouchEvent", MotionEvent.class);
+                } catch (NoSuchMethodException ignored) {
+                }
+                if (c == View.class) break;
+            }
+            if (m == null || Modifier.isAbstract(m.getModifiers())) {
+                com.icehome.up.telon.Log.i("teclado PIN de cristal: sin onTouchEvent en " + cls.getName());
+                return;
+            }
+            if (!HOOKED.add(m.getDeclaringClass())) return;             // otra tecla ya lo enganchó
+            XposedBridge.hookMethod(m, new XC_MethodHook() {
+                @Override
+                protected boolean skip(Object self) {
+                    // Barato: dos comprobaciones y el fondo. Sale en casi todas las vistas.
+                    return !enabled || !(self instanceof View) || keyGlass((View) self) == null;
+                }
+
+                @Override
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        if (!enabled || !(p.thisObject instanceof View) || p.args == null
+                                || p.args.length == 0 || !(p.args[0] instanceof MotionEvent)) return;
+                        View v = (View) p.thisObject;
+                        Key k = keyGlass(v);
+                        if (k != null) k.touch(v, (MotionEvent) p.args[0]);   // solo mira: no toca el resultado
+                    } catch (Throwable t) {
+                        com.icehome.up.telon.Log.e("teclado PIN de cristal (toque)", t);
+                    }
+                }
+            });
+            com.icehome.up.telon.Log.i("teclado PIN de cristal: onTouchEvent enganchado en "
+                    + m.getDeclaringClass().getName());
         } catch (Throwable t) {
-            com.icehome.up.telon.Log.e("teclado PIN de cristal (listener)", t);
+            com.icehome.up.telon.Log.e("teclado PIN de cristal (onTouchEvent)", t);
         }
     }
 
-    private static void on(View key) {
-        hookTouch(key);
+    /**
+     * Quita el recorte de los padres de la tecla hasta el contenedor del PIN (incluido): la tecla
+     * desplazada por el dedo y el cristal que crece un 6 % se salen de su caja y, con el recorte
+     * de serie, se verían cortados.
+     */
+    private static void unclip(View key, ViewGroup root) {
+        try {
+            Object p = key.getParent();
+            while (p instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) p;
+                g.setClipChildren(false);
+                g.setClipToPadding(false);
+                if (g == root) break;
+                p = g.getParent();
+            }
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN de cristal (recorte)", t);
+        }
+    }
+
+    private static void on(View key, ViewGroup root) {
+        hookTouchEvent(key);
+        unclip(key, root);
         if (keyGlass(key) != null) return;                              // ya lleva cristal
         Drawable bg = key.getBackground();
         ORIGINAL.put(key, new WeakReference<>(bg));
         Key glass = new Key(key.getResources().getDisplayMetrics().density, key);
         DECORATED.add(key);
-        LockClock.pinBackdrop(key);                                     // que la captura del fondo vaya llegando
+        // Sin captura del centro de control (Android < 14), la de LockClock empieza a llegar ya.
+        if (!CcGlass.canCapture()) LockClock.pinBackdrop(key);
         // El cristal debajo; el fondo del tema (si lo hay) encima, tal cual.
         key.setBackground(bg == null ? glass : new LayerDrawable(new Drawable[]{glass, bg}));
     }
 
     private static void off(View key) {
         try {
+            // Por si una versión anterior dejó su listener puesto.
             Object info = XposedHelpers.getObjectField(key, "mListenerInfo");
             Object cur = info == null ? null : XposedHelpers.getObjectField(info, "mOnTouchListener");
             if (cur instanceof Wrap) key.setOnTouchListener(((Wrap) cur).prev);
         } catch (Throwable ignored) {
         }
+        DECORATED.remove(key);
         Key k = keyGlass(key);
         if (k != null) k.release(key);
         if (!ORIGINAL.containsKey(key)) return;
         WeakReference<Drawable> r = ORIGINAL.remove(key);
         key.setBackground(r == null ? null : r.get());
+    }
+
+    // ---------------------------------------------------------------- centrado
+
+    /** Bloques centrados. Débil: no retiene la vista. */
+    private static final Set<View> BLOCKS = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    /** Bloques que ya llevan nuestro OnLayoutChangeListener. */
+    private static final Set<View> LISTENED = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    /** La translationY que pusimos a cada bloque (Float: el valor no retiene la vista). */
+    private static final WeakHashMap<View, Float> CENTERED = new WeakHashMap<>();
+    private static final int[] LOC = new int[2];                       // solo hilo principal
+    private static boolean centerNoted;
+
+    /**
+     * Sin estado y sin capturar la vista (usa la que recibe): así el listener no retiene nada y
+     * un solo objeto vale para todos los bloques.
+     */
+    private static final View.OnLayoutChangeListener RELAYOUT = new View.OnLayoutChangeListener() {
+        @Override
+        public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+            applyCenter(v);
+        }
+    };
+
+    /**
+     * El bloque de teclas: el antecesor común más bajo de todas las teclas decoradas, sin salir del
+     * contenedor. Se mueve él (no las teclas ni las filas) para no pisar lo que HyperOS anima en
+     * cada tecla, y porque así todas se desplazan juntas. Null si no hay un ViewGroup que sirva.
+     */
+    private static View commonBlock(ViewGroup root, List<View> keys) {
+        if (keys.isEmpty()) return null;
+        List<View> chain = new ArrayList<>();
+        for (View v = keys.get(0); v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            chain.add(v);
+            if (v == root) break;
+        }
+        for (int i = 1; i < keys.size(); i++) {
+            List<View> up = new ArrayList<>();
+            for (View v = keys.get(i); v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+                up.add(v);
+                if (v == root) break;
+            }
+            chain.retainAll(up);
+        }
+        for (View v : chain) {
+            if (v instanceof ViewGroup && !keys.contains(v)) return v;
+        }
+        return null;
+    }
+
+    private static void centerBlock(final View block) {
+        BLOCKS.add(block);
+        if (LISTENED.add(block)) block.addOnLayoutChangeListener(RELAYOUT);
+        applyCenter(block);
+        // HyperOS anima la aparición del teclado: se mira otra vez tras el primer reparto y cuando
+        // la animación ya ha acabado.
+        Runnable again = new Runnable() {
+            @Override
+            public void run() {
+                applyCenter(block);
+            }
+        };
+        block.post(again);
+        block.postDelayed(again, 450);
+    }
+
+    /**
+     * Pone (o quita) la translationY del bloque para que su centro quede en el centro de la
+     * pantalla más el desplazamiento. La posición se calcula SIN la translationY actual
+     * (getLocationOnScreen ya la incluye), si no el cálculo se realimentaría. Nunca lanza.
+     */
+    private static void applyCenter(View v) {
+        try {
+            Float ours = CENTERED.get(v);
+            float cur = v.getTranslationY();
+            if (!enabled || !center) {
+                // Solo se deshace lo que pusimos nosotros (y que nadie ha cambiado después).
+                if (ours != null && Math.abs(cur - ours) < 0.5f) v.setTranslationY(0f);
+                CENTERED.remove(v);
+                return;
+            }
+            if (!v.isAttachedToWindow() || v.getHeight() <= 0) return;
+            v.getLocationOnScreen(LOC);
+            float dp = v.getResources().getDisplayMetrics().density;
+            float screenH = v.getResources().getDisplayMetrics().heightPixels;
+            float top = LOC[1] - cur;
+            float want = (screenH / 2f + offset * dp) - (top + v.getHeight() / 2f);
+            if (Math.abs(want - cur) < 0.5f) {
+                CENTERED.put(v, cur);
+                return;
+            }
+            v.setTranslationY(want);
+            CENTERED.put(v, want);
+            if (!centerNoted) {
+                centerNoted = true;
+                com.icehome.up.telon.Log.i("teclado PIN centrado: " + v.getClass().getName()
+                        + " desplazado " + Math.round(want) + " px");
+            }
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN centrado", t);
+        }
+    }
+
+    // ---------------------------------------------------------------- refresco del fondo
+
+    /** Desde cuándo se quiere el fondo: una captura anterior puede ser de otra pantalla. */
+    static volatile long wantSince;
+    private static boolean looping, shotDone;                           // solo hilo principal
+    private static final Runnable TICK = new Runnable() {
+        @Override
+        public void run() {
+            tick();
+        }
+    };
+
+    /**
+     * Lo llama cada tecla al dibujarse (hilo principal): si no hay bucle de captura en marcha, lo
+     * arranca. Así el bucle solo existe mientras hay teclas dibujándose y nunca se queda corriendo
+     * con la pantalla bloqueada sin teclado.
+     */
+    static void wake() {
+        if (looping) return;
+        looping = true;
+        shotDone = false;
+        wantSince = SystemClock.uptimeMillis();
+        main().post(TICK);
+    }
+
+    /** Una vuelta del bucle: pide captura si hace falta y se vuelve a programar, o se para. */
+    private static void tick() {
+        try {
+            View host = null;
+            for (View v : DECORATED) {
+                if (v.isAttachedToWindow() && v.isShown()) {
+                    host = v;
+                    break;
+                }
+            }
+            PowerManager pm = host == null ? null : host.getContext().getSystemService(PowerManager.class);
+            if (!enabled || host == null || (pm != null && !pm.isInteractive())) {
+                looping = false;                                        // el próximo dibujo lo reactiva
+                return;
+            }
+            long delay = 500;
+            if (CcGlass.canCapture()) {
+                float f = Math.max(0f, Math.min(60f, fps));
+                if (f > 0f) {
+                    // Se reutiliza la captura del centro de control (en su hilo), con nuestro límite
+                    // de fotogramas como tiempo mínimo entre capturas.
+                    CcGlass.captureFor(host, (long) (1000f / f));
+                    delay = Math.max(16L, (long) (1000f / f));
+                } else if (!shotDone) {
+                    // Una sola captura: se repite cada poco solo hasta que llegue una buena.
+                    CcGlass.captureFor(host, 300);
+                    shotDone = CcGlass.pinBackdrop(host, wantSince) != null || CcGlass.pinDark(host, wantSince);
+                    delay = 300;
+                }
+            }
+            main().postDelayed(TICK, delay);
+        } catch (Throwable t) {
+            looping = false;
+            com.icehome.up.telon.Log.e("teclado PIN de cristal (refresco)", t);
+        }
     }
 
     /**
@@ -310,7 +588,11 @@ public final class PinGlass {
         private final Paint lensPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private RuntimeShader body, lensShader;
         private float glassR = -1f;
-        private int glassTune = -1, placedVersion = -1;
+        private int glassTune = -1;
+        private Bitmap placedWall;                    // el fondo que ya llevan los shaders (por identidad)
+        private float placedScale;
+        private long lastEvTime = -1;
+        private int lastEvAction = -1;
         private long lastAsk;                         // última vez que se pidió el fondo desde el fallback
 
         // Estado del toque (lo mueve el listener)
@@ -340,6 +622,11 @@ public final class PinGlass {
         // ---- Toques ----
 
         void touch(View v, MotionEvent e) {
+            // Si la clase de la tecla llama a super.onTouchEvent y ambos están enganchados, el
+            // mismo evento llegaría dos veces: se ignora el repetido.
+            if (e.getEventTime() == lastEvTime && e.getActionMasked() == lastEvAction) return;
+            lastEvTime = e.getEventTime();
+            lastEvAction = e.getActionMasked();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     down(v, e);
@@ -488,9 +775,24 @@ public final class PinGlass {
             float grow = 1f + 0.06f * expand;
             View hv = host.get();
             Bitmap wall = null;
+            float wallScale = 1f;
             if (hv != null) {
                 try {
-                    wall = LockClock.pinBackdrop(hv);
+                    if (CcGlass.canCapture()) {
+                        wake();                                         // bucle de captura mientras se dibuje
+                        // La captura del centro de control: misma foto, desenfoque y escala.
+                        wall = CcGlass.pinBackdrop(hv, wantSince);
+                        if (wall != null) {
+                            wallScale = CcGlass.backdropScaleNow();
+                        } else if (CcGlass.pinDark(hv, wantSince)) {
+                            // Salió negra (fondo dibujado dentro de SystemUI): la de LockClock lo trae aparte.
+                            wall = LockClock.pinBackdrop(hv);
+                            wallScale = LockClock.pinBackdropScale();
+                        }
+                    } else {
+                        wall = LockClock.pinBackdrop(hv);               // reserva: Android < 14 o captura rota
+                        wallScale = LockClock.pinBackdropScale();
+                    }
                 } catch (Throwable t) {
                     wall = null;
                 }
@@ -508,14 +810,14 @@ public final class PinGlass {
             boolean done = false;
             if (real) {
                 try {
-                    done = drawGlass(c, hv, wall, r, cx, cy, grow, gl);
+                    done = drawGlass(c, hv, wall, wallScale, r, cx, cy, grow, gl);
                 } catch (Throwable t) {
                     shaderBroken = true;
                     com.icehome.up.telon.Log.e("teclado PIN de cristal (shader)", t);
                 }
             }
             if (!done) {
-                if (hv != null) {
+                if (hv != null && !CcGlass.canCapture()) {
                     // Sin fondo todavía: se pide a LockClock (como mucho una vez por segundo por tecla).
                     long now = android.os.SystemClock.uptimeMillis();
                     if (now - lastAsk > 1000) {
@@ -541,7 +843,7 @@ public final class PinGlass {
          * Cristal con refracción. Devuelve false si no se pudo (se usa el dibujo sencillo).
          * Ya estamos dentro del save/translate/scale/rotate de draw (centro en 0,0).
          */
-        private boolean drawGlass(Canvas c, View hv, Bitmap wall, float r, float cx, float cy,
+        private boolean drawGlass(Canvas c, View hv, Bitmap wall, float wallScale, float r, float cx, float cy,
                                   float grow, float gl) {
             float d = 2f * r;
             GlassLook.Params p = pinParams(r / dp);
@@ -554,20 +856,20 @@ public final class PinGlass {
                 lensPaint.setShader(lensShader);
                 glassR = r;
                 glassTune = tuneVersion;
-                placedVersion = -1;                     // los shaders nuevos aún no tienen fondo
+                placedWall = null;                      // los shaders nuevos aún no tienen fondo
             }
-            int ver = LockClock.backdropVersion;
-            float scale = LockClock.pinBackdropScale();
+            float scale = wallScale;
             // Se mira la pantalla en cada fotograma, no solo una vez: al arrastrar la tecla (efecto
             // goma) cambia lo que hay detrás, y getLocationOnScreen ya incluye su translación.
             hv.getLocationOnScreen(loc);
             float ox = (loc[0] + cx - r * grow) * scale;
             float oy = (loc[1] + cy - r * grow) * scale;
             float k = scale / grow;                     // al crecer la tecla, cada px cubre menos fondo
-            if (placedVersion != ver) {
+            if (placedWall != wall || placedScale != scale) {
                 GlassLook.place(body, wall, ox, oy, k, k);
                 GlassLook.place(lensShader, wall, ox, oy, k, k);
-                placedVersion = ver;
+                placedWall = wall;
+                placedScale = scale;
             } else {
                 GlassLook.move(body, ox, oy, k, k);
                 GlassLook.move(lensShader, ox, oy, k, k);
