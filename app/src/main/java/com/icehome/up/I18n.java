@@ -101,6 +101,8 @@ final class I18n {
                 "The window comes out of its icon and goes back into it in a cup or genie shape. Applies after restarting the launcher.");
         i("icehome_stack_on", "Widget stack",
                 "Stacked widgets shuffle with a gesture and can be dragged freely. Applies after restarting the launcher.");
+        i("icehome_folder_morph_on", "HyperOS 4 folder resizing",
+                "When you stretch a folder by its handle, it resizes with a spring that follows your finger and its icons fly to their new place, without flicker. Kashi's launcher only. Applies after restarting the launcher.");
         i("icehome_folder_glass_on", "Glass folders",
                 "Open folders get a blurred glass background instead of a flat colour. Applies after restarting the launcher.");
         i("icehome_curtain_on", "Bending recents",

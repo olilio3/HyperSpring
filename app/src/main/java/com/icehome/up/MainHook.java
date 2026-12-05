@@ -93,6 +93,7 @@ public class MainHook {
         Log.i("funciones: genio " + onOff(Tune.on(c, "icehome_genie_on"))
                 + ", recientes " + onOff(Tune.on(c, "icehome_curtain_on"))
                 + ", pila " + onOff(Tune.on(c, "icehome_stack_on"))
+                + ", redimensionar carpetas " + onOff(Tune.on(c, "icehome_folder_morph_on"))
                 + ", cristal carpetas " + onOff(Tune.on(c, "icehome_folder_glass_on"))
                 + ", menú de atajos " + onOff(Tune.on(c, "icehome_menu_on")));
         if (Tune.on(c, "icehome_genie_on")) {
@@ -154,6 +155,18 @@ public class MainHook {
                 fxFailed.append(fxFailed.length() > 0 ? ", " : "").append("icehome_folder_glass_on");
                 XposedBridge.log("IceHome: error instalando GlassFolder");
                 XposedBridge.log(t);
+            }
+        }
+        // Redimensionado de carpetas como HyperOS 4 (FolderMorph). Solo el launcher de Kashi tiene
+        // el tirador de redimensionar; POCO Launcher no (ver Launchers.kashiFeatures).
+        if (Launchers.kashiFeatures(launcherPkg) && Tune.on(c, "icehome_folder_morph_on")) {
+            fxTotal++;
+            try {
+                FolderMorph.install(cl);
+                fxOk++;
+            } catch (Throwable t) {
+                fxFailed.append(fxFailed.length() > 0 ? ", " : "").append("icehome_folder_morph_on");
+                Log.e("no se pudo instalar el redimensionado de carpetas (¿otra versión del launcher?)", t);
             }
         }
         if (Tune.on(c, "icehome_dock_glass_on")) {

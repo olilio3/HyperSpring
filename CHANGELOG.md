@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.8.1
+
+**Improvements**
+- **HyperOS 4 folder resizing is back** (Kashi's launcher): stretching a folder by its handle resizes it with a spring that follows your finger, and its icons fly to their new place. It was removed by mistake in 3.2.0. New setting **HyperOS 4 folder resizing** in Folders.
+
+**Fixes**
+- **iOS 27 notifications on HyperOS 4** (#41): they now grow from the center of the status bar, where HyperOS 4 puts the clock, instead of from the left.
+
 ## 3.8.0
 
 **Improvements**

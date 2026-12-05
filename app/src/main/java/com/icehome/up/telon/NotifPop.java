@@ -52,6 +52,12 @@ public final class NotifPop {
         }
     };
 
+    /**
+     * HyperOS 4 pone la hora en el centro de la barra de estado (#41): ahí la pastilla debe salir
+     * del centro y no de la izquierda, donde está la hora en HyperOS 3.
+     */
+    private static volatile boolean centered;
+
     public static void install(ClassLoader cl) {
         Class<?> anims = XposedHelpers.findClass(STACK + "MiuiNotificationAnimations", cl);
         appearCurve = staticField(anims, "HEADS_UP_APPEAR_INTERPOLATOR");
@@ -64,6 +70,7 @@ public final class NotifPop {
         } catch (NoSuchMethodException e) {
             os4 = true;
         }
+        centered = os4;
         final int prop = os4 ? 1 : 0, row = os4 ? 0 : 1;
         XC_MethodHook hook = new XC_MethodHook() {
             @Override
@@ -164,7 +171,9 @@ public final class NotifPop {
                             - 4f * v.getResources().getDisplayMetrics().density;
                     qMax = Math.max(1f, room / v.getWidth());
                 }
-                x = 0.06f;
+                // Pastilla junto a la hora: a la izquierda en HyperOS 3; centrada en HyperOS 4
+                // (la escala va desde la esquina izquierda, así que se centra desplazándola).
+                x = centered ? (1f - q) / 2f : 0.06f;
                 y = -0.45f;                      // un poco por encima de su sitio (a la altura de la hora)
                 sv = 0f;
                 xv = 0f;
