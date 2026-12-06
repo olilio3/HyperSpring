@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.2
+
+**Fixes**
+- **System UI lines missing from "Copy log"**: the app only accepted log lines from callers identified exactly as the launcher or `com.android.systemui`. A system UI running with a system UID (or the control center plugin) was silently dropped, while reading settings still worked. Both are now accepted as `[sistema]`.
+- **Lines from the first screen-on after a reboot were lost**: system UI starts before the phone is unlocked, when the app cannot store anything yet. Undelivered lines now wait in a queue (up to 100) and are sent, in order, as soon as the app accepts them. The first line now records the system UI process and its UID.
+
 ## 3.10.1
 
 **Changes**

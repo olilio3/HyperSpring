@@ -156,7 +156,13 @@ public class PrefsProvider extends ContentProvider {
         // El nombre de paquete que llama se verifica contra su UID y su condición de app del sistema.
         int uid = android.os.Binder.getCallingUid();
         String from = uid == android.os.Process.myUid() ? null : trustedPackage(uid);
-        boolean launcher = Launchers.is(from), sysui = "com.android.systemui".equals(from);
+        boolean launcher = Launchers.is(from);
+        // SystemUI, su complemento (centro de control) o un proceso con UID del sistema (en algunas
+        // ROM SystemUI corre así: trustedPackage lo da por bueno con el nombre de esta app). Antes
+        // solo valía «com.android.systemui» y las líneas de esos procesos se tiraban sin avisar: por
+        // eso en «Copiar registro» no salía ninguna línea [sistema].
+        boolean systemUid = uid != android.os.Process.myUid() && uid < android.os.Process.FIRST_APPLICATION_UID;
+        boolean sysui = "com.android.systemui".equals(from) || "miui.systemui.plugin".equals(from) || systemUid;
         // La app de capturas solo puede decir que HyperSpring se ha cargado en ella (shot_seen).
         boolean shot = "com.miui.screenshot".equals(from);
         if (v == null || !(launcher || sysui || shot)) return null;
