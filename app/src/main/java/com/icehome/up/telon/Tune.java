@@ -54,7 +54,8 @@ public final class Tune {
             {"#", "Teclado PIN"},
             {"telon_pin_glass", "Teclado PIN de cristal", 0f, 1f, 0f, -1, "Las teclas del PIN de la pantalla de bloqueo llevan detrás un círculo de cristal esmerilado, como en iOS. Respeta tu tema: las cifras y los colores siguen siendo los suyos. En pruebas."},
             {"telon_pin_ios", "Distribución como iOS", 0f, 1f, 1f, -1, "Recoloca las teclas en una rejilla de círculos grandes con la separación de iOS (3 columnas, el 0 centrado). Apagado, se queda la distribución de HyperOS."},
-            {"telon_pin_appear", "Teclas que aparecen con rebote", 0f, 1f, 1f, -1, "Al aparecer el teclado PIN, cada tecla entra creciendo desde pequeña con un rebote suave, fila a fila de arriba abajo, como en iOS. Si tocas durante la entrada, se detiene al instante."},
+            {"telon_pin_appear", "Teclas que aparecen con rebote", 0f, 1f, 1f, -1, "Al aparecer el teclado PIN, las teclas salen desde el centro del teclado hacia su sitio, como una onda, y rebotan un poco al llegar, como en iOS. Si tocas durante la entrada, se detiene al instante."},
+            {"telon_pin_dots", "Puntos y error como iOS", 0f, 1f, 1f, -1, "Al escribir una cifra, la fila de puntos da un pequeño salto. Si el código es incorrecto, los puntos se sacuden de lado a lado y el móvil vibra con el aviso de error, como en iOS."},
             {"telon_pin_scale", "Tamaño de las teclas", 0.8f, 1.3f, 1f, 2, "Con la distribución como iOS: tamaño de los círculos (1 = el 20 % del ancho de la pantalla, como en iOS). Sin ella: agranda o encoge todo el bloque de teclas."},
             {"telon_pin_offset", "Altura del teclado", -300f, 300f, 0f, 0, "Sube (valores negativos) o baja el teclado, en dp. 0 = centrado en la pantalla. Se aplica cuando aparece el teclado."},
             {"telon_pin_light", "Luz al pulsar", 0f, 1.5f, 1f, 2, "Cuánto brilla la tecla al pulsarla (el círculo se aclara y aparece una luz bajo el dedo); al soltarla se apaga despacio, como en iOS. 0 la quita."},
@@ -120,6 +121,7 @@ public final class Tune {
         com.icehome.up.cc.LockSheet.enabled = f(c, "telon_pin_sheet") >= 0.5f;   // solo actúa además con PinGlass.enabled
         com.icehome.up.cc.LockSheet.moveClock = f(c, "telon_pin_sheet_move") >= 0.5f;
         com.icehome.up.cc.PinGlass.appear = f(c, "telon_pin_appear") >= 0.5f;
+        com.icehome.up.cc.PinDots.enabled = f(c, "telon_pin_dots") >= 0.5f;
         com.icehome.up.cc.PinGlass.retune();   // el cristal de las teclas se recrea con los ajustes nuevos
         com.icehome.up.cc.LockClock.glass = f(c, "telon_lockclock_glass");
         com.icehome.up.cc.LockClock.edge = f(c, "telon_lockclock_edge");

@@ -31,7 +31,7 @@ import android.app.KeyguardManager;
 import android.view.Display;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
-import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.view.RoundedCorner;
 import android.view.View;
 
@@ -181,6 +181,8 @@ public final class LockSheet {
     private static volatile boolean fallbackHook;                       // el gancho está en ViewGroup: solo vale para rootRef
     private static final ValueAnimator ANIM = ValueAnimator.ofFloat(0f, 1f);   // un solo animador reutilizado
     private static float animFrom, animTo;
+    private static float animV0;                                         // velocidad del borde al soltar (px/s; negativa = hacia arriba)
+    private static boolean animEnding;                                   // ya se pidió terminar (el muelle se asentó)
     private static WeakReference<View> animRoot;
     private static boolean animInit;
 
@@ -197,10 +199,30 @@ public final class LockSheet {
         return r == null || r.get() != self;
     }
 
+    /**
+     * Muelle amortiguado (como los de iOS): cuánto le falta al borde para llegar a su destino a
+     * los {@code t} segundos de soltar, partiendo de {@code x0} px de distancia y con la velocidad
+     * del dedo {@code v0} (px/s). Fórmula cerrada del oscilador subamortiguado:
+     * x(t) = e^(-ζωt)·(x0·cos(ωd·t) + (v0 + ζω·x0)/ωd · sin(ωd·t)), con ωd = ω·√(1-ζ²).
+     * Respuesta 0,38 s (ω = 2π/0,38). Con ζ < 1 se pasa un poco y vuelve: el «rebote» de la ficha.
+     */
+    private static float spring(float x0, float v0, float t, float zeta) {
+        double w = 2.0 * Math.PI / SPRING_RESPONSE;
+        double wd = w * Math.sqrt(1.0 - zeta * zeta);
+        double e = Math.exp(-zeta * w * t);
+        return (float) (e * (x0 * Math.cos(wd * t) + (v0 + zeta * w * x0) / wd * Math.sin(wd * t)));
+    }
+
+    /** Segundos que tarda el muelle en hacer casi todo el camino. */
+    private static final float SPRING_RESPONSE = 0.38f;
+    /** Amortiguación: subiendo casi sin rebote; volviendo abajo, un rebote pequeño que se nota. */
+    private static final float ZETA_UP = 0.86f, ZETA_DOWN = 0.72f;
+
     private static void initAnim() {
         animInit = true;
-        ANIM.setDuration(280);
-        ANIM.setInterpolator(new DecelerateInterpolator());
+        // Duración de sobra: el muelle termina antes él solo, cuando se asienta (ver abajo).
+        ANIM.setDuration(1500);
+        ANIM.setInterpolator(new LinearInterpolator());
         ANIM.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator va) {
@@ -209,11 +231,26 @@ public final class LockSheet {
                     if (root == null) return;
                     Sheet s = SHEETS.get(root);
                     if (s == null) return;
-                    float e = animFrom + (animTo - animFrom) * va.getAnimatedFraction();
+                    float h = root.getHeight();
+                    float t = va.getCurrentPlayTime() / 1000f;
+                    float x0 = animFrom - animTo;
+                    float zeta = animTo <= 0f ? ZETA_UP : ZETA_DOWN;
+                    float x = spring(x0, animV0, t, zeta);
+                    // Velocidad aproximada (8 ms antes) para saber si ya está quieto.
+                    float v = (x - spring(x0, animV0, Math.max(0f, t - 0.008f), zeta)) / 0.008f;
+                    // El borde no puede salirse de la pantalla: el rebote se ve en el otro sentido.
+                    float e = Math.max(0f, Math.min(h, animTo + x));
                     s.setEdge(root, e);
                     shown = s.visible();
-                    // Hacia arriba el contenido también se desvanece al llegar; de vuelta, solo baja.
-                    moveContent(root.getHeight() - e, animTo <= 0f ? 1f - va.getAnimatedFraction() : 1f);
+                    // Hacia arriba el contenido se desvanece según lo que falta; de vuelta, solo baja.
+                    float left = Math.abs(x0) < 1f ? 0f : Math.max(0f, Math.min(1f, Math.abs(x) / Math.abs(x0)));
+                    moveContent(h - e, animTo <= 0f ? left : 1f);
+                    // Asentado: menos de medio píxel y casi sin velocidad. Se termina fuera de este
+                    // listener (terminar un animador desde su propio fotograma no es seguro).
+                    if (!animEnding && t > 0.05f && Math.abs(x) < 0.5f && Math.abs(v) < 30f) {
+                        animEnding = true;
+                        mh().post(ANIM_END);
+                    }
                 } catch (Throwable t) {
                     com.icehome.up.telon.Log.e("ficha de cristal (animación)", t);
                 }
@@ -240,6 +277,17 @@ public final class LockSheet {
             }
         });
     }
+
+    private static final Runnable ANIM_END = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (ANIM.isRunning()) ANIM.end();
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("ficha de cristal (fin del muelle)", t);
+            }
+        }
+    };
 
     /**
      * Observa el toque de la ventana del panel (solo lee, nunca lo consume ni lo cambia). El dedo
@@ -333,6 +381,10 @@ public final class LockSheet {
                 if (!animInit) initAnim();
                 animFrom = from;
                 animTo = up ? 0f : h;
+                // La velocidad del dedo pasa al muelle (el borde baja cuando el dedo sube: signo -).
+                animV0 = Math.max(-9000f, Math.min(9000f, -vy));
+                animEnding = false;
+                mh().removeCallbacks(ANIM_END);
                 animRoot = new WeakReference<>(root);
                 owned = true;                                           // la animación manda hasta que termine
                 ANIM.start();
@@ -574,6 +626,11 @@ public final class LockSheet {
         private final Paint dimPaint = new Paint();
         private final Matrix revealM = new Matrix();
         private Bitmap revealWall;
+        // El mismo hueco, pero con el fondo nítido: se pinta primero y el desenfocado encima con
+        // más opacidad cuanto más sube la ficha. Así el desenfoque crece poco a poco, como en iOS.
+        private final Paint sharpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Matrix sharpM = new Matrix();
+        private Bitmap sharpWall;
         private final Paint mClear = new Paint(), mLeft = new Paint(), mRight = new Paint(), mBottom = new Paint(),
                 mCornL = new Paint(), mCornR = new Paint();
         private RuntimeShader lens, body;
@@ -736,6 +793,13 @@ public final class LockSheet {
 
         /** Cristal con el fondo capturado. False si aún no hay fondo (se pinta la versión sencilla). */
         private boolean drawGlass(Canvas c, View root, float bottom, int a255) {
+            // Fondo NÍTIDO para el cristal del canto. Antes se doblaba la captura desenfocada del
+            // centro de control y el canto parecía un halo lechoso, «un fantasma». El cristal de
+            // iOS dobla lo que hay detrás tal cual: con la foto casi nítida de LockClock (sin la
+            // ventana de SystemUI, o el fondo de bloqueo si sale negra) el borde se lee como una
+            // lente de verdad. Ese fondo no se mueve con la ficha: es lo que hay detrás del canto.
+            Bitmap sharp = LockClock.pinBackdrop(root);
+            float ss = LockClock.pinBackdropScale();
             Bitmap wall = null;
             float bs = 1f;
             if (CcGlass.canCapture()) {
@@ -753,8 +817,16 @@ public final class LockSheet {
                     }
                 }
             } else {
-                wall = LockClock.pinBackdrop(root);
-                bs = LockClock.pinBackdropScale();
+                wall = sharp;
+                bs = ss;
+            }
+            if (sharp == null) {                                        // aún sin foto nítida: la desenfocada
+                sharp = wall;
+                ss = bs;
+            }
+            if (wall == null) {                                         // y al revés
+                wall = sharp;
+                bs = ss;
             }
             if (wall == null) return false;
 
@@ -768,16 +840,31 @@ public final class LockSheet {
                 // un canto grueso propio: con el estilo «limpio» el grosor del ajuste puede ser 0 y
                 // entonces no habría ninguna refracción.
                 body = GlassLook.body(params, w, hs, r, dp);
-                // Canto de cristal grueso como el del reloj de LockClock: banda ancha, desplazamiento
-                // fuerte (efecto lupa), algo de aumento y dispersión cromática marcada.
+                // Cristal líquido «de verdad», como el canto de iOS 26:
+                // - color neutro: ni tono, ni saturación, ni blanco, ni oscurecer (eso era el velo);
+                // - sin desplazar toda la franja (disp): eso duplicaba la imagen, otro «fantasma»;
+                // - bisel de iOS (bevel 1): plano por dentro y la curva pegada al borde, donde el
+                //   fondo se dobla mucho de golpe;
+                // - aberración cromática de la lente: los colores se separan en el filo (más en
+                //   las esquinas), como en un prisma.
                 float band = Math.min(BAND_DP * dp, r);
                 body.setFloatUniform("band", band);
-                body.setFloatUniform("disp", 30f * dp);
-                body.setFloatUniform("dispersion", 0.12f);
-                body.setFloatUniform("mag", Math.max(params.magnify, 0.05f));
-                body.setFloatUniform("refrH", band * 0.9f);
-                body.setFloatUniform("refrAmt", 26f * dp);
-                body.setFloatUniform("chroma", Math.max(params.chroma, 1.5f));
+                body.setFloatUniform("disp", 0f);
+                body.setFloatUniform("dispersion", 0f);
+                body.setFloatUniform("stretch", 0f);
+                body.setFloatUniform("overshoot", 0f);
+                body.setFloatUniform("tone", 1f);
+                body.setFloatUniform("sat", 1f);
+                body.setFloatUniform("darker", 0f);
+                body.setFloatUniform("whiteMix", 0f);
+                body.setFloatUniform("edgeLift", 0f);
+                body.setFloatUniform("edgeSat", 0.25f);                 // un poco más de color en el filo, como el cristal
+                body.setFloatUniform("mag", 0f);
+                body.setFloatUniform("depth", 0f);
+                body.setFloatUniform("bevel", 1f);
+                body.setFloatUniform("refrH", band);
+                body.setFloatUniform("refrAmt", 34f * dp);
+                body.setFloatUniform("chroma", 0.4f);                   // 0,4 en los lados y hasta 1 en las esquinas
                 // Luz del canto más intensa que la de las tarjetas normales.
                 lens.setFloatUniform("rimGain", Math.max(params.rimGain, 1f) * 1.8f);
                 lens.setFloatUniform("fresnel", Math.max(params.fresnel, 1.4f));
@@ -788,15 +875,15 @@ public final class LockSheet {
             // El origen de los shaders (0,0) está en la esquina superior izquierda de la ficha
             // alargada: pantalla y = ubicación de la raíz + bottom - hs.
             root.getLocationOnScreen(loc);
-            float ox = loc[0] * bs, oy = (loc[1] + bottom - hs) * bs;
-            if (placedWall != wall || placedScale != bs) {
-                GlassLook.place(lens, wall, ox, oy, bs, bs);
-                GlassLook.place(body, wall, ox, oy, bs, bs);
-                placedWall = wall;
-                placedScale = bs;
+            float sx = loc[0] * ss, sy = (loc[1] + bottom - hs) * ss;
+            if (placedWall != sharp || placedScale != ss) {
+                GlassLook.place(lens, sharp, sx, sy, ss, ss);
+                GlassLook.place(body, sharp, sx, sy, ss, ss);
+                placedWall = sharp;
+                placedScale = ss;
             } else {
-                GlassLook.move(lens, ox, oy, bs, bs);
-                GlassLook.move(body, ox, oy, bs, bs);
+                GlassLook.move(lens, sx, sy, ss, ss);
+                GlassLook.move(body, sx, sy, ss, ss);
             }
             lensPaint.setAlpha(a255);
             bodyPaint.setAlpha(a255);
@@ -805,6 +892,22 @@ public final class LockSheet {
             // oscurecido. Aparece poco a poco al empezar a subir.
             float below = h - bottom;                                   // alto de la zona descubierta
             if (below > 0.5f) {
+                float p = Math.max(0f, Math.min(1f, below / (0.18f * h)));
+                // Cuánto ha subido la ficha (0 abajo, 1 a 2/3 de la pantalla): manda el desenfoque.
+                float prog = Math.max(0f, Math.min(1f, below / (0.66f * h)));
+                if (sharp != wall) {
+                    if (sharpWall != sharp) {
+                        sharpWall = sharp;
+                        sharpPaint.setShader(new BitmapShader(sharp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+                    }
+                    sharpM.setScale(1f / ss, 1f / ss);
+                    sharpM.postTranslate(-loc[0], -(loc[1] + bottom - hs));
+                    sharpPaint.getShader().setLocalMatrix(sharpM);
+                    sharpPaint.setAlpha((int) (a255 * p));
+                    c.drawRect(0f, hs, w, hs + below, sharpPaint);
+                    // Encima, el desenfocado: al principio casi nada, al final del todo.
+                    p *= 0.25f + 0.75f * prog;
+                }
                 if (revealWall != wall) {                               // shader nuevo solo si cambia la captura
                     revealWall = wall;
                     revealPaint.setShader(new BitmapShader(wall, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
@@ -814,10 +917,11 @@ public final class LockSheet {
                 revealM.setScale(1f / bs, 1f / bs);
                 revealM.postTranslate(-loc[0], -(loc[1] + bottom - hs));
                 revealPaint.getShader().setLocalMatrix(revealM);
-                float p = Math.max(0f, Math.min(1f, below / (0.18f * h)));
                 revealPaint.setAlpha((int) (a255 * p));
                 c.drawRect(0f, hs, w, hs + below, revealPaint);
-                dimPaint.setColor(((int) (a255 * p * 0.32f) << 24));   // velo negro hasta el 32 %
+                // Velo negro que también crece al subir: del 12 % al 32 %.
+                float pv = Math.max(0f, Math.min(1f, below / (0.18f * h)));
+                dimPaint.setColor(((int) (a255 * pv * (0.12f + 0.20f * prog)) << 24));
                 c.drawRect(0f, hs, w, hs + below, dimPaint);
             }
             // Sombra suave justo por debajo de la ficha para separarla del fondo (se pinta antes

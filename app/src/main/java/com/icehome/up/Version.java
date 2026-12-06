@@ -6,8 +6,8 @@ package com.icehome.up;
  * toma de aquí el versionName.
  */
 public final class Version {
-    public static final String NAME = "3.8.4";
-    public static final int CODE = 96;
+    public static final String NAME = "3.8.5";
+    public static final int CODE = 97;
 
     private Version() {
     }

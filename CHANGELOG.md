@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.8.5
+
+**Improvements**
+- **Glass sheet on swipe is real liquid glass**: the edge now bends the sharp background instead of a blurred copy (which looked like a ghost), with a neutral tint, the iOS-style curve pinned to the edge and chromatic aberration (colors split at the rim, more in the corners). The whole strip no longer shifts, which doubled the image.
+- **Blur grows under the sheet**: as you swipe up, the background goes from sharp to frosted little by little, and the dark veil too (from 12% to 32%).
+- **Sheet settles with a spring**: when you let go, the sheet ends with a spring driven by your finger's speed (if it goes back down, it bounces a little), instead of a fixed 280 ms curve.
+- **PIN keys rise from the center**: the keys fly out from the middle of the keypad to their place like a wave, and bounce a little on arrival (before they only grew in place).
+- **New setting "iOS-style dots and error"** (`telon_pin_dots`, on by default): the dot row jumps a little with each digit; with a wrong code the dots shake from side to side and the system error vibration plays. New class `cc/PinDots.java` (hooks `LockPatternUtils.reportFailedPasswordAttempt` and `append` of the dots view).
+
 ## 3.8.4
 
 **Improvements**

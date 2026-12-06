@@ -352,6 +352,12 @@ public class MainHook {
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("no se pudo instalar el teclado PIN de cristal", t);
             }
+            // Puntos del código: «pop» al escribir y sacudida al fallar, como en iOS.
+            try {
+                com.icehome.up.cc.PinDots.install(cl);
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("no se pudieron instalar los puntos del PIN", t);
+            }
             // Fondo nítido y poco oscuro detrás del teclado: sin él la gota no tiene qué doblar.
             try {
                 com.icehome.up.cc.PinBackdrop.install(cl);

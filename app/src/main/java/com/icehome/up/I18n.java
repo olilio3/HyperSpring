@@ -203,7 +203,8 @@ final class I18n {
                 "The lock screen PIN keys get a frosted glass circle behind them, like iOS. Your theme is kept: digits and colours stay its own. Experimental.");
         i("telon_pin_light", "Light on press", "How much a key glows when you press it (the circle brightens and a light appears under your finger); it fades out slowly when you let go, like iOS. 0 removes it.");
         i("telon_pin_ios", "iOS layout", "Rearranges the keys into a grid of big circles with iOS spacing (3 columns, the 0 centred). Off keeps the HyperOS layout.");
-        i("telon_pin_appear", "Keys pop in with a bounce", "When the PIN keypad appears, each key grows in from small with a soft bounce, row by row from the top, like iOS. If you touch during the entrance it stops instantly.");
+        i("telon_pin_appear", "Keys pop in with a bounce", "When the PIN keypad appears, the keys fly out from the centre of the keypad to their places like a wave and bounce a little as they land, like iOS. If you touch during the entrance it stops instantly.");
+        i("telon_pin_dots", "iOS-style dots and error", "Typing a digit makes the row of dots hop slightly. If the code is wrong, the dots shake from side to side and the phone plays the error vibration, like iOS.");
         i("telon_pin_scale", "Key size",
                 "With the iOS layout: size of the circles (1 = 20 % of the screen width, like iOS). Without it: enlarges or shrinks the whole block of keys.");
         i("telon_pin_bloom", "Light on nearby keys",
