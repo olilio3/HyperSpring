@@ -62,6 +62,7 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
 
 ## Cómo trabajar aquí
 
+- **Evalúa cada idea antes de hacerla (lo pidió el usuario):** cuando proponga algo, dale un veredicto claro (hacer, hacer con cambios o no hacer, y por qué) con la lista de `docs/DISENO.md` (sección 4). Una idea bonita puede no compensar. Los principios de diseño (qué hace que algo se sienta moderno) también están ahí; apunta en su sección 3 los errores nuevos y en la 5 las ideas evaluadas.
 - **Reparto de modelos (lo pidió el usuario):** Opus planifica, decide y revisa; **Sonnet programa** (agente `programador`, `.claude/agents/programador.md`); **Haiku hace lo sencillo** (agente `ayudante`: versión, CHANGELOG, README, búsquedas). Dale a Sonnet un plan concreto (qué archivos, qué métodos, qué comportamiento) y revisa su diff y la compilación antes de hacer commit.
 - **Permiso del usuario:** puedes usar adb y manejar su móvil cuando esté conectado (instalar, leer el registro, abrir HyperSpring y los ajustes). **Nunca abras aplicaciones privadas** (mensajes, fotos, banca, cuentas). Tiene omisión de firmas: el APK de depuración se instala encima de sus releases.
 

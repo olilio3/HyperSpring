@@ -1,0 +1,129 @@
+# Qué hace que una interfaz se sienta moderna (y cómo lo aplicamos)
+
+Guía de diseño de HyperSpring. Sirve para dos cosas:
+
+1. Decidir **cómo** hacer un efecto para que dé gusto verlo.
+2. Evaluar **si merece la pena** hacerlo antes de programarlo (sección 4).
+
+Está escrita desde lo que hemos aprendido en el módulo: cada principio lleva un ejemplo de HyperSpring, y la sección 3 recoge los errores que ya hemos cometido para no repetirlos.
+
+---
+
+## 1. Los principios
+
+### 1.1 El movimiento es físico, no cronometrado
+Lo que se siente «caro» se mueve como un objeto real: con muelles, no con duraciones fijas.
+- **Hereda la velocidad del dedo.** Si sueltas rápido, sale rápido. Si sueltas despacio, se asienta suave.
+- **Se puede interrumpir.** Si lo vuelves a coger a mitad de camino, sigue desde donde está, sin saltos.
+- **Rebota poco.** Amortiguación entre 0,7 y 0,9 para lo grande (fichas, ventanas). Con más rebote (≈0,5) solo lo pequeño y juguetón (teclas).
+- *En HyperSpring:* la ficha de la pantalla de bloqueo (`LockSheet`, muelle con la velocidad del dedo), las teclas del PIN (`PinIntro`), el genio.
+
+### 1.2 Nada aparece de golpe: todo viene de algún sitio
+El ojo entiende la interfaz si ve de dónde sale cada cosa y a dónde va.
+- *En HyperSpring:* la app sale de su icono y vuelve a él (genio), las teclas del PIN salen del centro del teclado, y el contenido de la pantalla de bloqueo sube pegado a la ficha.
+
+### 1.3 Un solo material, con reglas fijas
+Lo moderno (iOS 26, HyperOS 3) usa **un** material, el cristal, y siempre igual:
+- desenfoque de lo que hay detrás;
+- el canto dobla la imagen (refracción), con un poco de separación de colores;
+- un filo de luz fino.
+
+No se mezclan materiales: cristal **o** sombra **o** oscurecido, no los tres a la vez. Las recetas exactas están en `docs/LIQUID_GLASS.md`.
+- *En HyperSpring:* centro de control, carpetas, teclas del PIN, ficha de bloqueo y buscador del cajón comparten la misma familia de sombreadores.
+
+### 1.4 El contenido primero (inmersión)
+Los controles se apartan cuando no hacen falta y el contenido llega a los bordes de la pantalla.
+- Barras que se esconden al desplazarse y vuelven al subir.
+- Listas que pasan por debajo de las barras flotantes.
+- *En HyperSpring:* el cajón inmersivo (3.10.0).
+
+### 1.5 Contención: menos efectos, mejor hechos
+Cada efecto tiene que **servir para algo**:
+- orientar (de dónde viene esto);
+- confirmar (he recibido tu toque);
+- ordenar (esto es más importante que aquello).
+
+Un adorno que no hace ninguna de las tres cosas cansa a la tercera vez que lo ves. Si dudas, déjalo fuera o hazlo más sutil.
+
+### 1.6 Respuesta inmediata y fluidez constante
+- **Respuesta:** algo tiene que reaccionar en menos de 100 ms desde el toque.
+- **Fluidez:** un solo tirón estropea más de lo que aporta el efecto más bonito. El Redmi 14C (Mali-G52) es el listón: si va fluido ahí, va en todos.
+- **Mide antes de cambiar:** el registro da fotogramas, tirones y tiempos de cada animación.
+- **Trabajo pesado fuera del hilo principal**, en hilos creados con `Threads.start`.
+
+### 1.7 Legible sobre cualquier fondo
+El texto y los iconos sobre cristal necesitan un velo que garantice contraste con cualquier fondo de pantalla (claro, oscuro o de muchos colores). Pruébalo siempre con un fondo blanco y con uno muy colorido.
+
+### 1.8 Coherente con el sistema
+- No pelear con las animaciones de HyperOS. Usa canales que él no toca: la matriz de animación y el alfa de transición.
+- Respetar lo que el usuario ha elegido: texturas avanzadas, colores del reloj, «reducir animaciones».
+- Aprovechar lo del sistema cuando encaja, por ejemplo el desenfoque de Xiaomi.
+
+### 1.9 Los detalles que se notan sin saber por qué
+- **Esquinas:** del mismo radio que las de la pantalla (concéntricas).
+- **Degradados:** con curva suave (smoothstep). Sin escalones, rayas ni halos.
+- **Separación de colores:** muy sutil (≈ 0,1). Si se nota como «arcoíris», sobra.
+- **Vibración:** acompaña al movimiento (rechazo al fallar el PIN, un toque suave al llegar).
+
+### 1.10 Accesible
+- Respetar «reducir animaciones» (la escala de duración de animaciones del sistema).
+- Zonas táctiles de al menos 44–48 dp.
+- Que todo se pueda apagar desde los ajustes.
+
+---
+
+## 2. Lo que ya tenemos y está a ese nivel
+
+| Pieza | Por qué funciona |
+|---|---|
+| Genio y estilo iOS 27 | La app sale de su icono y vuelve a él (1.2), con muelle (1.1). |
+| Centro de control de cristal | Un material con reglas fijas (1.3), probado y medido. |
+| Teclas del PIN que salen del centro | Origen claro y rebote corto (1.1, 1.2). Usa la matriz de animación, sin pelear con HyperOS (1.8). |
+| Sacudida y vibración al fallar el PIN | Confirma el error de forma clara (1.5, 1.9). |
+| Ficha de bloqueo | Sigue al dedo 1:1 y hereda su velocidad (1.1); el contenido sube con ella (1.2). |
+| Desenfoque progresivo del cajón (AGSL) | Degradado continuo, sin escalones (1.9). |
+| Cajón inmersivo con buscador flotante | Contenido primero (1.4), material coherente (1.3). |
+
+---
+
+## 3. Errores que ya hemos cometido (lecciones)
+
+| Qué pasó | Por qué | Regla |
+|---|---|---|
+| Ficha «fantasma» (3.8.4) | Mezclar una imagen nítida con otra borrosa encima | Un desenfoque crece cambiando su radio, nunca fundiendo dos imágenes. |
+| Sombra rara bajo la ficha | Sombra + cristal + oscurecido a la vez | Un solo material (1.3). |
+| Rayas en los bordes del cajón (3.8.9) | Capas de desenfoque de radio fijo apiladas | Radio continuo en el sombreador. |
+| Escalones con las franjas de Xiaomi (3.9.0) | Cada franja tenía un radio distinto | Igual: radio continuo. |
+| Iconos «oscurecidos» en los bordes del cajón | El borde difuminado de Android vuelve transparente, y sobre fondo oscuro parece sombra | Desenfocar en vez de desvanecer. |
+| Refracción que estira en rayas | Tomar la imagen de dentro del canto | Tomarla de fuera: lo de fuera entra comprimido. |
+| Teclas que «crecen y vuelven de golpe» | Animábamos las mismas propiedades que HyperOS | Usar canales que HyperOS no toca (1.8). |
+| Tirones del genio | Hilos atados a los núcleos grandes | `Threads.start` siempre. |
+
+---
+
+## 4. Cómo evaluar una idea antes de hacerla
+
+Cada vez que el usuario proponga algo, Claude lo evalúa con estas preguntas **antes** de programarlo y da un veredicto claro: **hacer**, **hacer con cambios** o **no hacer (y por qué)**. Una idea puede ser bonita y aun así no compensar.
+
+1. **¿Qué problema resuelve o qué mejora?** Orientar, confirmar, ordenar, inmersión… Si la respuesta es «queda chulo», pesa poco (1.5).
+2. **¿Cuántas veces se ve?** Lo que se ve cien veces al día (abrir apps, el cajón, la pantalla de bloqueo) merece mucho cuidado. Lo que se ve una vez al mes, poco.
+3. **¿Cuánto cuesta en fluidez?** En el Redmi 14C. Si puede dar tirones, ¿hay una versión más barata?
+4. **¿Empeora el uso?** Por ejemplo: se encuentran peor las cosas, se lee peor el texto, hay que hacer más gestos, o se rompe una costumbre del sistema.
+5. **¿Choca con HyperOS o con otros mods (Kashi)?** ¿Qué pasa si HyperOS anima lo mismo?
+6. **¿Qué riesgo tiene?** En SystemUI, un fallo repetido activa el modo seguro. Cuanto más dentro del sistema, más cuidado.
+7. **¿Se puede apagar?** Toda función nueva lleva su ajuste.
+8. **¿Cuánto cuesta mantenerla?** Si depende de nombres internos del launcher que cambian entre versiones, se romperá.
+9. **¿Hay algo mejor con el mismo esfuerzo?** Compararla con lo pendiente en `docs/ROADMAP.es.md`.
+
+---
+
+## 5. Evaluación de las ideas recientes
+
+| Idea | Veredicto | Por qué |
+|---|---|---|
+| Desenfoque progresivo en los bordes del cajón | **Hacer** (hecho) | Se ve a diario, cuesta poco y quita un defecto (el oscurecido). |
+| Cajón inmersivo (lista hasta los bordes) | **Hacer con cuidado** (hecho, por probar) | Mucha ganancia visual en algo que se ve a diario. El riesgo es la disposición del launcher, que no conocemos: se puede apagar con su ajuste. |
+| Categorías que se esconden al bajar | **Hacer con cambios** (hecho) | Ganas pantalla, pero las categorías se descubren peor. Por eso vuelven al subir un poco y al llegar arriba. Si molesta, que se escondan solo con un desplazamiento largo. |
+| Buscador flotante de cristal líquido | **Hacer, vigilar la legibilidad** | Con iconos claros debajo, el texto «Buscar aplicaciones» puede leerse peor. Si pasa, el velo de la cápsula tiene que ser más opaco (1.7). |
+| Notificaciones apiladas como iOS | **Más adelante, y como opción** | Es bonito, pero HyperOS ya agrupa las notificaciones y cambiar cómo coloca la lista es mucho trabajo y riesgo en SystemUI. Rinde menos que terminar la ficha y el reloj. |
+| Ficha de cristal de la pantalla de bloqueo | **Hacer** (en marcha) | Se ve cada vez que desbloqueas. Hay que cerrarla bien (reloj, desenfoque) antes de añadir más cosas. |
