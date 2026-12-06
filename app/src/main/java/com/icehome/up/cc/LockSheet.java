@@ -264,6 +264,7 @@ public final class LockSheet {
         float a = 1f;
         if (state == SETTLE && springTarget > 0f) a = Math.max(0f, Math.min(1f, (h - l) / (0.3f * h)));
         moveContent(l, a);
+        syncBlur();
     }
 
     // ---------------------------------------------------------------- el muelle
@@ -374,6 +375,7 @@ public final class LockSheet {
                     // El teclado ya está: el contenido (oculto bajo él) vuelve a su sitio y el
                     // fondo desenfocado se queda mientras se escribe el PIN.
                     state = SHOWN;
+                    syncBlur();
                     restoreMover();
                     if (card != null) card.invalidateSelf();
                 } else if (SystemClock.uptimeMillis() - holdAt > HOLD_MAX && lastFrac < 0.5f) {
@@ -406,6 +408,7 @@ public final class LockSheet {
                 public void onAnimationUpdate(ValueAnimator va) {
                     fadeAlpha = (Float) va.getAnimatedValue();
                     if (card != null) card.invalidateSelf();
+                    syncBlur();
                 }
             });
             FADE_ANIM.addListener(new AnimatorListenerAdapter() {
@@ -436,8 +439,67 @@ public final class LockSheet {
         lift = 0f;
         fadeAlpha = 1f;
         restoreMover();
+        syncBlur();
         if (card != null) card.invalidateSelf();
         if (why != null) com.icehome.up.telon.Log.i("ficha de cristal: reposo (" + why + ")");
+    }
+
+    // ---------------------------------------------------------------- desenfoque de Xiaomi debajo
+
+    /** Radio del desenfoque de Xiaomi con la ficha arriba del todo (y con el PIN a la vista). */
+    private static final float MI_RADIUS = 70f;
+    private static WeakReference<View> miRef;
+    private static int miR;
+    private static boolean miFailed;
+
+    /**
+     * Lo descubierto bajo la ficha, con el material de HyperOS (texturas avanzadas): una vista
+     * vacía con el desenfoque de Xiaomi, la primera hija de la ventana del panel (por debajo del
+     * reloj, las notificaciones y el teclado; por encima de la ficha y del fondo de pantalla, que
+     * desenfoca). Su borde de arriba va pegado al de la ficha y su radio crece al subir, así que
+     * el desenfoque aparece poco a poco sin mezclar una imagen nítida con otra borrosa. Con el
+     * teclado a la vista se queda; al cerrarse, baja a 0 y la vista se oculta (GONE: no dibuja).
+     * Sin el desenfoque de Xiaomi, la ficha pinta el suyo ({@link Card#drawBlur}).
+     */
+    private static void syncBlur() {
+        try {
+            View root = rootRef == null ? null : rootRef.get();
+            View b = miRef == null ? null : miRef.get();
+            if (state == IDLE || root == null || card == null) {
+                if (b != null) {
+                    miR = com.icehome.up.MiBlur.set(b, 0, miR);
+                    if (b.getVisibility() != View.GONE) b.setVisibility(View.GONE);
+                }
+                return;
+            }
+            if (miFailed || !(root instanceof android.view.ViewGroup)) return;
+            com.icehome.up.MiBlur.systemUi = true;
+            if (!com.icehome.up.MiBlur.ok()) return;
+            int h = root.getHeight();
+            if (h <= 0) return;
+            if (b == null || b.getParent() != root) {
+                b = new View(root.getContext());
+                b.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                ((android.view.ViewGroup) root).addView(b, 0, new android.view.ViewGroup.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+                miRef = new WeakReference<>(b);
+                miR = 0;
+                com.icehome.up.telon.Log.i("ficha de cristal: debajo, desenfoque de Xiaomi (texturas avanzadas)");
+            }
+            float l = Math.max(0f, Math.min(h, lift));
+            float prog = state == SHOWN || state == FADE ? 1f : Math.min(1f, l / (0.6f * h));
+            b.setTranslationY(h - l);
+            if (b.getVisibility() != View.VISIBLE) b.setVisibility(View.VISIBLE);
+            miR = com.icehome.up.MiBlur.set(b, Math.round(MI_RADIUS * prog * fadeAlpha), miR);
+        } catch (Throwable t) {
+            miFailed = true;                                            // la ficha vuelve a su desenfoque propio
+            com.icehome.up.telon.Log.e("ficha de cristal (desenfoque de Xiaomi)", t);
+        }
+    }
+
+    /** ¿Está puesto el desenfoque de Xiaomi debajo de la ficha? */
+    private static boolean miOn() {
+        return !miFailed && miRef != null && miRef.get() != null && miR > 0;
     }
 
     // ---------------------------------------------------------------- el contenido sube con la ficha
@@ -858,7 +920,9 @@ public final class LockSheet {
                     // El fondo nítido y, encima, el desenfocado cada vez más opaco: el desenfoque
                     // crece al subir, como en iOS, y se queda al pasar al PIN.
                     drawPlain(c, wall, bs, top, w, h, a255);
-                    drawBlur(c, (int) top, w, h, (int) (a255 * prog));
+                    // Con el desenfoque de Xiaomi debajo (desde el borde), el nuestro solo hace
+                    // falta junto a las esquinas redondeadas, donde no llega su vista recta.
+                    drawBlur(c, (int) top, w, miOn() ? (int) Math.ceil(edge) : h, (int) (a255 * prog));
                     // Velo: crece al subir y deja paso al oscurecimiento del propio teclado a
                     // medida que este aparece (si no, se oscurecería dos veces).
                     float dimMax = 0.25f;
@@ -915,7 +979,7 @@ public final class LockSheet {
             c.drawRect(0f, top, w, h, plainPaint);
         }
 
-        /** El fondo desenfocado, encima del nítido con {@code alpha}. */
+        /** El fondo desenfocado, de {@code top} a {@code h}, encima del nítido con {@code alpha}. */
         private void drawBlur(Canvas c, int top, int w, int h, int alpha) {
             Bitmap bl = Wall.blurred;
             if (alpha <= 0 || bl == null) return;

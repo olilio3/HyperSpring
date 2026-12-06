@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.9.0
+
+**Improvements**
+- **HyperOS material (advanced textures) for the progressive blurs**: both now use Xiaomi's own view blur (`MiBlur`, the one behind folders, the control center and the drawer search bar) instead of our own blur, so they match the system design language.
+  - **App drawer list edges**: six thin strips per edge with Xiaomi's blur, each a little stronger toward the edge, in the list's overlay (they blur the icons passing underneath and move and hide with the list). This also fixes the thin lines and the glow on white icons. Our own GPU blur stays as a fallback on ROMs without Xiaomi's blur.
+  - **Lock screen glass card**: what is uncovered below the card is now a view with Xiaomi's blur, the first child of the shade window (below the clock, notifications and PIN pad), whose top follows the card edge and whose radius grows as you lift. There is no more crossfade between a sharp and a blurred picture, which looked doubled. The blur stays while the PIN pad is shown and fades out when it closes. Our own blur is now only drawn next to the card's rounded corners.
+- The log lists which Xiaomi blur methods the ROM offers (looking for a native gradient blur).
+
 ## 3.8.9
 
 **Improvements**

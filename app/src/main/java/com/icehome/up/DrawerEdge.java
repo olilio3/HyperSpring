@@ -25,7 +25,11 @@ import com.icehome.up.xp.XposedHelpers;
  * usábamos el «borde difuminado» de Android, que los volvía transparentes y sobre el fondo oscuro
  * parecía una sombra).
  *
- * <h3>Cómo se dibuja</h3>
+ * <h3>Con el desenfoque de Xiaomi (lo normal en HyperOS)</h3>
+ * Para mantener el material de HyperOS (texturas avanzadas), en cada borde se ponen unas franjas
+ * finas con el desenfoque de Xiaomi, cada una algo más fuerte que la de dentro ({@link #strips}).
+ *
+ * <h3>Sin él: dibujo propio</h3>
  * Se engancha {@code draw(Canvas)} de la lista. Dentro:
  * <ol>
  *   <li>La lista se dibuja entera, como siempre, en un {@link RenderNode} propio («contenido»). Se
@@ -56,7 +60,7 @@ final class DrawerEdge {
     private static final int LEVELS = 3;
 
     /** Mientras se graba el contenido: la llamada de dentro va directa al dibujo original. */
-    private static boolean inside;
+    private static boolean inside, broken;
     private static boolean logged;
     private static Method offsetM, rangeM, extentM;
     private static boolean noScrollMethods;
@@ -120,16 +124,22 @@ final class DrawerEdge {
         XposedBridge.hookMethod(draw, new XC_MethodHook() {
             @Override
             protected boolean skip(Object self) {
-                return inside || strength <= 0f || !listClass.isInstance(self);
+                return inside || broken || !listClass.isInstance(self);
             }
 
             @Override
             protected void beforeHookedMethod(MethodHookParam p) {
                 try {
-                    if (drawEdges((View) p.thisObject, (Canvas) p.args[0])) p.setResult(null);
+                    View v = (View) p.thisObject;
+                    // Con el desenfoque de Xiaomi (texturas avanzadas): franjas encima de la lista.
+                    if (MiBlur.ok()) {
+                        strips(v);
+                        return;
+                    }
+                    if (strength > 0f && drawEdges(v, (Canvas) p.args[0])) p.setResult(null);
                 } catch (Throwable t) {
                     inside = false;
-                    strength = 0f;                              // no reintentar en cada fotograma
+                    broken = true;                              // no reintentar en cada fotograma
                     Log.e("cajón: desenfoque de los bordes", t);
                 }
             }
@@ -146,6 +156,83 @@ final class DrawerEdge {
         });
         Log.i("cajón: desenfoque progresivo en los bordes, enganchado en " + draw.getDeclaringClass().getSimpleName() + ".draw");
     }
+
+    // ------------------------------------------------------------ con el desenfoque de Xiaomi
+
+    /** Franjas por borde: cada una con un poco menos de desenfoque que la de fuera. */
+    private static final int STRIPS = 6;
+    /** Radio de Xiaomi en el mismo borde con fuerza 1 (el buscador usa 40). */
+    private static final float MI_MAX = 44f;
+
+    /** Las franjas de cada lista (vistas sin nada dentro, en la capa de encima de la lista). */
+    private static final WeakHashMap<View, Strips> STRIPS_OF = new WeakHashMap<>();
+    private static boolean stripsLogged;
+
+    private static final class Strips {
+        final View[] top = new View[STRIPS], bot = new View[STRIPS];
+        final int[] topR = new int[STRIPS], botR = new int[STRIPS];
+    }
+
+    /**
+     * Bordes con el material de HyperOS: en cada borde, {@link #STRIPS} franjas finas con el
+     * desenfoque de Xiaomi, cada vez más fuerte hacia fuera (desenfoque progresivo por pasos
+     * pequeños). Van en la capa de encima de la lista ({@link android.view.ViewGroupOverlay}):
+     * se dibujan después de los iconos, así que desenfocan los iconos que pasan por debajo, y se
+     * mueven, se ocultan y se van con la lista sin tocar el resto del launcher.
+     */
+    private static void strips(View v) {
+        if (!(v instanceof android.view.ViewGroup)) return;
+        int w = v.getWidth(), h = v.getHeight();
+        if (w <= 0 || h <= 0) return;
+        if (v.isVerticalFadingEdgeEnabled()) v.setVerticalFadingEdgeEnabled(false);
+        float dp = v.getResources().getDisplayMetrics().density;
+        float band = Math.min(BAND_DP * dp, h / 3f);
+        float k = Math.max(0f, strength);
+        float ft = k > 0f ? remaining(v, -1, band) : 0f, fb = k > 0f ? remaining(v, 1, band) : 0f;
+        boolean clip = ((android.view.ViewGroup) v).getClipToPadding();
+        float topY = clip ? v.getPaddingTop() : 0, botY = h - (clip ? v.getPaddingBottom() : 0);
+
+        Strips s = STRIPS_OF.get(v);
+        if (s == null) {
+            if (ft <= 0f && fb <= 0f) return;                   // aún no hace falta crearlas
+            s = new Strips();
+            android.view.ViewGroupOverlay o = ((android.view.ViewGroup) v).getOverlay();
+            for (int i = 0; i < STRIPS; i++) {
+                s.top[i] = strip(v);
+                s.bot[i] = strip(v);
+                o.add(s.top[i]);
+                o.add(s.bot[i]);
+            }
+            STRIPS_OF.put(v, s);
+        }
+        for (int i = 0; i < STRIPS; i++) {
+            float a = band * i / STRIPS, b = band * (i + 1) / STRIPS;
+            // 1 en el borde, casi 0 en la última franja de dentro; con curva, para que empiece suave.
+            float f = 1f - (float) i / STRIPS;
+            int r = Math.round(MI_MAX * k * f * f);
+            place(s.top[i], w, Math.round(topY + a), Math.round(topY + b));
+            s.topR[i] = MiBlur.set(s.top[i], Math.round(r * ft), s.topR[i]);
+            place(s.bot[i], w, Math.round(botY - b), Math.round(botY - a));
+            s.botR[i] = MiBlur.set(s.bot[i], Math.round(r * fb), s.botR[i]);
+        }
+        if (!stripsLogged) {
+            stripsLogged = true;
+            Log.i("cajón: bordes con el desenfoque de Xiaomi en " + v.getClass().getSimpleName() + " " + w + "x" + h
+                    + ", " + STRIPS + " franjas de " + Math.round(band / STRIPS) + " px, radio " + Math.round(MI_MAX * k));
+        }
+    }
+
+    private static View strip(View list) {
+        View x = new View(list.getContext());
+        x.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return x;
+    }
+
+    private static void place(View x, int w, int t, int b) {
+        if (x.getLeft() != 0 || x.getRight() != w || x.getTop() != t || x.getBottom() != b) x.layout(0, t, w, b);
+    }
+
+    // ------------------------------------------------------------ sin él (dibujo propio)
 
     /** Dibuja la lista con los bordes desenfocados. False: que dibuje el original, tal cual. */
     private static boolean drawEdges(View v, Canvas c) {
