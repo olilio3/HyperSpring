@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.8.9
+
+**Improvements**
+- **App drawer list edges**: icons leaving the list at the top or bottom now blur progressively (stronger closer to the edge, like iOS) instead of fading into a dark band. Each edge only appears when there is more to scroll on that side and eases in with the first pixels of scrolling. Drawn on the GPU with three stacked blur layers per edge (`DrawerEdge`, Android 12+). New setting **Blur at the list edges** (0 turns it off).
+- Removed the 3.8.8 change that hid the drawer's background dimming, and its setting.
+
 ## 3.8.8
 
 **Improvements**

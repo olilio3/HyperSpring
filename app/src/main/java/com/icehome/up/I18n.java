@@ -145,7 +145,7 @@ final class I18n {
                 "When the drawer opens, the home screen moves back and blurs little by little, and the categories become glass capsules. Applies after restarting the launcher.");
         i("icehome_drawer_blur", "Drawer blur",
                 "How much the background blurs when the drawer opens; it grows with your finger. 0 uses Xiaomi's blur (if you turned it on in the drawer settings).");
-        i("icehome_drawer_dim", "Darken the drawer background", "Off, opening the app drawer only blurs the background little by little, like iOS. On, it also darkens it like HyperOS. Needs the drawer blur.");
+        i("icehome_drawer_edge", "Blur at the list edges", "Icons leaving the drawer at the top or bottom blur little by little instead of darkening. 0 turns it off. Needs Android 12 or later.");
         i("icehome_menu_on", "Springy shortcut menu",
                 "When you long-press an icon, its menu pops out with a bounce and liquid glass. Applies after restarting the launcher.");
         i("icehome_menu_bounce", "Menu bounce",

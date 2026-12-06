@@ -53,7 +53,7 @@ public final class Tune {
             {"#", "Cajón de apps"},
             {"icehome_drawer_on", "Cajón estilo HyperOS 4", 0f, 1f, 1f, -1, "Al abrir el cajón, el escritorio se aleja hacia atrás y se desenfoca poco a poco, y las categorías van en cápsulas de cristal. Se aplica al reiniciar el launcher."},
             {"icehome_drawer_blur", "Desenfoque del cajón", 0f, 2f, 1f, 2, "Cuánto se desenfoca el fondo al abrir el cajón; crece con el dedo. 0 usa el desenfoque de Xiaomi (si lo tienes activado en los ajustes del cajón)."},
-            {"icehome_drawer_dim", "Oscurecer el fondo del cajón", 0f, 1f, 0f, -1, "Apagado, al abrir el cajón el fondo solo se desenfoca poco a poco, como en iOS. Encendido, además se oscurece como en HyperOS. Necesita el desenfoque del cajón."},
+            {"icehome_drawer_edge", "Desenfoque de los bordes de la lista", 0f, 2f, 1f, 2, "Los iconos que se salen por arriba o por abajo del cajón se desenfocan poco a poco en vez de oscurecerse. 0 lo apaga. Necesita Android 12 o más."},
             {"#", "Carpetas"},
             {"icehome_folder_morph_on", "Redimensionar carpetas como HyperOS 4", 0f, 1f, 1f, -1, "Al estirar una carpeta por su tirador, cambia de tamaño con un muelle que sigue al dedo y sus iconos vuelan a su nuevo sitio, sin parpadeos. Solo en el launcher de Kashi. Se aplica al reiniciar el launcher."},
             {"icehome_folder_blur", "Desenfoque del fondo", 0f, 30f, 6f, 0, "Cuánto se desenfoca lo que hay detrás de una carpeta abierta, en dp."},
@@ -106,7 +106,7 @@ public final class Tune {
         GlassFolder.touchGlow = f(c, "icehome_folder_glow");
         GlassDock.padDp = f(c, "icehome_dock_pad");
         DrawerFx.blur = f(c, "icehome_drawer_blur");
-        DrawerFx.dim = f(c, "icehome_drawer_dim") >= 0.5f;
+        DrawerEdge.strength = f(c, "icehome_drawer_edge");
         Map<String, String> m = cache;
         Exclude.genie = Exclude.parse(m == null ? null : m.get(Exclude.KEY));
         // Pausa (tile de ajustes rápidos): sin genio y sin recientes que se doblan, al momento.
