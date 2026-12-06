@@ -90,9 +90,9 @@ final class DrawerEdge {
 
     /**
      * Cristal líquido del buscador flotante: dentro de la cápsula se ve la lista (ya algo
-     * desenfocada por la cadena de efectos), y cerca del canto entra comprimido lo que hay justo
-     * fuera, como en un vidrio grueso (más cuanto más cerca del canto), con los colores un poco
-     * separados. Tomarlo de fuera (y no de dentro) evita que los iconos se estiren en rayas. Fuera de la
+     * desenfocada por la cadena de efectos), y cerca del canto se amplía hacia fuera, como una
+     * lupa o un vidrio grueso (más cuanto más cerca del canto), con los colores un poco separados.
+     * Hasta la 3.10.6 se tomaba lo de fuera (se veía doblar hacia dentro, y se notaba poco). Fuera de la
      * cápsula, nada. El velo, el brillo y el filo de luz los pinta la cápsula del buscador encima.
      * Coordenadas: las del nodo de la lente; {@code rect} es la cápsula dentro de él.
      */
@@ -122,7 +122,10 @@ final class DrawerEdge {
             + "  float d = max(-sd, 0.0);\n"
             + "  float x = clamp(1.0 - d / bevel, 0.0, 1.0);\n"
             + "  float k = x * x;\n"
-            + "  float2 off = n * refr * k;\n"
+            // Hacia fuera, como una lupa: junto al canto se ve lo de un poco más adentro, así que los
+            // iconos se abomban hacia el borde. Para que no se estiren en rayas, refr < bevel / 2
+            // (ver lens()): así la imagen nunca se pliega ni se queda quieta en el canto.
+            + "  float2 off = -n * refr * k;\n"
             + "  half4 g = content.eval(xy + off);\n"
             + "  half r = content.eval(xy + off * (1.0 + chroma)).r;\n"
             + "  half b = content.eval(xy + off * (1.0 - chroma)).b;\n"
@@ -389,7 +392,7 @@ final class DrawerEdge {
     }
 
     /** Grosor del canto que dobla, cuánto dobla y desenfoque del interior del buscador (dp). */
-    private static final float LENS_BEVEL_DP = 16f, LENS_REFR_DP = 11f, LENS_BLUR_DP = 3f;
+    private static final float LENS_BEVEL_DP = 18f, LENS_REFR_DP = 8f, LENS_BLUR_DP = 3f;
 
     /** El cristal del buscador: la parte del compuesto que tiene debajo, desenfocada y doblada en el canto. */
     private static void lens(Canvas c, Nodes n, android.graphics.RectF bar, float rad, int w, int h, float dp) {
@@ -410,7 +413,9 @@ final class DrawerEdge {
         s.setFloatUniform("rect", bar.left - l, bar.top - t, bar.right - l, bar.bottom - t);
         s.setFloatUniform("radius", rad);
         s.setFloatUniform("bevel", Math.min(LENS_BEVEL_DP * dp, rad));
-        s.setFloatUniform("refr", LENS_REFR_DP * dp);
+        // Nunca más de 0,45 del bisel: si no, junto al canto la imagen se pliega (rayas).
+        float bev = Math.min(LENS_BEVEL_DP * dp, rad);
+        s.setFloatUniform("refr", Math.min(LENS_REFR_DP * dp, 0.45f * bev));
         s.setFloatUniform("chroma", 0.12f);
         s.setFloatUniform("sat", 1.3f);
         s.setFloatUniform("alpha", n.alpha[0]);

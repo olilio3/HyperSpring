@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.7
+
+**Changes**
+- **Drawer search bar refraction bends outward**: the glass took the image from just outside the capsule, so the icons looked pulled in and the effect was hard to notice. It now magnifies toward the edge like a lens (what is a bit further in shows at the rim). The displacement is capped at 0.45 of the bevel so the image never folds into streaks.
+
 ## 3.10.6
 
 **Changes**
