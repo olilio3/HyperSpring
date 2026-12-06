@@ -203,6 +203,7 @@ final class I18n {
                 "The lock screen PIN keys get a frosted glass circle behind them, like iOS. Your theme is kept: digits and colours stay its own. Experimental.");
         i("telon_pin_light", "Light on press", "How much a key glows when you press it (the circle brightens and a light appears under your finger); it fades out slowly when you let go, like iOS. 0 removes it.");
         i("telon_pin_ios", "iOS layout", "Rearranges the keys into a grid of big circles with iOS spacing (3 columns, the 0 centred). Off keeps the HyperOS layout.");
+        i("telon_pin_appear", "Keys pop in with a bounce", "When the PIN keypad appears, each key grows in from small with a soft bounce, row by row from the top, like iOS. If you touch during the entrance it stops instantly.");
         i("telon_pin_scale", "Key size",
                 "With the iOS layout: size of the circles (1 = 20 % of the screen width, like iOS). Without it: enlarges or shrinks the whole block of keys.");
         i("telon_pin_bloom", "Light on nearby keys",
@@ -217,6 +218,7 @@ final class I18n {
         i("telon_pin_fps", "Background smoothness (FPS)",
                 "Times per second the background is captured again while the keypad is on screen. Raise it with an animated wallpaper; 0 = a single capture (uses less).");
         i("telon_pin_sheet", "Glass sheet when swiping", "When you swipe up on the lock screen to bring up the PIN keypad, the screen rises like a sheet following your finger, with a liquid glass edge, like iOS 26. Needs the glass PIN pad.");
+        i("telon_pin_sheet_move", "Move the clock with the sheet", "While the glass sheet follows your finger, the clock, the date and the rest of the lock screen rise with it by exactly the same amount, like an iOS card. Needs the glass sheet.");
         i("telon_notif_glass", "Glass on floating notifications",
                 "The floating notification is glass, like iOS 27: you see what's behind it blurred, with a rim of light. Only the floating one; the shade stays as usual.");
         i("kashiplus_cc_quality", "Glass background quality",

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.8.3
+
+**Improvements**
+- **Glass sheet on the lock screen**: much richer refraction (thicker lens edge with magnification and color dispersion, brighter rim, corner highlights and a soft shadow).
+- **Lock-screen clock and date** move up with your finger 1:1 together with the glass sheet (setting "Move the clock with the sheet").
+- **PIN keys pop in with a bounce**: they appear with a springy bounce, row by row, when the keypad shows, like iOS (setting "Keys pop in with a bounce").
+
 ## 3.8.2
 
 **Security**

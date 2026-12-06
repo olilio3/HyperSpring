@@ -54,6 +54,7 @@ public final class Tune {
             {"#", "Teclado PIN"},
             {"telon_pin_glass", "Teclado PIN de cristal", 0f, 1f, 0f, -1, "Las teclas del PIN de la pantalla de bloqueo llevan detrás un círculo de cristal esmerilado, como en iOS. Respeta tu tema: las cifras y los colores siguen siendo los suyos. En pruebas."},
             {"telon_pin_ios", "Distribución como iOS", 0f, 1f, 1f, -1, "Recoloca las teclas en una rejilla de círculos grandes con la separación de iOS (3 columnas, el 0 centrado). Apagado, se queda la distribución de HyperOS."},
+            {"telon_pin_appear", "Teclas que aparecen con rebote", 0f, 1f, 1f, -1, "Al aparecer el teclado PIN, cada tecla entra creciendo desde pequeña con un rebote suave, fila a fila de arriba abajo, como en iOS. Si tocas durante la entrada, se detiene al instante."},
             {"telon_pin_scale", "Tamaño de las teclas", 0.8f, 1.3f, 1f, 2, "Con la distribución como iOS: tamaño de los círculos (1 = el 20 % del ancho de la pantalla, como en iOS). Sin ella: agranda o encoge todo el bloque de teclas."},
             {"telon_pin_offset", "Altura del teclado", -300f, 300f, 0f, 0, "Sube (valores negativos) o baja el teclado, en dp. 0 = centrado en la pantalla. Se aplica cuando aparece el teclado."},
             {"telon_pin_light", "Luz al pulsar", 0f, 1.5f, 1f, 2, "Cuánto brilla la tecla al pulsarla (el círculo se aclara y aparece una luz bajo el dedo); al soltarla se apaga despacio, como en iOS. 0 la quita."},
@@ -64,6 +65,7 @@ public final class Tune {
             {"telon_pin_dim", "Oscurecer el fondo", 0f, 0.9f, 0.35f, 2, "Cuánto se oscurece el fondo detrás del teclado cuando está el fondo nítido. 0 = nada; más = más oscuro (HyperOS pone mucho más)."},
             {"telon_pin_fps", "Fluidez del fondo (FPS)", 0f, 60f, 30f, 0, "Veces por segundo que se vuelve a capturar el fondo mientras el teclado está a la vista. Súbelo si tu fondo de pantalla es animado; 0 = una sola captura (gasta menos)."},
             {"telon_pin_sheet", "Ficha de cristal al deslizar", 0f, 1f, 1f, -1, "Al deslizar hacia arriba en la pantalla de bloqueo para sacar el teclado PIN, la pantalla sube como una ficha siguiendo el dedo, con un borde de cristal líquido en sus bordes, como en iOS 26. Necesita el teclado PIN de cristal."},
+            {"telon_pin_sheet_move", "Subir el reloj con la ficha", 0f, 1f, 1f, -1, "Mientras la ficha de cristal sigue al dedo, el reloj, la fecha y el resto de la pantalla de bloqueo suben con ella exactamente lo mismo que el dedo, como una tarjeta de iOS. Necesita la ficha de cristal."},
     };
 
     /**
@@ -116,6 +118,8 @@ public final class Tune {
         com.icehome.up.cc.PinGlass.offset = f(c, "telon_pin_offset");
         com.icehome.up.cc.PinGlass.fps = f(c, "telon_pin_fps");
         com.icehome.up.cc.LockSheet.enabled = f(c, "telon_pin_sheet") >= 0.5f;   // solo actúa además con PinGlass.enabled
+        com.icehome.up.cc.LockSheet.moveClock = f(c, "telon_pin_sheet_move") >= 0.5f;
+        com.icehome.up.cc.PinGlass.appear = f(c, "telon_pin_appear") >= 0.5f;
         com.icehome.up.cc.PinGlass.retune();   // el cristal de las teclas se recrea con los ajustes nuevos
         com.icehome.up.cc.LockClock.glass = f(c, "telon_lockclock_glass");
         com.icehome.up.cc.LockClock.edge = f(c, "telon_lockclock_edge");

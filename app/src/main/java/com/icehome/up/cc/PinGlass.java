@@ -117,6 +117,9 @@ public final class PinGlass {
     /** Capturas del fondo por segundo mientras el teclado está a la vista (0 = una sola). */
     public static volatile float fps = 30f;
 
+    /** Las teclas entran con escala y rebote al aparecer el teclado (ajuste {@code telon_pin_appear}). */
+    public static volatile boolean appear = true;
+
     /** Sube cuando cambian los ajustes del cristal: cada tecla recrea sus shaders. */
     static volatile int tuneVersion;
     /** Si el shader falla una vez, se queda el dibujo sencillo hasta reiniciar la interfaz. */
@@ -289,6 +292,11 @@ public final class PinGlass {
     }
 
     /** El cristal de la tecla (fondo directo o capa 0 de un LayerDrawable), o null. */
+    /** ¿Es una tecla del PIN con cristal? Lo usa LockSheet para no mover una zona que contenga el teclado. */
+    static boolean isDecorated(View v) {
+        return DECORATED.contains(v);
+    }
+
     /** Una tecla decorada y puesta en pantalla (para encontrar la ventana del teclado). Null si no hay. */
     static View anyKey() {
         for (View v : DECORATED) {
@@ -448,6 +456,7 @@ public final class PinGlass {
         View blk = dispBlock == null ? null : dispBlock.get();
         float[] c = DISP_C;
         if (a == MotionEvent.ACTION_DOWN) {
+            finishAppear();                                             // tocar durante la entrada la corta
             dispKey = null;
             dispBlock = null;
             View best = null;
@@ -627,12 +636,206 @@ public final class PinGlass {
                     Key k = keyGlass(o);
                     if (k != null) k.followForeign(o);
                 }
+                if (appear && enabled) checkShown();
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("teclado PIN como iOS (antes de dibujar)", t);
             }
             return true;
         }
     };
+
+    // ------------------------------------------------------------ aparición con rebote
+
+    /** Último estado visible de cada bloque. Boolean cacheado: cambiar el valor no crea objetos. */
+    private static final WeakHashMap<View, Boolean> SHOWN = new WeakHashMap<>();
+    private static long appearAt;                                       // cuándo empezó la última entrada (para no repetirla)
+    private static final long APPEAR_MS = 520;                          // duración de cada tecla
+    private static final ValueAnimator APPEAR = ValueAnimator.ofFloat(0f, 1f);   // un solo animador para todas las teclas
+    private static boolean appearInit;
+    private static ArrayList<WeakReference<View>> apKeys;               // débiles: el animador no retiene las teclas
+    private static float[] apDelay;
+
+    /** En cada PREDRAW: ¿algún bloque de teclas ha pasado de no visible a visible? Sin crear objetos. */
+    private static void checkShown() {
+        for (View b : BLOCKS) {
+            boolean sh = b.isShown() && b.getWidth() > 0;
+            Boolean prev = SHOWN.get(b);
+            if (prev != null && prev == sh) continue;
+            SHOWN.put(b, sh ? Boolean.TRUE : Boolean.FALSE);
+            if (sh) startAppear(b);
+        }
+    }
+
+    /** Lo llama LockSheet cuando la fracción del bouncer cruza 0,5 hacia arriba (reserva del PREDRAW). */
+    static void bouncerShown() {
+        try {
+            if (!appear || !enabled) return;
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                APPEAR_NOW.run();
+            } else {
+                main().post(APPEAR_NOW);
+            }
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN (aparición)", t);
+        }
+    }
+
+    private static final Runnable APPEAR_NOW = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                for (View b : BLOCKS) {
+                    if (b.isAttachedToWindow() && b.isShown()) startAppear(b);
+                }
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("teclado PIN (aparición)", t);
+            }
+        }
+    };
+
+    /** Estado de una tecla en el instante {@code t} (0..1 = progreso de su muelle; t <= 0 = aún no entra). */
+    private static void applyAppear(View v, float t) {
+        float sc, al;
+        if (t >= 1f) {
+            sc = 1f;
+            al = 1f;
+        } else if (t <= 0f) {
+            sc = 0.6f;
+            al = 0f;
+        } else {
+            // Muelle subamortiguado p = 1 - e^(-a·t)·cos(a·t) con a = 7: sobrepasa un ~6 % hacia
+            // el 28 % del tiempo y se asienta antes del final. Escala 0,6 a 1 y alfa 0 a 1.
+            double e = Math.exp(-7.0 * t) * Math.cos(7.0 * t);
+            float p = (float) (1.0 - e);
+            sc = 0.6f + 0.4f * p;
+            al = Math.min(1f, p * 1.8f);
+        }
+        v.setPivotX(v.getWidth() / 2f);
+        v.setPivotY(v.getHeight() / 2f);
+        v.setScaleX(sc);
+        v.setScaleY(sc);
+        v.setAlpha(al);
+    }
+
+    private static void startAppear(View block) {
+        try {
+            long now = SystemClock.uptimeMillis();
+            if (APPEAR.isRunning() || now - appearAt < 800) return;
+            ArrayList<View> keys = new ArrayList<>();
+            for (View o : DECORATED) {
+                if (o.isAttachedToWindow() && blockOf(o) == block && keyGlass(o) != null) keys.add(o);
+            }
+            int n = keys.size();
+            if (n == 0) return;
+            // Fila y columna de cada tecla: se ordenan por el centro Y y se juntan las que distan
+            // menos de media altura; dentro de la fila, por el centro X.
+            final float[] cx = new float[n], cy = new float[n];
+            Integer[] ord = new Integer[n];
+            float[] pos = new float[2];
+            for (int i = 0; i < n; i++) {
+                if (!centerIn(keys.get(i), block, pos)) return;
+                cx[i] = pos[0];
+                cy[i] = pos[1];
+                ord[i] = i;
+            }
+            java.util.Arrays.sort(ord, new java.util.Comparator<Integer>() {
+                @Override
+                public int compare(Integer a, Integer b) {
+                    return Float.compare(cy[a], cy[b]);
+                }
+            });
+            float[] delay = new float[n];
+            float maxDelay = 0f;
+            ArrayList<ArrayList<Integer>> rows = new ArrayList<>();
+            float rowY = 0f;
+            for (int k = 0; k < n; k++) {
+                int i = ord[k];
+                if (rows.isEmpty() || Math.abs(cy[i] - rowY) > keys.get(i).getHeight() * 0.5f) {
+                    rows.add(new ArrayList<Integer>());
+                    rowY = cy[i];
+                }
+                rows.get(rows.size() - 1).add(i);
+            }
+            for (int r = 0; r < rows.size(); r++) {
+                ArrayList<Integer> rw = rows.get(r);
+                java.util.Collections.sort(rw, new java.util.Comparator<Integer>() {
+                    @Override
+                    public int compare(Integer a, Integer b) {
+                        return Float.compare(cx[a], cx[b]);
+                    }
+                });
+                for (int q = 0; q < rw.size(); q++) {
+                    float d = r * 40f + q * 15f;                        // fila·40 ms + columna·15 ms
+                    delay[rw.get(q)] = d;
+                    if (d > maxDelay) maxDelay = d;
+                }
+            }
+            if (!appearInit) {
+                appearInit = true;
+                APPEAR.setInterpolator(new android.view.animation.LinearInterpolator());
+                APPEAR.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(ValueAnimator va) {
+                        try {
+                            ArrayList<WeakReference<View>> ks = apKeys;
+                            float[] dl = apDelay;
+                            if (ks == null || dl == null) return;
+                            long el = va.getCurrentPlayTime();
+                            for (int i = 0; i < ks.size(); i++) {
+                                View v = ks.get(i).get();
+                                if (v != null) applyAppear(v, (el - dl[i]) / (float) APPEAR_MS);
+                            }
+                        } catch (Throwable t) {
+                            com.icehome.up.telon.Log.e("teclado PIN (aparición, fotograma)", t);
+                        }
+                    }
+                });
+                APPEAR.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(android.animation.Animator a) {
+                        // También salta al cancelar (toque durante la entrada): siempre se deja
+                        // escala 1 y alfa 1 exactos para no interferir con la goma de la tecla.
+                        try {
+                            ArrayList<WeakReference<View>> ks = apKeys;
+                            apKeys = null;
+                            apDelay = null;
+                            if (ks == null) return;
+                            for (int i = 0; i < ks.size(); i++) {
+                                View v = ks.get(i).get();
+                                if (v == null) continue;
+                                v.setScaleX(1f);
+                                v.setScaleY(1f);
+                                v.setAlpha(1f);
+                                if (Build.VERSION.SDK_INT >= 28) v.resetPivot();
+                            }
+                        } catch (Throwable t) {
+                            com.icehome.up.telon.Log.e("teclado PIN (aparición, fin)", t);
+                        }
+                    }
+                });
+            }
+            ArrayList<WeakReference<View>> refs = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) refs.add(new WeakReference<>(keys.get(i)));
+            apKeys = refs;
+            apDelay = delay;
+            appearAt = now;
+            APPEAR.setDuration((long) (APPEAR_MS + maxDelay));
+            // Estado inicial ya, antes de que se dibuje: si no, un fotograma con las teclas enteras.
+            for (int i = 0; i < n; i++) applyAppear(keys.get(i), -1f);
+            APPEAR.start();
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN (aparición)", t);
+        }
+    }
+
+    /** Si hay una entrada en curso, la termina al instante (escala 1, alfa 1). Hilo principal. */
+    private static void finishAppear() {
+        try {
+            if (APPEAR.isRunning()) APPEAR.cancel();
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN (aparición, cortar)", t);
+        }
+    }
 
     /** Bloques con el listener de ventana (débil). Al reponer la ventana se vuelve a registrar el PREDRAW. */
     private static final Set<View> PREDRAWN = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
@@ -1236,6 +1439,7 @@ public final class PinGlass {
             lastEvAction = e.getActionMasked();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    finishAppear();
                     down(v, e);
                     break;
                 case MotionEvent.ACTION_MOVE:

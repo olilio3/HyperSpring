@@ -103,7 +103,18 @@ public final class LockClock {
         return worker;
     }
 
+    /** El contenedor del reloj de serie (débil): LockSheet sube por sus padres para mover la pantalla con la ficha. */
+    private static volatile java.lang.ref.WeakReference<View> clockRef;
+
+    /** El contenedor del reloj, si sigue en pantalla. Null si no se conoce. */
+    static View clockContainer() {
+        java.lang.ref.WeakReference<View> r = clockRef;
+        View v = r == null ? null : r.get();
+        return v != null && v.isAttachedToWindow() ? v : null;
+    }
+
     private static void attach(FrameLayout container) {
+        clockRef = new java.lang.ref.WeakReference<View>(container);
         for (int i = 0; i < container.getChildCount(); i++) {
             if (container.getChildAt(i) instanceof ClockView) return;
         }
@@ -260,8 +271,12 @@ public final class LockClock {
                     // Solo se ha movido (desbloqueo, notificaciones): el cristal lo sigue sin rehacerse.
                     View a = anchor != null ? anchor.get() : null;
                     if (a != null) {
+                        // Posición RELATIVA a esta vista: si un ancestro entero se mueve (la ficha de
+                        // la pantalla de bloqueo sube con el dedo), esta vista se mueve con él y
+                        // sumarle además el movimiento de la pieza lo contaría dos veces.
+                        getLocationOnScreen(loc);
                         a.getLocationOnScreen(tmpLoc);
-                        int dx = tmpLoc[0] - anchorX, dy = tmpLoc[1] - anchorY;
+                        int dx = tmpLoc[0] - loc[0] - anchorX, dy = tmpLoc[1] - loc[1] - anchorY;
                         int al = Math.round(255 * effectiveAlpha(a));
                         if (dx != followX || dy != followY || al != followA) {
                             followX = dx;
@@ -506,8 +521,8 @@ public final class LockClock {
             final int ax, ay;
             if (big != null) {
                 big.getLocationOnScreen(tmpLoc);
-                ax = tmpLoc[0];
-                ay = tmpLoc[1];
+                ax = tmpLoc[0] - loc[0];                    // relativa a esta vista (ver follow)
+                ay = tmpLoc[1] - loc[1];
             } else {
                 ax = ay = 0;
             }
