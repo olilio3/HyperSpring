@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.9.1
+
+**Improvements**
+- **App drawer list edges**: the progressive blur is now the same one as the top of the HyperSpring app (`TopBlur`): an AGSL Gaussian blur whose radius grows smoothly toward the edge (two passes, 33 samples each), instead of stacked strips. No more steps or lines. Xiaomi's strips stay only for Android 12.
+
+**Fixes**
+- **Log**: it now keeps 300 lines and guarantees half of them to each side (launcher and system UI). Before, the many genie lines pushed out the lock screen ones, so the glass clock and glass sheet lines never showed up in "Copy log".
+
 ## 3.9.0
 
 **Improvements**

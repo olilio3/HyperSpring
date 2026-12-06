@@ -1,14 +1,10 @@
 package com.icehome.up;
 
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
 import android.graphics.RecordingCanvas;
 import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
-import android.graphics.Shader;
+import android.graphics.RuntimeShader;
 import android.os.Build;
 import android.view.View;
 
@@ -25,27 +21,26 @@ import com.icehome.up.xp.XposedHelpers;
  * usábamos el «borde difuminado» de Android, que los volvía transparentes y sobre el fondo oscuro
  * parecía una sombra).
  *
- * <h3>Con el desenfoque de Xiaomi (lo normal en HyperOS)</h3>
- * Para mantener el material de HyperOS (texturas avanzadas), en cada borde se ponen unas franjas
- * finas con el desenfoque de Xiaomi, cada una algo más fuerte que la de dentro ({@link #strips}).
- *
- * <h3>Sin él: dibujo propio</h3>
+ * <h3>Cómo se dibuja (el mismo desenfoque que el de arriba de la app, {@link TopBlur})</h3>
  * Se engancha {@code draw(Canvas)} de la lista. Dentro:
  * <ol>
- *   <li>La lista se dibuja entera, como siempre, en un {@link RenderNode} propio («contenido»). Se
- *       pinta una vez tal cual (los iconos nítidos).</li>
- *   <li>En cada borde se pinta encima el mismo contenido en {@link #LEVELS} capas, cada una más
- *       desenfocada ({@link RenderEffect#createBlurEffect}) y que empieza más cerca del borde. Cada
- *       capa entra con un degradado de transparencia, así el desenfoque crece sin escalones.</li>
+ *   <li>La lista se graba entera, como siempre, en un {@link RenderNode} propio («contenido») y se
+ *       pinta tal cual <i>menos</i> en las dos franjas de los bordes.</li>
+ *   <li>Cada franja (unos 56 dp) se pinta con el mismo contenido pasado por un desenfoque
+ *       gaussiano propio en AGSL ({@link #VBLUR}) cuyo radio depende de la altura: el máximo en el
+ *       mismo borde y cero en el lado de dentro, con una curva suave. Como el radio cambia en cada
+ *       fila de píxeles, no hay escalones ni rayas (con el desenfoque del sistema, de radio fijo,
+ *       había que apilar capas y se notaban). Se hace en dos pasadas (horizontal y vertical), con
+ *       33 muestras cada una.</li>
  * </ol>
- * Las capas solo cubren la franja del borde (unos 64 dp), así que el trabajo de la GPU es pequeño.
  * Todo lo hace la GPU en su hilo; aquí solo se graban instrucciones.
  *
  * <p>Cada borde solo aparece si queda algo por ver por ese lado, y entra poco a poco con los
  * primeros píxeles de desplazamiento (arriba del todo no hay desenfoque arriba). La lista se
  * vuelve a dibujar en cada desplazamiento (RecyclerView lo pide), así que se actualiza sola.
  *
- * <p>Necesita Android 12 (RenderEffect). En versiones anteriores se deja el borde de Android.
+ * <p>Necesita Android 13 (AGSL). En Android 12 se usan franjas con el desenfoque de Xiaomi
+ * ({@link #strips}); antes, el borde difuminado de Android.
  */
 final class DrawerEdge {
 
@@ -53,11 +48,41 @@ final class DrawerEdge {
     static volatile float strength = 1f;
 
     /** Alto de la franja que se desenfoca (dp). */
-    private static final float BAND_DP = 64f;
-    /** Desenfoque en el mismo borde con fuerza 1 (dp). */
-    private static final float MAX_BLUR_DP = 16f;
-    /** Capas por borde: más capas, degradado más suave (y más trabajo). */
-    private static final int LEVELS = 3;
+    private static final float BAND_DP = 56f;
+    /** Desenfoque (sigma) en el mismo borde con fuerza 1 (dp). El de arriba de la app usa 11. */
+    private static final float MAX_SIGMA_DP = 11f;
+
+    /**
+     * Una pasada del desenfoque en la dirección {@code dir}, con el radio según la altura: máximo
+     * en el borde ({@code top} = 1: el borde es y = 0; 0: es y = alto) y cero en el otro lado. Es
+     * el de {@link TopBlur}: 16 muestras por lado, muy juntas, para que no se vean copias.
+     */
+    static final String VBLUR =
+            "uniform shader content;\n"
+            + "uniform float2 size;\n"
+            + "uniform float2 dir;\n"
+            + "uniform float maxSigma;\n"
+            + "uniform float top;\n"
+            + "half4 sampleAt(float2 p) {\n"
+            // fuera de la franja grabada no hay nada: se repite el borde para que no entre negro
+            + "  return content.eval(clamp(p, float2(0.5), size - float2(0.5)));\n"
+            + "}\n"
+            + "half4 main(float2 coord) {\n"
+            + "  float f = top > 0.5 ? 1.0 - coord.y / size.y : coord.y / size.y;\n"
+            + "  f = clamp(f, 0.0, 1.0);\n"
+            + "  float s = maxSigma * f * f * (3.0 - 2.0 * f);\n"
+            + "  if (s < 0.4) return sampleAt(coord);\n"
+            + "  float stp = s * 0.24;\n"
+            + "  half4 acc = sampleAt(coord);\n"
+            + "  float wsum = 1.0;\n"
+            + "  for (int i = 1; i <= 16; i++) {\n"
+            + "    float x = float(i) * stp;\n"
+            + "    float w = exp(-0.5 * x * x / (s * s));\n"
+            + "    acc += (sampleAt(coord + dir * x) + sampleAt(coord - dir * x)) * half(w);\n"
+            + "    wsum += 2.0 * w;\n"
+            + "  }\n"
+            + "  return acc / half(wsum);\n"
+            + "}\n";
 
     /** Mientras se graba el contenido: la llamada de dentro va directa al dibujo original. */
     private static boolean inside, broken;
@@ -65,26 +90,21 @@ final class DrawerEdge {
     private static Method offsetM, rangeM, extentM;
     private static boolean noScrollMethods;
 
-    /** RenderNodes de cada lista (cada lista los suyos: si no, una pisaría el dibujo de otra). */
+    /** RenderNodes y sombreadores de cada lista (cada lista los suyos: no se pisan). */
     private static final WeakHashMap<View, Nodes> NODES = new WeakHashMap<>();
 
     private static final class Nodes {
         final RenderNode content = new RenderNode("hs-drawer-content");
-        final RenderNode[] top = new RenderNode[LEVELS], bot = new RenderNode[LEVELS];
-        final float[] topR = new float[LEVELS], botR = new float[LEVELS];
+        final RenderNode top = new RenderNode("hs-drawer-top"), bot = new RenderNode("hs-drawer-bot");
+        final RuntimeShader topH = pass(1f, 0f, 1f), topV = pass(0f, 1f, 1f);
+        final RuntimeShader botH = pass(1f, 0f, 0f), botV = pass(0f, 1f, 0f);
 
-        Nodes() {
-            for (int i = 0; i < LEVELS; i++) {
-                top[i] = new RenderNode("hs-drawer-top" + i);
-                bot[i] = new RenderNode("hs-drawer-bot" + i);
-            }
+        private static RuntimeShader pass(float dx, float dy, float top) {
+            RuntimeShader r = new RuntimeShader(VBLUR);
+            r.setFloatUniform("dir", dx, dy);
+            r.setFloatUniform("top", top);
+            return r;
         }
-    }
-
-    private static final Paint MASK = new Paint();
-
-    static {
-        MASK.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
     }
 
     private DrawerEdge() {
@@ -131,12 +151,11 @@ final class DrawerEdge {
             protected void beforeHookedMethod(MethodHookParam p) {
                 try {
                     View v = (View) p.thisObject;
-                    // Con el desenfoque de Xiaomi (texturas avanzadas): franjas encima de la lista.
-                    if (MiBlur.ok()) {
-                        strips(v);
-                        return;
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        if (strength > 0f && drawEdges(v, (Canvas) p.args[0])) p.setResult(null);
+                    } else if (MiBlur.ok()) {
+                        strips(v);                              // Android 12: franjas de Xiaomi
                     }
-                    if (strength > 0f && drawEdges(v, (Canvas) p.args[0])) p.setResult(null);
                 } catch (Throwable t) {
                     inside = false;
                     broken = true;                              // no reintentar en cada fotograma
@@ -242,13 +261,14 @@ final class DrawerEdge {
         if (v.isVerticalFadingEdgeEnabled()) v.setVerticalFadingEdgeEnabled(false);
         float dp = v.getResources().getDisplayMetrics().density;
         float band = Math.min(BAND_DP * dp, h / 3f);
-        float maxR = MAX_BLUR_DP * dp * strength;
+        float sigma = MAX_SIGMA_DP * dp * strength;
         // Cuánto queda por ver por cada lado: el borde entra poco a poco con los primeros píxeles.
         float ft = remaining(v, -1, band), fb = remaining(v, 1, band);
         if (ft <= 0.01f && fb <= 0.01f) return false;
         boolean clip = !(v instanceof android.view.ViewGroup) || ((android.view.ViewGroup) v).getClipToPadding();
-        float topY = clip ? v.getPaddingTop() : 0, botY = h - (clip ? v.getPaddingBottom() : 0);
-        if (botY - topY < band * 2f) return false;
+        int topY = clip ? v.getPaddingTop() : 0, botY = h - (clip ? v.getPaddingBottom() : 0);
+        int b = Math.round(band);
+        if (botY - topY < b * 2) return false;
 
         Nodes n = NODES.get(v);
         if (n == null) {
@@ -265,64 +285,44 @@ final class DrawerEdge {
             inside = false;
             n.content.endRecording();
         }
+        // 2. Tal cual, menos las franjas que se van a pintar desenfocadas.
+        boolean doTop = ft > 0.01f, doBot = fb > 0.01f;
+        int save = c.save();
+        if (doTop) c.clipOutRect(0, topY, w, topY + b);
+        if (doBot) c.clipOutRect(0, botY - b, w, botY);
         c.drawRenderNode(n.content);
-        // 2. Las capas desenfocadas de cada borde.
-        if (ft > 0.01f) edge(c, n.content, n.top, n.topR, w, topY, band, 1f, maxR * ft);
-        if (fb > 0.01f) edge(c, n.content, n.bot, n.botR, w, botY, band, -1f, maxR * fb);
+        c.restoreToCount(save);
+        // 3. Las franjas, con el radio creciendo hacia el borde.
+        if (doTop) band(c, n.content, n.top, n.topH, n.topV, w, topY, b, sigma * ft);
+        if (doBot) band(c, n.content, n.bot, n.botH, n.botV, w, botY - b, b, sigma * fb);
         if (!logged) {
             logged = true;
-            Log.i("cajón: bordes desenfocados en " + v.getClass().getSimpleName() + " " + w + "x" + h
-                    + ", franja " + Math.round(band) + " px, desenfoque " + Math.round(maxR) + " px");
+            Log.i("cajón: bordes con desenfoque progresivo (AGSL) en " + v.getClass().getSimpleName() + " " + w + "x" + h
+                    + ", franja " + b + " px, sigma " + Math.round(sigma) + " px");
         }
         return true;
     }
 
-    /**
-     * Las capas de un borde. {@code edgeY}: la línea del borde; {@code dir}: hacia dónde queda la
-     * lista (1 = abajo, para el borde de arriba). La capa k (1..LEVELS) tiene desenfoque R·k/LEVELS
-     * y aparece en la parte de la franja más cercana al borde: la última solo pegada a él.
-     */
-    private static void edge(Canvas c, RenderNode content, RenderNode[] nodes, float[] radii, int w,
-                             float edgeY, float band, float dir, float maxR) {
-        for (int k = 1; k <= LEVELS; k++) {
-            float r = maxR * k / LEVELS;
-            if (r < 0.5f) continue;
-            // Degradado de la capa: transparente en «start», opaca en «full» y hasta el borde.
-            float start = edgeY + dir * band * (LEVELS - k + 1) / LEVELS;
-            float full = edgeY + dir * band * (LEVELS - k) / LEVELS;
-            // La capa graba un poco más allá de donde se ve (r px), para que el desenfoque del
-            // final tome iconos de verdad y no se estire el último píxel.
-            float nTop, nBot;
-            if (dir > 0) {
-                nTop = edgeY;
-                nBot = start + r;
-            } else {
-                nTop = start - r;
-                nBot = edgeY;
-            }
-            RenderNode node = nodes[k - 1];
-            int t = Math.round(nTop), b = Math.round(nBot);
-            if (b - t < 1) continue;
-            node.setPosition(0, t, w, b);
-            if (Math.abs(radii[k - 1] - r) > 0.5f) {
-                node.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP));
-                radii[k - 1] = r;
-            }
-            RecordingCanvas rc = node.beginRecording(w, b - t);
-            try {
-                rc.translate(0, -t);
-                rc.drawRenderNode(content);
-            } finally {
-                node.endRecording();
-            }
-            // Solo la parte entre el borde y «start», con su degradado.
-            float y0 = Math.min(edgeY, start), y1 = Math.max(edgeY, start);
-            int save = c.saveLayer(0, y0, w, y1, null);
-            c.drawRenderNode(node);
-            MASK.setShader(new LinearGradient(0, start, 0, full, 0x00000000, 0xFF000000, Shader.TileMode.CLAMP));
-            c.drawRect(0, y0, w, y1, MASK);
-            c.restoreToCount(save);
+    /** Una franja de {@code y} a {@code y + b}: el contenido de ahí, desenfocado con el radio según la altura. */
+    private static void band(Canvas c, RenderNode content, RenderNode node, RuntimeShader hp, RuntimeShader vp,
+                             int w, int y, int b, float sigma) {
+        node.setPosition(0, y, w, y + b);
+        RecordingCanvas rc = node.beginRecording(w, b);
+        try {
+            rc.translate(0, -y);
+            rc.drawRenderNode(content);
+        } finally {
+            node.endRecording();
         }
+        hp.setFloatUniform("size", w, b);
+        hp.setFloatUniform("maxSigma", sigma);
+        vp.setFloatUniform("size", w, b);
+        vp.setFloatUniform("maxSigma", sigma);
+        // Primero horizontal (la de dentro) y luego vertical sobre el resultado.
+        node.setRenderEffect(RenderEffect.createChainEffect(
+                RenderEffect.createRuntimeShaderEffect(vp, "content"),
+                RenderEffect.createRuntimeShaderEffect(hp, "content")));
+        c.drawRenderNode(node);
     }
 
     /**

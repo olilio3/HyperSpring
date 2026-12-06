@@ -23,7 +23,7 @@ public class PrefsProvider extends ContentProvider {
     private static final String STATE_PREFS = "state";
     public static final String PREFS = "tune";
     private static final String LOG_FILE = "registro.txt";
-    private static final int LOG_KEEP = 120;
+    private static final int LOG_KEEP = 300;
     private final java.util.ArrayDeque<String> log = new java.util.ArrayDeque<>();
     private boolean logLoaded;
 
@@ -180,7 +180,25 @@ public class PrefsProvider extends ContentProvider {
             loadLog();
             // Una línea de registro razonable cabe en 400 caracteres; lo demás se recorta.
             log.addLast(line.length() > 400 ? line.substring(0, 400) : line);
-            while (log.size() > LOG_KEEP) log.removeFirst();
+            // Cada origen (launcher, sistema) tiene garantizada la mitad: si no, las muchas líneas
+            // del genio echaban del registro las de la pantalla de bloqueo y nunca se veían.
+            while (log.size() > LOG_KEEP) {
+                String tag = line.substring(0, line.indexOf(' ') + 1);
+                int mine = 0;
+                for (String l : log) if (l.startsWith(tag)) mine++;
+                java.util.Iterator<String> it = log.iterator();
+                boolean removed = false;
+                if (mine > LOG_KEEP / 2) {
+                    while (it.hasNext()) {
+                        if (it.next().startsWith(tag)) {
+                            it.remove();                        // la más vieja del mismo origen
+                            removed = true;
+                            break;
+                        }
+                    }
+                }
+                if (!removed) log.removeFirst();
+            }
             saveLog();
         }
         return uri;
