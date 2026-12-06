@@ -367,12 +367,51 @@ final class DrawerFx {
                     Shader.TileMode.CLAMP));
         }
 
+        /** Luz del cristal del centro de control (canto, Fresnel, cáustica) para el buscador. */
+        private final Paint light = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private android.graphics.RuntimeShader lightShader;
+        private float lw, lh;
+        private boolean noLight;
+
         @Override
         public void draw(Canvas c) {
             float rad = r.height() / 2f;
             c.drawRoundRect(r, rad, rad, fill);
+            // El buscador lleva la misma luz que el cristal del centro de control (GlassShader):
+            // así es el mismo material, no una cápsula pintada con un degradado.
+            if (bar && !on && glassLight(c, rad)) return;
             c.drawRoundRect(r, rad, rad, sheen);
             c.drawRoundRect(r, rad, rad, rim);
+        }
+
+        /** Pinta la luz de GlassShader en la cápsula; false si no se puede (Android 12 o menos, sin GPU). */
+        private boolean glassLight(Canvas c, float rad) {
+            if (noLight || android.os.Build.VERSION.SDK_INT < 33 || !c.isHardwareAccelerated()) return false;
+            try {
+                float w = r.width(), h = r.height();
+                if (w < 2f || h < 2f) return false;
+                com.icehome.up.cc.GlassLook.Params p = new com.icehome.up.cc.GlassLook.Params();
+                p.fresnel = 0.9f;                                   // hilo blanco fino, como iOS
+                p.rimGain = 1.15f;
+                if (lightShader == null || w != lw || h != lh) {
+                    lightShader = com.icehome.up.cc.GlassLook.lens(p, w, h, rad, dp);
+                    // Más luz que en el centro de control: aquí no hay un fondo de colores que doble.
+                    lightShader.setFloatUniform("light", 0.22f);
+                    light.setShader(lightShader);
+                    lw = w;
+                    lh = h;
+                }
+                int save = c.save();
+                c.translate(r.left, r.top);
+                com.icehome.up.cc.GlassShader.drawRing(c, w, h, rad,
+                        com.icehome.up.cc.GlassLook.lensReach(p, w, h, dp), light);
+                c.restoreToCount(save);
+                return true;
+            } catch (Throwable t) {
+                noLight = true;                                     // no volver a intentarlo
+                Log.i("cajón: luz del buscador no disponible (" + t + ")");
+                return false;
+            }
         }
 
         @Override

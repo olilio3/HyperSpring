@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.6
+
+**Changes**
+- **Drawer search bar, real glass material**: the capsule was painted with a flat gradient and a stroke, so it did not look like the rest of the glass. It now uses the light pass of the control center glass shader (light edge, Fresnel line, caustic), and the icons that pass under it are bent more at the edge (11 dp instead of 7) and saturated like the control center glass body.
+
 ## 3.10.5
 
 **New**

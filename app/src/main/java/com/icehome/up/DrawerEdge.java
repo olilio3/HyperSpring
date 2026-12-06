@@ -104,6 +104,7 @@ final class DrawerEdge {
             + "uniform float refr;\n"
             + "uniform float chroma;\n"
             + "uniform float alpha;\n"
+            + "uniform float sat;\n"
             + "float sdRR(float2 p, float2 b, float r) {\n"
             + "  float2 q = abs(p) - b + float2(r);\n"
             + "  return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;\n"
@@ -126,6 +127,10 @@ final class DrawerEdge {
             + "  half r = content.eval(xy + off * (1.0 + chroma)).r;\n"
             + "  half b = content.eval(xy + off * (1.0 - chroma)).b;\n"
             + "  half4 col = half4(r, g.g, b, g.a);\n"
+            // Como el cuerpo del cristal del centro de control: lo de detrás, más saturado (sin salirse
+            // de 0..a: el color está premultiplicado).
+            + "  half l = dot(col.rgb, half3(0.2126, 0.7152, 0.0722));\n"
+            + "  col.rgb = clamp(mix(half3(l), col.rgb, half(sat)), half3(0.0), half3(col.a));\n"
             + "  return col * half(cov * alpha);\n"
             + "}\n";
 
@@ -384,7 +389,7 @@ final class DrawerEdge {
     }
 
     /** Grosor del canto que dobla, cuánto dobla y desenfoque del interior del buscador (dp). */
-    private static final float LENS_BEVEL_DP = 14f, LENS_REFR_DP = 7f, LENS_BLUR_DP = 3f;
+    private static final float LENS_BEVEL_DP = 16f, LENS_REFR_DP = 11f, LENS_BLUR_DP = 3f;
 
     /** El cristal del buscador: la parte del compuesto que tiene debajo, desenfocada y doblada en el canto. */
     private static void lens(Canvas c, Nodes n, android.graphics.RectF bar, float rad, int w, int h, float dp) {
@@ -407,6 +412,7 @@ final class DrawerEdge {
         s.setFloatUniform("bevel", Math.min(LENS_BEVEL_DP * dp, rad));
         s.setFloatUniform("refr", LENS_REFR_DP * dp);
         s.setFloatUniform("chroma", 0.12f);
+        s.setFloatUniform("sat", 1.3f);
         s.setFloatUniform("alpha", n.alpha[0]);
         // Más opaca la cápsula, más esmerilado el cristal de debajo (como el material blanco de iOS).
         float bl = (LENS_BLUR_DP + 9f * DrawerFx.barOpacity) * dp;
