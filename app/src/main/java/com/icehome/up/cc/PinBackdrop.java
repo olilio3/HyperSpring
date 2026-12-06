@@ -179,28 +179,61 @@ public final class PinBackdrop {
             com.icehome.up.telon.Log.i("fondo nítido del PIN: no está ScrimState");
             return;
         }
-        boolean any = false;
-        for (Method m : XposedHelpers.declaredMethods(scrim)) {
-            if (!m.getName().equals("prepare") || Modifier.isAbstract(m.getModifiers())) continue;
-            XposedBridge.hookMethod(m, new XC_MethodHook() {
-                @Override
-                protected void afterHookedMethod(MethodHookParam p) {
-                    try {
-                        if (!active() || !(p.thisObject instanceof Enum)) return;
-                        // Cada constante del enum puede tener su propia clase anónima: se
-                        // reconoce por el nombre, no por la clase.
-                        if (!"BOUNCER".equals(((Enum<?>) p.thisObject).name())) return;
-                        float d = Math.max(0f, Math.min(0.9f, PinGlass.dim));
-                        setField(p.thisObject, "mBehindAlpha", d);
-                        setField(p.thisObject, "mBehindTint", 0xFF000000);
-                    } catch (Throwable t) {
-                        com.icehome.up.telon.Log.e("fondo nítido del PIN (velo)", t);
+        // El mismo gancho para la clase base y, si la hay, para la subclase de BOUNCER: una
+        // constante con cuerpo propio (ScrimState$N) puede sobrescribir prepare, y entonces
+        // enganchar solo la base no se llega a ejecutar nunca.
+        XC_MethodHook hook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam p) {
+                try {
+                    if (!active() || !(p.thisObject instanceof Enum)) return;
+                    // Cada constante del enum puede tener su propia clase anónima: se
+                    // reconoce por el nombre, no por la clase.
+                    if (!"BOUNCER".equals(((Enum<?>) p.thisObject).name())) return;
+                    float d = Math.max(0f, Math.min(0.9f, PinGlass.dim));
+                    setField(p.thisObject, "mBehindAlpha", d);
+                    setField(p.thisObject, "mBehindTint", 0xFF000000);
+                    if (!appliedLogged) {
+                        appliedLogged = true;
+                        com.icehome.up.telon.Log.i("fondo nítido del PIN: velo aplicado en " + p.thisObject.getClass().getName());
                     }
+                } catch (Throwable t) {
+                    com.icehome.up.telon.Log.e("fondo nítido del PIN (velo)", t);
                 }
-            });
-            any = true;
+            }
+        };
+        boolean any = hookPrepare(scrim, hook);
+        try {
+            Object[] consts = scrim.getEnumConstants();
+            if (consts != null) {
+                for (Object o : consts) {
+                    if (!"BOUNCER".equals(((Enum<?>) o).name())) continue;
+                    Class<?> sub = o.getClass();
+                    if (sub != scrim) any |= hookPrepare(sub, hook);
+                }
+            }
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("fondo nítido del PIN (subclase de BOUNCER)", t);
         }
         if (!any) com.icehome.up.telon.Log.i("fondo nítido del PIN: no está ScrimState.prepare");
+    }
+
+    /** Para anotar una sola vez en el registro que el velo se aplica de verdad. */
+    private static volatile boolean appliedLogged;
+
+    /** Engancha los {@code prepare} que declara la clase (no los abstractos). */
+    private static boolean hookPrepare(Class<?> c, XC_MethodHook hook) {
+        boolean any = false;
+        for (Method m : XposedHelpers.declaredMethods(c)) {
+            if (!m.getName().equals("prepare") || Modifier.isAbstract(m.getModifiers())) continue;
+            try {
+                XposedBridge.hookMethod(m, hook);
+                any = true;
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("fondo nítido del PIN (enganchar prepare)", t);
+            }
+        }
+        return any;
     }
 
     /** Pone un campo float o int buscándolo también en las clases padre (la constante puede ser una subclase). */

@@ -120,6 +120,13 @@ final class TapCatcher {
         if (view != null) return;                          // la ventana ya cubre la pantalla
         Context c = context;
         if (c == null) return;
+        // Nunca sobre el bloqueo: la ventana es de un tipo que se pinta por encima de la pantalla
+        // de bloqueo y se comería los toques (y podría quedarse ahí varios segundos).
+        try {
+            android.app.KeyguardManager km = (android.app.KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) return;
+        } catch (Throwable ignored) {
+        }
         if (wm == null) wm = (WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
         Rect area = screenArea(c);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(area.width(), area.height(), TYPE,
@@ -137,6 +144,12 @@ final class TapCatcher {
         view = new Catcher(c, area.left, area.top);
         wm.addView(view, lp);
         shown.set(area);
+        // Si la pantalla se apaga con la ventana puesta, se quita ya (no esperar al temporizador).
+        try {
+            c.registerReceiver(SCREEN_OFF, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF));
+            offCtx = c;
+        } catch (Throwable ignored) {
+        }
         MAIN.removeCallbacks(STALE);
         MAIN.postDelayed(STALE, CHECK_MS);
     }
@@ -180,9 +193,33 @@ final class TapCatcher {
         }
     };
 
+    private static Context offCtx;
+
+    private static final android.content.BroadcastReceiver SCREEN_OFF = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, android.content.Intent i) {
+            try {
+                synchronized (wanted) {
+                    wanted.setEmpty();
+                }
+                remove();
+            } catch (Throwable t) {
+                Log.e("toque: pantalla apagada", t);
+            }
+        }
+    };
+
     private static void remove() {
         View v = view;
         view = null;
+        Context oc = offCtx;
+        offCtx = null;
+        if (oc != null) {
+            try {
+                oc.unregisterReceiver(SCREEN_OFF);
+            } catch (Throwable ignored) {
+            }
+        }
         removeWhenUp = false;
         shown.setEmpty();
         if (v != null && wm != null) {

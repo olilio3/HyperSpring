@@ -44,8 +44,21 @@ final class Haptics {
         if (s > 0f) vibrate(s);
     }
 
+    /**
+     * Igual, con el contexto de una vista que ya se tiene. TapCatcher.context solo se rellena
+     * cuando el genio está encendido, así que sin genio (p. ej. al redimensionar carpetas) no
+     * vibraba nada.
+     */
+    static void tick(float s, Context c) {
+        if (s > 0f) vibrate(s, c);
+    }
+
     private static void vibrate(float s) {
-        Context c = TapCatcher.context;
+        vibrate(s, TapCatcher.context);
+    }
+
+    private static void vibrate(float s, Context c) {
+        if (c == null) c = TapCatcher.context;
         if (c == null) return;
         try {
             if (Settings.System.getInt(c.getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return;

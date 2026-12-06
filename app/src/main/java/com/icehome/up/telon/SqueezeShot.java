@@ -166,7 +166,16 @@ public final class SqueezeShot {
         try {
             Intent i = new Intent(ACTION_CAPTURED);
             i.setPackage("com.android.systemui");
-            c.sendBroadcast(i);
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                // Android 14+: el receptor de SystemUI es exportado (lo manda otra app), así que
+                // cualquier app podría mandar lo mismo. Con "compartir identidad" el receptor ve
+                // quién envía de verdad (getSentFromPackage) y descarta lo que no venga de aquí.
+                android.app.BroadcastOptions o = android.app.BroadcastOptions.makeBasic();
+                o.setShareIdentityEnabled(true);
+                c.sendBroadcast(i, null, o.toBundle());
+            } else {
+                c.sendBroadcast(i);
+            }
         } catch (Throwable t) {
             Log.e("captura: no se pudo avisar a SystemUI", t);
         }

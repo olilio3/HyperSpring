@@ -126,11 +126,15 @@ final class FolderMorph {
     // --------------------------------------------------------------- instalar
 
     static void install(ClassLoader cl) {
+        // Si falta el tirador de Kashi (ResizeHandle…) se sigue instalando lo demás, pero al final se
+        // lanza: así MainHook cuenta esta función como fallida en Compatibilidad en vez de dar
+        // por buena una instalación a medias.
+        Throwable dragFailure = null;
         try {
             installDrag(cl);
         } catch (Throwable t) {
-            XposedBridge.log("IceHome: error instalando el redimensionado de carpetas");
-            XposedBridge.log(t);
+            Log.e("error instalando el redimensionado de carpetas", t);
+            dragFailure = t;
         }
 
         XC_MethodHook capture = new XC_MethodHook() {
@@ -139,7 +143,7 @@ final class FolderMorph {
                 try {
                     arm(p.args[0]);
                 } catch (Throwable t) {
-                    XposedBridge.log(t);
+                    Log.e("carpeta: preparar el cambio de tamaño", t);
                 }
             }
         };
@@ -165,9 +169,9 @@ final class FolderMorph {
                 }
             }
         } catch (Throwable t) {
-            XposedBridge.log(t);
+            Log.e("carpeta: enganchar el cambio de tamaño", t);
         }
-        if (hooked == 0) XposedBridge.log("IceHome: no se encuentra convertFolderSize, sin animación de carpetas");
+        if (hooked == 0) Log.w("no se encuentra convertFolderSize, sin animación de carpetas");
 
         // ART puede incrustar métodos pequeños y saltarse los hooks: desoptimizamos los llamadores.
         try {
@@ -185,8 +189,9 @@ final class FolderMorph {
             Deopt.all(XposedHelpers.findClassIfExists("com.kx.home.ResizeHandle$Overlay", cl));
             Deopt.all(XposedHelpers.findClassIfExists("com.miui.home.folder.KxFolderGrid", cl));
         } catch (Throwable t) {
-            XposedBridge.log("IceHome: no se pudo desoptimizar (no es grave)");
+            Log.w("no se pudo desoptimizar (no es grave)");
         }
+        if (dragFailure != null) throw new RuntimeException("redimensionado de carpetas: " + dragFailure, dragFailure);
     }
 
     private static void installDrag(ClassLoader cl) throws Throwable {
@@ -194,8 +199,9 @@ final class FolderMorph {
         Class<?> rh = XposedHelpers.findClassIfExists("com.kx.home.ResizeHandle", cl);
         Class<?> kx = XposedHelpers.findClassIfExists("com.kx.home.Kx", cl);
         if (ov == null || rh == null || kx == null) {
-            XposedBridge.log("IceHome: no se encuentra ResizeHandle de Kashi");
-            return;
+            // Se lanza (no basta con "return"): sin el tirador de Kashi esta función no está
+            // instalada, y así se anota como fallida en Compatibilidad.
+            throw new IllegalStateException("no se encuentra ResizeHandle de Kashi");
         }
         fItem = StackSwipe.field(ov, "item");
         fGhost = StackSwipe.field(ov, "ghost");
@@ -238,6 +244,14 @@ final class FolderMorph {
             try {
                 Method m = c.getDeclaredMethod("dispatchTouchEvent", MotionEvent.class);
                 XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    // Se llama con CADA toque del launcher. Sin sesión de redimensionado ni overlay
+                    // de Kashi no hay nada que hacer: salir sin crear objetos (leer un campo
+                    // estático no reserva memoria).
+                    @Override
+                    protected boolean skip(Object self) {
+                        return session == null && currentOverlay() == null;
+                    }
+
                     @Override
                     protected void beforeHookedMethod(MethodHookParam p) {
                         wasResizing = isResizing(currentOverlay());
@@ -272,7 +286,7 @@ final class FolderMorph {
                 if (s != null && s.overlay == p.thisObject && !s.releasing) release();
             }
         });
-        XposedBridge.log("IceHome: carpetas HyperOS 4 (v12) activas");
+        Log.i("carpetas HyperOS 4 (v12) activas");
     }
 
     private static Object currentOverlay() {
@@ -314,7 +328,7 @@ final class FolderMorph {
                 }
             }
         } catch (Throwable t) {
-            XposedBridge.log(t);
+            Log.e("carpeta: arrastre", t);
         }
     }
 
@@ -376,7 +390,7 @@ final class FolderMorph {
             float over = (float) Math.hypot(fw - pr[0], fh - pr[1]);
             if (!s.atLimit && over > LIMIT_ON_CELLS) {
                 s.atLimit = true;
-                Haptics.tick(Haptics.folder * 0.6f);
+                Haptics.tick(Haptics.folder * 0.6f, t.getContext());
             } else if (s.atLimit && over < LIMIT_OFF_CELLS) {
                 s.atLimit = false;
             }
@@ -389,7 +403,7 @@ final class FolderMorph {
                 if (dw - dc > HYSTERESIS_CELLS) {                  // histéresis: sin alternar
                     s.want = cand;
                     // Un tic al saltar la carpeta a otro tamaño (con su propio ajuste de intensidad).
-                    Haptics.tick(Haptics.folder);
+                    Haptics.tick(Haptics.folder, t.getContext());
                 }
             }
             setWant(overlay, s.want);
@@ -424,7 +438,7 @@ final class FolderMorph {
             fLastApply.setLong(overlay, 0L);
             mApply.invoke(overlay, false);
         } catch (Throwable t) {
-            XposedBridge.log(t);
+            Log.e("carpeta: aplicar tamaño", t);
         }
     }
 
@@ -886,7 +900,7 @@ final class FolderMorph {
                     }
                 } catch (Throwable t) {
                     cancel.run();
-                    XposedBridge.log(t);
+                    Log.e("carpeta: animación de tamaño", t);
                 }
                 return true;
             }
@@ -1179,7 +1193,7 @@ final class FolderMorph {
             if (!cardTried) {
                 cardTried = true;
                 card = GlassFolder.cardFor(folder, parentScale(folder));
-                if (card == null) XposedBridge.log("IceHome: carpeta sin cristal, se estira el fondo real");
+                if (card == null) Log.i("carpeta sin cristal, se estira el fondo real");
                 if (card != null) {
                     View bg0 = GlassFolder.background(folder);
                     Drawable src = bg0 instanceof ImageView ? ((ImageView) bg0).getDrawable() : null;
@@ -1187,7 +1201,7 @@ final class FolderMorph {
                     // El gris de MIUI no siempre es un dibujo copiable: se lee su color y se pinta
                     // un rectángulo redondeado liso de ese color.
                     if (cardBase == null && bg0 != null) cardBase = solid(bg0, card.getRadius());
-                    XposedBridge.log("IceHome: tarjeta de carpeta: fondo " + name(bg0) + ", dibujo " + name(src)
+                    Log.i("tarjeta de carpeta: fondo " + name(bg0) + ", dibujo " + name(src)
                             + ", base " + name(cardBase) + (card.plain ? ", gris liso" : ", cristal"));
                     if (cardBase == null && (card.plain || !GlassFolder.opaque(card))) {
                         // Sin el fondo de MIUI que poner debajo, y sin cristal que se rellene solo,

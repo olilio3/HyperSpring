@@ -168,16 +168,21 @@ final class Updates {
         r.version = tag.startsWith("v") ? tag.substring(1) : tag;
         r.notes = o.optString("body", "");
         r.page = o.optString("html_url", "https://github.com/" + REPO + "/releases");
+        // Solo se confía en enlaces de nuestro repositorio: si la respuesta trae otra cosa (un
+        // proxy, una respuesta manipulada), se ignora la release en vez de abrir o descargar de ahí.
+        if (!r.page.startsWith("https://github.com/" + REPO + "/")) throw new JSONException("release ajena");
         String want = modernApk() ? "HyperSpring.apk" : "HyperSpring-legacy.apk";
         JSONArray as = o.optJSONArray("assets");
         if (as != null) {
             for (int i = 0; i < as.length(); i++) {
                 JSONObject a = as.getJSONObject(i);
                 String name = a.optString("name");
+                String url = a.optString("browser_download_url", "");
+                if (!url.startsWith("https://github.com/" + REPO + "/releases/download/")) continue;
                 // El que coincide; si la release solo trae un APK (las antiguas), ese.
                 if (name.equals(want) || (r.apkUrl == null && name.endsWith(".apk"))) {
                     r.apkName = name;
-                    r.apkUrl = a.optString("browser_download_url", null);
+                    r.apkUrl = url;
                     r.apkSize = a.optLong("size", 0);
                 }
             }
@@ -346,17 +351,21 @@ final class Updates {
         }
     }
 
-    /** ¿El APK descargado lleva la misma firma que la app instalada? Si no se puede leer, deja probar. */
+    /**
+     * ¿El APK descargado lleva la misma firma que la app instalada? Si no se puede leer, se dice
+     * que no (falla cerrado): es mejor no ofrecer instalar algo que no se ha podido comprobar, y la
+     * interfaz lo explica igual que una firma distinta.
+     */
     static boolean sameSigner(Context c, File apk) {
         try {
             android.content.pm.PackageManager pm = c.getPackageManager();
             int flag = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
             android.content.pm.PackageInfo nu = pm.getPackageArchiveInfo(apk.getPath(), flag);
-            if (nu == null || nu.signingInfo == null) return true;
+            if (nu == null || nu.signingInfo == null) return false;
             android.content.pm.Signature[] mine = pm.getPackageInfo(c.getPackageName(), flag).signingInfo.getApkContentsSigners();
             return java.util.Arrays.equals(mine, nu.signingInfo.getApkContentsSigners());
         } catch (Throwable t) {
-            return true;
+            return false;
         }
     }
 

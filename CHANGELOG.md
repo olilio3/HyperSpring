@@ -1,5 +1,26 @@
 # Changelog
 
+## 3.8.2
+
+**Security**
+- **Settings provider**: it only answers system apps (or the current home app), not any app that knows a package name.
+- **Screenshot squeeze**: it only reacts to the screenshot app.
+- **Shortcut actions**: pause and restart launcher can no longer be triggered by other apps.
+- **Updater**: it refuses an APK whose signature it cannot check, and only downloads from this repository's releases.
+- **Invisible tap catcher**: it is removed when the screen turns off.
+
+**Fixes**
+- **Control center settings** survive a reboot before the first unlock (#66 follow-up).
+- **"Dim the background"** on the PIN pad works now.
+- **Glass sheet** no longer gets stuck halfway after a quick tap.
+- **"Haptic on resize"** works with the genie off.
+- **iOS 27 notifications on HyperOS 4** also leave toward the center.
+- **"Key size"** can shrink the classic keypad.
+- **Tapping a key during its bounce** no longer makes it jump.
+- **Folder resizing logs** show up in Copy log and in Compatibility.
+- **Easy-mode glass sliders** are kept in backups.
+- **Less work per frame** on the PIN pad.
+
 ## 3.8.1
 
 **Improvements**

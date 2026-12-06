@@ -40,7 +40,12 @@ public final class TuneStore {
     private static final String COPY = "hyperspring_tune_copy";
 
     /** Lo último que se escribió en la copia (para no escribir si no ha cambiado nada). */
-    private static Map<String, String> lastSaved;
+    /**
+     * Lo último guardado, POR PAQUETE: SystemUI y su plugin (miui.systemui.plugin) leen en el mismo
+     * proceso pero con contextos de paquetes distintos, y cada uno tiene su propia copia. Con un
+     * solo valor por proceso, la copia del segundo nunca se escribía.
+     */
+    private static final Map<String, Map<String, String>> lastSaved = new HashMap<>();
     private static volatile boolean failed;
     private static boolean retrying;
 
@@ -94,14 +99,14 @@ public final class TuneStore {
     }
 
     private static synchronized void save(Context c, Map<String, String> m) {
-        if (m.equals(lastSaved)) return;
+        if (m.equals(lastSaved.get(c.getPackageName()))) return;
         try {
             SharedPreferences p = prefs(c);
             if (p == null) return;
             SharedPreferences.Editor e = p.edit().clear();
             for (Map.Entry<String, String> en : m.entrySet()) e.putString(en.getKey(), en.getValue());
             e.apply();
-            lastSaved = new HashMap<>(m);
+            lastSaved.put(c.getPackageName(), new HashMap<>(m));
         } catch (Throwable ignored) {
             // Sin copia seguimos como antes: nunca se rompe nada por esto.
         }

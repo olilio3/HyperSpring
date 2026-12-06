@@ -139,6 +139,7 @@ public final class Squeeze {
         BroadcastReceiver r = new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent i) {
+                if (!senderOk(this, i)) return;
                 if (SqueezeShot.ACTION_CAPTURED.equals(i.getAction())) {
                     // La app de capturas ya tiene la imagen: ahora sí se puede encoger.
                     capturedAt = android.os.SystemClock.uptimeMillis();
@@ -178,6 +179,28 @@ public final class Squeeze {
                 prepare();
             }
         });
+    }
+
+    /**
+     * ¿Viene el aviso de quien debe? El receptor es exportado, así que una app cualquiera podría
+     * mandar SQUEEZE_CAPTURED en bucle y encoger la pantalla sin parar. En Android 14+ se mira
+     * quién lo envía (getSentFromPackage, que solo se rellena si el emisor comparte su identidad,
+     * como hace SqueezeShot): el aviso propio solo vale de la app de capturas. Las difusiones del
+     * sistema (TAKE_SCREENSHOT, CLOSE_SYSTEM_DIALOGS) las manda el sistema, que no comparte
+     * identidad: llegan sin remitente y no se pueden distinguir de una app, así que se dejan pasar
+     * (el límite de frecuencia de start() es la defensa ahí). Antes de Android 14 no hay forma de
+     * saberlo y queda como estaba.
+     */
+    private static boolean senderOk(BroadcastReceiver r, Intent i) {
+        try {
+            if (Build.VERSION.SDK_INT < 34) return true;
+            String from = r.getSentFromPackage();
+            if (SqueezeShot.ACTION_CAPTURED.equals(i.getAction())) return "com.miui.screenshot".equals(from);
+            return from == null || "com.miui.screenshot".equals(from) || "android".equals(from)
+                    || "com.android.systemui".equals(from);
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** Tras cambiar los ajustes: si se acaba de encender, se prepara ya. */

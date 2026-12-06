@@ -57,6 +57,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Alias NO exportado solo para los atajos del icono (pausar, reiniciar...). La actividad
+             principal es exportada y cualquier app podía mandarle hs_shortcut=restart; los atajos
+             van por este alias y SettingsActivity solo hace caso al extra si llega por él. -->
+        <activity-alias
+            android:name="com.icehome.up.ShortcutActivity"
+            android:targetActivity="com.icehome.up.SettingsActivity"
+            android:exported="false" />
+
         <!-- Tile de los ajustes rápidos: pausar y reanudar HyperSpring (PauseTile.java). -->
         <service
             android:name="com.icehome.up.PauseTile"

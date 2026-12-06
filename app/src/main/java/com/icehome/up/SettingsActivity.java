@@ -95,7 +95,7 @@ public class SettingsActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         I18n.init(this);
-        if (b == null && quickAction(getIntent().getStringExtra(SHORTCUT))) return;
+        if (b == null && quickAction(shortcutExtra())) return;
         dp = getResources().getDisplayMetrics().density;
         palette();
         getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -162,12 +162,28 @@ public class SettingsActivity extends Activity {
         if (b == null) startupUpdates(first);
         setupBack();
         publishShortcuts();
-        if (b == null && "health".equals(getIntent().getStringExtra(SHORTCUT))) showHealth();
+        if (b == null && "health".equals(shortcutExtra())) showHealth();
     }
 
     // ---------------------------------------------------------------- atajos del icono
     /** Extra de los atajos que salen al mantener pulsado el icono de la app. */
     private static final String SHORTCUT = "hs_shortcut";
+    private static final String SHORTCUT_ALIAS = "com.icehome.up.ShortcutActivity";
+
+    /**
+     * El atajo pedido, pero solo si la actividad se abrió por el alias no exportado de los atajos.
+     * Esta actividad es exportada: sin esta comprobación, cualquier app podría mandar
+     * hs_shortcut=restart y reiniciar el launcher.
+     */
+    private String shortcutExtra() {
+        try {
+            android.content.ComponentName cn = getIntent().getComponent();
+            if (cn == null || !SHORTCUT_ALIAS.equals(cn.getClassName())) return null;
+            return getIntent().getStringExtra(SHORTCUT);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 
     /**
      * Atajos del icono: Pausar o reanudar, Reiniciar launcher y «¿Cómo va mi móvil?». Con
@@ -185,7 +201,7 @@ public class SettingsActivity extends Activity {
             };
             List<android.content.pm.ShortcutInfo> list = new ArrayList<>();
             for (String[] s : all) {
-                android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW).setClass(this, SettingsActivity.class).putExtra(SHORTCUT, s[0]);
+                android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW).setComponent(new android.content.ComponentName(this, SHORTCUT_ALIAS)).putExtra(SHORTCUT, s[0]);
                 list.add(new android.content.pm.ShortcutInfo.Builder(this, s[0])
                         .setShortLabel(s[1]).setIcon(icon).setIntent(i).build());
             }
@@ -1488,7 +1504,7 @@ public class SettingsActivity extends Activity {
      * Ajustes del modo fácil. No los lee ningún proceso: cada uno, al guardarse, se reparte en los
      * ajustes de verdad del cristal (centro de control, notificación y carpetas), ver {@link #easyGlass}.
      */
-    private static final Object[][] GLASS_EASY = {
+    static final Object[][] GLASS_EASY = {
             {"glass_easy_clear", "Transparencia", 0f, 1f, 0.75f, 2, "Más alto: se ve más lo de detrás. Más bajo: cristal más lechoso y legible."},
             // El ajuste de verdad (no uno fácil): así muestra el mismo número, en dp, que el avanzado.
             {"kashiplus_cc_blur", "Desenfoque", 0f, 40f, 8f, 0, "Cuánto se desenfoca lo que hay detrás del cristal, en dp."},

@@ -687,8 +687,10 @@ public final class PinGlass {
         try {
             Float ours = SCALED.get(v);
             // En modo iOS no se escala el bloque: se recolocan las teclas (applyIos).
-            float s = ios ? 1f : Math.max(1f, Math.min(2f, scale));
-            if (!enabled || s <= 1.001f) {
+            // El ajuste va de 0,8 a 1,3: con Math.max(1f, …) no se podía encoger. Solo vale 1 como
+            // "sin escala" (entonces se deshace lo nuestro).
+            float s = ios ? 1f : Math.max(0.8f, Math.min(2f, scale));
+            if (!enabled || Math.abs(s - 1f) <= 0.001f) {
                 if (ours != null && Math.abs(v.getScaleX() - ours) < 0.001f) {
                     v.setScaleX(1f);
                     v.setScaleY(1f);
@@ -1249,6 +1251,9 @@ public final class PinGlass {
         }
 
         private void down(View v, MotionEvent e) {
+            // touching ANTES de cancelar: cancel() llama a onAnimationEnd, que con touching=false
+            // hacía settle() y devolvía la tecla de golpe en mitad de su rebote.
+            touching = true;
             if (anim != null) anim.cancel();
             viewRef = new WeakReference<>(v);
             ensureBase(v);                                              // si venía de un rebote u onda, la base ya está guardada
@@ -1675,6 +1680,11 @@ public final class PinGlass {
          * Parte de los del cristal y cambia lo que hace falta. {@code rDp} = radio en dp.
          */
         private GlassLook.Params pinParams(float rDp) {
+            // Se llama en cada fotograma de cada tecla, y GlassLook.current() crea un objeto:
+            // se guarda el resultado y solo se rehace si cambian los ajustes, el radio o la refracción.
+            if (cachedParams != null && cachedParamsVer == tuneVersion && cachedParamsR == rDp && cachedParamsRefr == refr) {
+                return cachedParams;
+            }
             GlassLook.Params p = GlassLook.current();
             float k = Math.max(0f, refr);
             // Lente hasta el centro: GlassLook.body ya la limita a medio lado, que en un círculo es
@@ -1695,8 +1705,16 @@ public final class PinGlass {
             p.rim = 0.6f;                       // canto más fino que el del centro de control...
             p.rimGain = 1.4f;                   // ...y más brillante
             p.edge = 2f;                        // franja de canto estrecha: el centro queda limpio
+            cachedParams = p;
+            cachedParamsVer = tuneVersion;
+            cachedParamsR = rDp;
+            cachedParamsRefr = refr;
             return p;
         }
+
+        private GlassLook.Params cachedParams;
+        private int cachedParamsVer;
+        private float cachedParamsR, cachedParamsRefr;
 
         /** Luz radial bajo el dedo, recortada al círculo. Centro del lienzo en 0,0. */
         private void drawLight(Canvas c, float r, float cx, float cy, float grow, float s, float gl) {

@@ -234,8 +234,24 @@ public final class LockSheet {
                 // Solo en la pantalla de bloqueo y con el PIN aún sin asomar.
                 if (kgm == null || !kgm.isKeyguardLocked() || lastFrac >= 0.5f) return;
                 if (root.getHeight() <= 0) return;
-                if (ANIM.isRunning()) ANIM.cancel();
+                if (ANIM.isRunning()) {
+                    // Cancelar deja la ficha donde estuviera a mitad de camino y, como ya no la
+                    // anima nadie, se quedaría pintada ahí. Se lleva antes al destino de la animación.
+                    ANIM.cancel();
+                    try {
+                        View ar = animRoot == null ? null : animRoot.get();
+                        Sheet as = ar == null ? null : SHEETS.get(ar);
+                        if (as != null) {
+                            as.setEdge(ar, animTo);
+                            shown = as.visible();
+                        }
+                    } catch (Throwable t) {
+                        com.icehome.up.telon.Log.e("ficha de cristal (cancelar animación)", t);
+                    }
+                }
                 owned = false;
+                // Gesto nuevo: la captura de fondo no puede ser anterior a este toque.
+                since = SystemClock.uptimeMillis();
                 if (vt == null) vt = VelocityTracker.obtain();
                 vt.clear();
                 vt.addMovement(e);

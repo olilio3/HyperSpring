@@ -29,6 +29,11 @@ final class Backup {
         for (Object[][] t : tables()) {
             for (Object[] it : t) if (it[0].equals(key)) return it;
         }
+        // Los deslizadores del modo fácil del cristal (glass_easy_*) no están en las tablas del
+        // módulo (ningún proceso los lee), pero son lo que se ve en la página: si no se exportan,
+        // al importar se borran y el deslizador vuelve a su posición por defecto aunque los
+        // ajustes reales sí se hayan restaurado. Se validan con su mismo rango.
+        for (Object[] it : SettingsActivity.GLASS_EASY) if (it[0].equals(key)) return it;
         return null;
     }
 

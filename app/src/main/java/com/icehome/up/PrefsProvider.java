@@ -51,17 +51,72 @@ public class PrefsProvider extends ContentProvider {
      * enganchado usaría los valores por defecto, nunca se rompe nada.
      */
     private boolean trusted() {
-        int uid = android.os.Binder.getCallingUid();
-        if (uid == android.os.Process.myUid() || uid < android.os.Process.FIRST_APPLICATION_UID) return true;
+        return trustedPackage(android.os.Binder.getCallingUid()) != null;
+    }
+
+    /** Resultado de comprobar un UID, guardado un rato para no repetir la consulta (se llama mucho). */
+    private static final class Verdict {
+        final String pkg; // paquete de READERS verificado, o null si no se fía
+        final long until; // hasta cuándo vale (el launcher por defecto puede cambiar)
+
+        Verdict(String pkg, long until) {
+            this.pkg = pkg;
+            this.until = until;
+        }
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<Integer, Verdict> verdicts = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Devuelve el paquete de {@link #READERS} al que pertenece el UID, o null si no es de fiar.
+     * Es la propia app y el sistema (UID bajo) cuentan como de fiar (se devuelve el nombre de la app).
+     *
+     * <p>Solo tener el nombre de paquete no basta: una app ajena podría instalarse como
+     * {@code com.mi.android.globallauncher} o {@code miui.systemui.plugin} en una ROM que no los
+     * traiga y leer los ajustes o escribir el registro. Por eso además se pide que sea una app del
+     * sistema (también vale una actualizada desde Play). Solo para los launchers se admite, además,
+     * que sea el launcher por defecto de ahora mismo: POCO Launcher suele instalarse desde Play y
+     * no es "del sistema", pero si el usuario lo ha elegido como inicio es el de verdad.
+     */
+    private String trustedPackage(int uid) {
+        if (uid == android.os.Process.myUid() || uid < android.os.Process.FIRST_APPLICATION_UID) return getContext().getPackageName();
+        long now = android.os.SystemClock.elapsedRealtime();
+        Verdict v = verdicts.get(uid);
+        if (v != null && v.until > now) return v.pkg;
+        String found = null;
         try {
-            String[] pkgs = getContext().getPackageManager().getPackagesForUid(uid);
+            android.content.pm.PackageManager pm = getContext().getPackageManager();
+            String[] pkgs = pm.getPackagesForUid(uid);
             if (pkgs != null) {
-                for (String p : pkgs) if (READERS.contains(p)) return true;
+                for (String p : pkgs) {
+                    if (!READERS.contains(p)) continue;
+                    int fl = pm.getApplicationInfo(p, 0).flags;
+                    boolean system = (fl & (android.content.pm.ApplicationInfo.FLAG_SYSTEM
+                            | android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
+                    if (system || (Launchers.is(p) && isDefaultHome(pm, p))) {
+                        found = p;
+                        break;
+                    }
+                }
             }
         } catch (Throwable ignored) {
+            // Si algo falla, no se fía: el proceso enganchado usa sus valores por defecto.
         }
-        return false;
+        // Un "sí" vale 10 min; un "no" solo 30 s, por si el usuario cambia el launcher por defecto.
+        verdicts.put(uid, new Verdict(found, now + (found != null ? 600_000L : 30_000L)));
+        return found;
     }
+
+    private static boolean isDefaultHome(android.content.pm.PackageManager pm, String pkg) {
+        android.content.Intent home = new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_HOME);
+        android.content.pm.ResolveInfo r = pm.resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        return r != null && r.activityInfo != null && pkg.equals(r.activityInfo.packageName);
+    }
+
+    /** Máximo de claves de estado distintas y tamaño de cada valor: un proceso enganchado roto no puede llenar el disco. */
+    private static final int STATE_MAX_KEYS = 64;
+    private static final int STATE_MAX_VALUE = 4096;
 
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
@@ -98,7 +153,9 @@ public class PrefsProvider extends ContentProvider {
     @Override
     public Uri insert(Uri uri, ContentValues v) {
         // Solo el launcher y la interfaz del sistema escriben en el registro.
-        String from = getCallingPackage();
+        // El nombre de paquete que llama se verifica contra su UID y su condición de app del sistema.
+        int uid = android.os.Binder.getCallingUid();
+        String from = uid == android.os.Process.myUid() ? null : trustedPackage(uid);
         boolean launcher = Launchers.is(from), sysui = "com.android.systemui".equals(from);
         // La app de capturas solo puede decir que HyperSpring se ha cargado en ella (shot_seen).
         boolean shot = "com.miui.screenshot".equals(from);
@@ -106,8 +163,13 @@ public class PrefsProvider extends ContentProvider {
         if ("state".equals(uri.getLastPathSegment())) {
             String k = v.getAsString("key"), val = v.getAsString("value");
             if (k == null || k.length() > 64) return null;
+            if (val != null && val.length() > STATE_MAX_VALUE) return null;
             if (shot && !"shot_seen".equals(k)) return null;
-            getContext().getSharedPreferences(STATE_PREFS, 0).edit().putString(k, val).apply();
+            SharedPreferences sp = getContext().getSharedPreferences(STATE_PREFS, 0);
+            synchronized (log) {
+                if (!sp.contains(k) && sp.getAll().size() >= STATE_MAX_KEYS) return null;
+            }
+            sp.edit().putString(k, val).apply();
             return uri;
         }
         if (shot || !"log".equals(uri.getLastPathSegment())) return null;
@@ -116,6 +178,7 @@ public class PrefsProvider extends ContentProvider {
         line = (launcher ? "[inicio] " : "[sistema] ") + line;
         synchronized (log) {
             loadLog();
+            // Una línea de registro razonable cabe en 400 caracteres; lo demás se recorta.
             log.addLast(line.length() > 400 ? line.substring(0, 400) : line);
             while (log.size() > LOG_KEEP) log.removeFirst();
             saveLog();

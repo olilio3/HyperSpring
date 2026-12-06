@@ -251,7 +251,10 @@ public final class NotifPop {
             float e = u * u * (3f - 2f * u);
             s = s0 + (0.12f - s0) * (u * u);                         // se encoge cada vez más rápido
             q = s;
-            x = x0 + (0.06f - x0) * e;
+            // Mismo criterio que a la entrada: en HyperOS 4 la pastilla está centrada (con el
+            // ancho final 0,12 queda en (1-0,12)/2); en HyperOS 3, a la izquierda.
+            float xEnd = centered ? (1f - 0.12f) / 2f : 0.06f;
+            x = x0 + (xEnd - x0) * e;
             y = y0 + (-0.45f - y0) * e + 0.5f * (float) Math.sin(Math.PI * u) * (1f - e);
             return u >= 1f;
         }
