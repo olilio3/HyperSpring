@@ -38,6 +38,10 @@ final class DrawerFx {
 
     /** Fuerza del desenfoque (0 = el de Xiaomi; 1 = normal). Lo pone Tune. */
     static volatile float blur = 1f;
+    /** Ajuste icehome_drawer_dim: false = sin el oscurecido de la capa del cajón (solo desenfoque). */
+    static volatile boolean dim = false;
+    /** Clases de capa de oscurecido ya revisadas (para engancharlas una sola vez). */
+    private static final java.util.Set<Class<?>> SCRIM_SEEN = new java.util.HashSet<>();
     /** Tamaño del escritorio con el cajón del todo abierto. */
     private static final float BACK_SCALE = 0.92f;
     /** Radio con fuerza 1 (Xiaomi usa 92-128 en carpetas y menús): ligero-mediano. */
@@ -164,6 +168,7 @@ final class DrawerFx {
         Object o = XposedHelpers.getObjectField(ctl, "mScrimView");
         if (!(o instanceof View)) return;
         View v = (View) o;
+        if (SCRIM_SEEN.add(v.getClass())) noDim(v);
         try {
             miBlur();
             // Mismos pasos que Xiaomi en las carpetas. «PassWindow» deja que el desenfoque llegue
@@ -183,6 +188,41 @@ final class DrawerFx {
         } catch (Throwable t) {
             blur = 0f; // sin la API de Xiaomi: no lo intentamos en cada fotograma
             Log.e("cajón: no se pudo desenfocar", t);
+        }
+    }
+
+    /**
+     * La capa del cajón pinta un oscurecido que crece al abrir y tapa el desenfoque: el fondo se
+     * ve cada vez más negro en vez de cada vez más borroso. Se engancha su onDraw (el primero que
+     * declare su clase o sus padres hasta View) y, con el desenfoque propio activo y el ajuste de
+     * oscurecer apagado, no se pinta. El desenfoque de Xiaomi va aparte (en su fondo), así que
+     * sigue. Si la clase no tiene onDraw propio, se anota qué es para poder hacerlo de otra forma.
+     */
+    private static void noDim(View v) {
+        try {
+            for (Class<?> c = v.getClass(); c != null && c != View.class; c = c.getSuperclass()) {
+                for (java.lang.reflect.Method m : XposedHelpers.declaredMethods(c)) {
+                    if (!m.getName().equals("onDraw") || m.getParameterCount() != 1) continue;
+                    com.icehome.up.xp.XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override
+                        protected boolean skip(Object self) {
+                            return dim || blur <= 0f || lastStep <= 0;
+                        }
+
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            p.setResult(null);                  // sin oscurecido: solo el desenfoque
+                        }
+                    });
+                    Log.i("cajón: oscurecido de " + v.getClass().getName() + " enganchado en " + c.getSimpleName() + ".onDraw");
+                    return;
+                }
+            }
+            android.graphics.drawable.Drawable bg = v.getBackground();
+            Log.i("cajón: " + v.getClass().getName() + " no tiene onDraw propio; fondo "
+                    + (bg == null ? "ninguno" : bg.getClass().getName()) + ", alfa " + v.getAlpha());
+        } catch (Throwable t) {
+            Log.e("cajón: no se pudo quitar el oscurecido", t);
         }
     }
 

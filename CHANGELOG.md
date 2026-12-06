@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.8.8
+
+**Improvements**
+- **Lock screen glass card**: the shadow is gone. The background behind the card is blurred progressively as you swipe up, and it stays blurred while the PIN pad is shown. The edge refraction is softer, with no visible square. Everything on the lock screen (clock, notifications, bottom shortcuts, lock icon and media) now rises with the card.
+- **App drawer**: progressive blur without the HyperOS dimming. New setting **Darken the drawer background** (off by default) brings the dimming back.
+- **Glass clock diagnostics**: the log now records how long the glass clock takes to appear after you turn the screen on.
+
 ## 3.8.7
 
 **Improvements**

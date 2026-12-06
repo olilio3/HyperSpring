@@ -292,6 +292,7 @@ public final class LockClock {
             @Override
             public void onReceive(Context c, Intent i) {
                 String a = i.getAction();
+                if (Intent.ACTION_SCREEN_ON.equals(a)) watchStart("encender");
                 if (Intent.ACTION_SCREEN_ON.equals(a) || Intent.ACTION_WALLPAPER_CHANGED.equals(a)) {
                     if (Intent.ACTION_WALLPAPER_CHANGED.equals(a)) backdrop = null;
                     postDelayed(new Runnable() {
@@ -312,6 +313,37 @@ public final class LockClock {
             setWillNotDraw(false);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             VIEWS.add(this);
+            watchStart("crear el reloj");                   // al arrancar SystemUI
+        }
+
+        // ---- Diagnóstico: cuánto tarda el reloj en verse (el usuario nota segundos al principio).
+        // Al encender (o al crearse) se apunta la hora; el primer dibujo con el cristal visible
+        // anota cuánto tardó, y si a los 1,5 s aún no se ve, se anota qué falta. Solo registro.
+        private long watchAt;
+        private String watchWhy;
+
+        private void watchStart(String why) {
+            watchAt = android.os.SystemClock.uptimeMillis();
+            watchWhy = why;
+            postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (watchAt == 0) return;               // ya se vio
+                    watchAt = 0;
+                    com.icehome.up.telon.Log.i("reloj de cristal: a los 1,5 s de " + watchWhy + " aún no se ve: activo "
+                            + active() + ", fondo " + (backdrop != null) + ", molde " + (baked != null)
+                            + ", alfa " + followA + ", tamaño " + getWidth() + "x" + getHeight()
+                            + ", capturando " + captureBusy + ", en ventana " + isAttachedToWindow()
+                            + ", relojes de serie " + stock().size());
+                }
+            }, 1500);
+        }
+
+        private void watchSeen() {
+            if (watchAt == 0) return;
+            com.icehome.up.telon.Log.i("reloj de cristal: se ve a los " + (android.os.SystemClock.uptimeMillis() - watchAt)
+                    + " ms de " + watchWhy);
+            watchAt = 0;
         }
 
         boolean active() {
@@ -463,6 +495,7 @@ public final class LockClock {
                 com.icehome.up.telon.Log.e("reloj de cristal: captura", t);
             }
             if (baked == null) return;
+            if (followA > 0) watchSeen();
             bmpPaint.setAlpha(followA);
             c.drawBitmap(baked, bakedX + followX, bakedY + followY, bmpPaint);
         }

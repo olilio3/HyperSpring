@@ -12,15 +12,11 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
-import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
-import android.graphics.RecordingCanvas;
-import android.graphics.RenderEffect;
-import android.graphics.RenderNode;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
@@ -46,7 +42,8 @@ import java.util.WeakHashMap;
  * Una tarjeta de cristal transparente del tamaño de la pantalla sube pegada al dedo, llevándose
  * el reloj y las notificaciones. A través de ella se ve el fondo de pantalla real, quieto; solo su
  * canto lo dobla (cada vez más al subir), con los colores separados (aberración cromática) y un
- * filo de luz. Debajo de su borde queda el fondo tal como lo dejará el teclado PIN.
+ * filo de luz. Debajo de su borde, el fondo se desenfoca y oscurece poco a poco, y así se queda
+ * mientras se escribe el PIN.
  *
  * <h3>Cómo está hecho</h3>
  * <ul>
@@ -60,7 +57,7 @@ import java.util.WeakHashMap;
  *       ({@link #moveContent}).</li>
  *   <li><b>Estados.</b> REPOSO → ARRASTRE (el dedo manda) → MUELLE (arriba o abajo, con la
  *       velocidad del dedo) → ESPERA (arriba del todo, hasta que HyperOS enseña el PIN) →
- *       FUNDIDO → REPOSO. Quien decide el final es el sistema: si HyperOS no llega a abrir el
+ *       PIN A LA VISTA (el fondo desenfocado se queda) → FUNDIDO al cerrarse el teclado → REPOSO. Quien decide el final es el sistema: si HyperOS no llega a abrir el
  *       teclado, la ficha vuelve abajo sola. Mientras baja, se puede volver a coger.</li>
  *   <li><b>Nunca lanza.</b> Todo va en try/catch: un fallo aquí no puede romper SystemUI.</li>
  * </ul>
@@ -74,7 +71,11 @@ public final class LockSheet {
 
     // ---------------------------------------------------------------- estados
 
-    private static final int IDLE = 0, DRAG = 1, SETTLE = 2, HOLD = 3, FADE = 4;
+    /**
+     * SHOWN: el teclado PIN ya está a la vista y la ficha se ha ido, pero el fondo desenfocado de
+     * debajo se queda (iOS no lo quita al pasar al PIN). Se va al cerrarse el teclado.
+     */
+    private static final int IDLE = 0, DRAG = 1, SETTLE = 2, HOLD = 3, SHOWN = 5, FADE = 4;
     private static int state = IDLE;                                    // solo hilo principal
 
     /** Cuánto ha subido la ficha (px): 0 en reposo, H arriba del todo. */
@@ -131,11 +132,12 @@ public final class LockSheet {
         }
     };
 
-    /** Hilo principal. Si el teclado se ha cerrado mientras esperábamos, todo a su sitio. */
+    /** Hilo principal. Si el teclado se ha cerrado, lo nuestro se va. */
     private static void fractionChanged() {
         try {
-            if ((state == HOLD || state == FADE) && lastFrac <= 0.01f && SystemClock.uptimeMillis() - holdAt > 300) {
-                reset("el teclado se cerró");
+            if (lastFrac <= 0.01f && SystemClock.uptimeMillis() - holdAt > 300) {
+                if (state == SHOWN) fadeOut();                          // se cerró el teclado: el fondo se desvanece
+                else if (state == HOLD) reset("el teclado se cerró");
             } else if (card != null) {
                 card.invalidateSelf();                                  // el velo depende de la fracción
             }
@@ -197,7 +199,7 @@ public final class LockSheet {
     private static void down(View root, MotionEvent e) {
         tracking = false;
         // Con el teclado ya a la vista (o yendo a él) el toque es para las teclas: no se toca nada.
-        if (state == HOLD || state == FADE) return;
+        if (state == HOLD || state == SHOWN || state == FADE) return;
         if (state == SETTLE && springTarget > 0f) return;               // subiendo: que termine
         if (state == DRAG) reset("toque nuevo sin soltar el anterior");
         if (!enabled || !PinGlass.enabled || Build.VERSION.SDK_INT < 33 || !root.isAttachedToWindow()) return;
@@ -369,7 +371,11 @@ public final class LockSheet {
             try {
                 if (state != HOLD) return;
                 if (lastFrac >= 0.99f) {
-                    fadeOut();
+                    // El teclado ya está: el contenido (oculto bajo él) vuelve a su sitio y el
+                    // fondo desenfocado se queda mientras se escribe el PIN.
+                    state = SHOWN;
+                    restoreMover();
+                    if (card != null) card.invalidateSelf();
                 } else if (SystemClock.uptimeMillis() - holdAt > HOLD_MAX && lastFrac < 0.5f) {
                     // HyperOS ha decidido no enseñar el teclado: la ficha baja a su sitio.
                     com.icehome.up.telon.Log.i("ficha de cristal: HyperOS no abrió el PIN, vuelve abajo");
@@ -390,7 +396,7 @@ public final class LockSheet {
     private static boolean fadeInit;
     private static float fadeAlpha = 1f;
 
-    /** El teclado ya tapa la pantalla: lo nuestro se desvanece y todo vuelve a su sitio. */
+    /** El teclado se ha cerrado (o no llegó): lo nuestro se desvanece y todo vuelve a su sitio. */
     private static void fadeOut() {
         if (!fadeInit) {
             fadeInit = true;
@@ -410,7 +416,6 @@ public final class LockSheet {
             });
         }
         state = FADE;
-        // El contenido ya está oculto bajo el teclado: puede volver a su sitio sin que se vea.
         restoreMover();
         FADE_ANIM.start();
     }
@@ -437,10 +442,21 @@ public final class LockSheet {
 
     // ---------------------------------------------------------------- el contenido sube con la ficha
 
-    private static WeakReference<View> moverRef;                        // contenedor movido (débil)
-    private static float moverBaseY, moverBaseA, moverOurY, moverOurA;
-    private static boolean moverSet, alphaSet;
+    /**
+     * Lo que sube con la ficha (débil). Se mueve con la <i>matriz de animación</i> de cada vista
+     * ({@link View#setAnimationMatrix}) y se desvanece con su <i>alfa de transición</i>
+     * ({@link View#setTransitionAlpha}): son dos canales de dibujo que HyperOS no usa. Antes se
+     * usaba la translación, que HyperOS también cambia (sobre todo en la lista de notificaciones),
+     * y por eso no todo subía con la ficha. Quitar la matriz y poner el alfa a 1 lo deja todo como
+     * estaba, sin tener que recordar nada.
+     */
+    private static final java.util.ArrayList<WeakReference<View>> MOVERS = new java.util.ArrayList<>();
+    private static final Matrix MOVE_M = new Matrix();                  // Android copia sus valores: se reutiliza
     private static boolean moverNoted, recvOn;
+
+    /** Piezas de la pantalla de bloqueo que deben subir con la ficha, además del reloj. */
+    private static final String[] MOVE_CLASSES = {"NotificationStackScrollLayout", "BottomArea",
+            "LockIcon", "KeyguardIndication", "NotificationShelf", "KeyguardMedia"};
 
     /** Pantalla apagada o desbloqueada: pase lo que pase, todo vuelve al reposo. */
     private static final BroadcastReceiver RECV = new BroadcastReceiver() {
@@ -469,11 +485,11 @@ public final class LockSheet {
     }
 
     /**
-     * El contenedor a mover: parte de la vista del reloj y sube por los padres mientras el subárbol
-     * no tenga el teclado (si se moviera el bouncer, el PIN se iría con el reloj) y sin llegar a la
-     * raíz de la ventana. Así entran también la fecha, las notificaciones y lo que vaya con el reloj.
+     * El contenedor del reloj: parte de la vista del reloj y sube por los padres mientras el
+     * subárbol no tenga el teclado (si se moviera el bouncer, el PIN se iría con el reloj) y sin
+     * llegar a la raíz de la ventana. Así entran también la fecha y lo que vaya con el reloj.
      */
-    private static View findMover(View root) {
+    private static View findClockMover(View root) {
         View c = LockClock.clockContainer();
         if (c == null || holdsPin(c, 0)) return null;
         View best = c;
@@ -486,7 +502,38 @@ public final class LockSheet {
         return best;
     }
 
-    /** Empieza el arrastre: elige el contenedor y guarda su base (no se acumula nada). */
+    /** ¿{@code a} es {@code b} o está dentro de ella? */
+    private static boolean within(View a, View b) {
+        for (Object p = a; p instanceof View; p = ((View) p).getParent()) if (p == b) return true;
+        return false;
+    }
+
+    /** ¿La vista ya está en la lista, dentro de una de la lista o contiene alguna? */
+    private static boolean overlaps(View v) {
+        for (WeakReference<View> r : MOVERS) {
+            View m = r.get();
+            if (m != null && (within(v, m) || within(m, v))) return true;
+        }
+        return false;
+    }
+
+    /** Busca en el árbol las piezas de MOVE_CLASSES (notificaciones, zona de abajo…). */
+    private static void collect(View v, View root, int depth) {
+        if (depth > 10 || v.getVisibility() != View.VISIBLE) return;
+        String n = v.getClass().getName();
+        for (String k : MOVE_CLASSES) {
+            if (n.contains(k) && v != root && !overlaps(v) && !holdsPin(v, 0)) {
+                MOVERS.add(new WeakReference<>(v));
+                return;                                                 // sus hijas ya van con ella
+            }
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0, c = g.getChildCount(); i < c; i++) collect(g.getChildAt(i), root, depth + 1);
+        }
+    }
+
+    /** Empieza el arrastre: elige lo que sube con la ficha. */
     private static void beginMove(View root) {
         try {
             restoreMover();
@@ -497,64 +544,53 @@ public final class LockSheet {
                 root.getContext().registerReceiver(RECV, f, Context.RECEIVER_NOT_EXPORTED);
             }
             if (!moveClock) return;
-            View m = findMover(root);
-            if (m == null) {
-                if (!moverNoted) {
-                    moverNoted = true;
-                    com.icehome.up.telon.Log.i("ficha de cristal: sin vista del reloj, no se mueve el contenido");
-                }
-                return;
-            }
-            moverRef = new WeakReference<>(m);
-            moverBaseY = m.getTranslationY();
-            moverBaseA = m.getAlpha();
-            moverSet = false;
-            alphaSet = false;
+            View clock = findClockMover(root);
+            if (clock != null) MOVERS.add(new WeakReference<>(clock));
+            collect(root, root, 0);
             if (!moverNoted) {
                 moverNoted = true;
-                com.icehome.up.telon.Log.i("ficha de cristal: muevo " + m.getClass().getName() + " "
-                        + m.getWidth() + "x" + m.getHeight());
+                StringBuilder b = new StringBuilder("ficha de cristal: suben con ella");
+                for (WeakReference<View> r : MOVERS) {
+                    View m = r.get();
+                    if (m != null) b.append(' ').append(m.getClass().getSimpleName()).append('(').append(m.getHeight()).append(')');
+                }
+                if (clock == null) b.append(" (sin vista del reloj)");
+                com.icehome.up.telon.Log.i(b.toString());
             }
         } catch (Throwable t) {
             com.icehome.up.telon.Log.e("ficha de cristal (mover contenido)", t);
         }
     }
 
-    /** Pone el contenido {@code dy} px más arriba que su base; {@code alphaK} < 1 lo desvanece. */
+    /** Sube el contenido {@code dy} px; {@code alphaK} < 1 lo desvanece. */
     private static void moveContent(float dy, float alphaK) {
         try {
-            View m = moverRef == null ? null : moverRef.get();
-            if (m == null) return;
-            moverOurY = moverBaseY - dy;
-            m.setTranslationY(moverOurY);
-            moverSet = true;
-            if (alphaK < 1f || alphaSet) {
-                moverOurA = moverBaseA * Math.max(0f, Math.min(1f, alphaK));
-                m.setAlpha(moverOurA);
-                alphaSet = true;
+            MOVE_M.setTranslate(0f, -dy);
+            float a = Math.max(0f, Math.min(1f, alphaK));
+            for (int i = 0; i < MOVERS.size(); i++) {
+                View m = MOVERS.get(i).get();
+                if (m == null) continue;
+                m.setAnimationMatrix(MOVE_M);
+                if (m.getTransitionAlpha() != a) m.setTransitionAlpha(a);
             }
         } catch (Throwable t) {
             com.icehome.up.telon.Log.e("ficha de cristal (subir contenido)", t);
         }
     }
 
-    /**
-     * Devuelve el contenedor a su base y opacidad. Solo deshace lo que escribimos nosotros: si
-     * HyperOS cambió el valor entre medias, se respeta el suyo. Nunca lanza.
-     */
+    /** Todo lo que subía vuelve a su sitio y a su opacidad. Nunca lanza. */
     private static void restoreMover() {
         try {
-            View m = moverRef == null ? null : moverRef.get();
-            if (m != null && moverSet) {
-                if (Math.abs(m.getTranslationY() - moverOurY) <= 0.5f) m.setTranslationY(moverBaseY);
-                if (alphaSet && Math.abs(m.getAlpha() - moverOurA) <= 0.01f) m.setAlpha(moverBaseA);
+            for (int i = 0; i < MOVERS.size(); i++) {
+                View m = MOVERS.get(i).get();
+                if (m == null) continue;
+                m.setAnimationMatrix(null);
+                m.setTransitionAlpha(1f);
             }
         } catch (Throwable t) {
             com.icehome.up.telon.Log.e("ficha de cristal (restaurar contenido)", t);
         } finally {
-            moverSet = false;
-            alphaSet = false;
-            moverRef = null;
+            MOVERS.clear();
         }
     }
 
@@ -568,6 +604,8 @@ public final class LockSheet {
      */
     private static final class Wall {
         static Bitmap bitmap;                                           // software ARGB_8888, px de pantalla (solo hilo principal)
+        static Bitmap blurred;                                          // copia pequeña y desenfocada (lo de debajo de la ficha)
+        static float blurPx = 1f;                                       // px de pantalla por px de blurred
         private static long at;
         private static boolean busy;
         private static Handler worker;
@@ -582,6 +620,7 @@ public final class LockSheet {
             final int w = root.getResources().getDisplayMetrics().widthPixels;
             final int h = root.getResources().getDisplayMetrics().heightPixels;
             final Context ctx = root.getContext();
+            final float density = root.getResources().getDisplayMetrics().density;
             busy = true;
             if (worker == null) {
                 // Desde la semilla: con todas las CPU (ver com.icehome.up.Threads).
@@ -619,7 +658,18 @@ public final class LockSheet {
                             com.icehome.up.telon.Log.e("ficha de cristal: fondo de bloqueo", t);
                         }
                     }
-                    final Bitmap b = out;
+                    // El desenfocado se hace aquí una sola vez (pequeño: 4 dp por píxel), y no en
+                    // la GPU en cada fotograma: con el teclado a la vista se repinta a menudo.
+                    Bitmap bl = null;
+                    final float per = 4f * density;
+                    if (out != null) {
+                        try {
+                            bl = GlassShader.shrinkBlur(out, 1f, per, BLUR_DP * density);
+                        } catch (Throwable t) {
+                            com.icehome.up.telon.Log.e("ficha de cristal: desenfoque", t);
+                        }
+                    }
+                    final Bitmap b = out, blb = bl;
                     final String from = src;
                     mh().post(new Runnable() {
                         @Override
@@ -627,6 +677,8 @@ public final class LockSheet {
                             busy = false;
                             if (b == null) return;
                             bitmap = b;
+                            blurred = blb;
+                            blurPx = per;
                             at = SystemClock.uptimeMillis();
                             if (!noted) {
                                 noted = true;
@@ -691,20 +743,21 @@ public final class LockSheet {
             + "  col.r = img.eval(xy + off * (1.0 + chroma)).r;\n"
             + "  col.g = img.eval(xy + off).g;\n"
             + "  col.b = img.eval(xy + off * (1.0 - chroma)).b;\n"
-            + "  col = mix(col, half3(1.0), half(0.06 * k));\n"
+            + "  col = mix(col, half3(1.0), half(0.04 * k));\n"
             + "  float line = 1.0 - smoothstep(0.75, 2.25, d);\n"
             + "  float lit = 0.45 + 0.55 * max(n.y, 0.0);\n"
             + "  col = mix(col, half3(1.0), half(clamp(line * rim * lit, 0.0, 1.0)));\n"
-            + "  float a = alpha * cov * smoothstep(0.0, 0.35, x);\n"
+            + "  float a = alpha * cov * smoothstep(0.0, 0.75, x);\n"
             + "  return half4(col * half(a), half(a));\n"
             + "}\n";
+
+    /** Desenfoque de lo que queda debajo de la ficha (dp). */
+    private static final float BLUR_DP = 24f;
 
     /** Ancho del canto de cristal (dp) y cuánto dobla el contenido justo en el filo (dp, < la mitad del canto). */
     private static final float BEVEL_DP = 36f, REFR_DP = 17f;
     /** Separación de colores del canto (0 = ninguna): en el filo, rojo y azul ±2 dp. */
     private static final float CHROMA = 0.12f;
-    /** Alto de la sombra bajo el borde (dp). */
-    private static final float SHADOW_DP = 28f;
 
     /** La ficha: Drawable de fondo de la ventana del panel. No retiene la ventana. */
     private static final class Card extends Drawable {
@@ -718,20 +771,16 @@ public final class LockSheet {
         private final Paint cardPaint = new Paint();
         private final Paint plainPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Paint dimPaint = new Paint();
-        private final Paint shadowPaint = new Paint();
         private final Matrix plainM = new Matrix();
         private final Path cardPath = new Path();
         private final RectF cardRect = new RectF();
         private Bitmap shaderWall, plainWall, blurWall;
-        private RenderNode blurNode;                                    // el fondo desenfocado, en la GPU
-        private int blurW, blurH;
+        private final Paint blurPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Matrix blurM = new Matrix();
         private boolean broken;
 
         private Card(float dp) {
             this.dp = dp;
-            // Sombra en coordenadas propias (0 = el borde): se crea una vez y se mueve con el lienzo.
-            shadowPaint.setShader(new LinearGradient(0f, 0f, 0f, SHADOW_DP * dp,
-                    new int[]{0x55000000, 0x1F000000, 0x00000000}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
         }
 
         /**
@@ -798,29 +847,26 @@ public final class LockSheet {
                 // 1. Lo descubierto: el fondo como lo dejará el teclado PIN.
                 if (edge < h) {
                     float top = Math.max(0f, edge - rad);               // también detrás de las esquinas redondeadas
-                    float prog = Math.min(1f, l / (0.6f * h));          // 0 abajo, 1 a 3/5 de la pantalla
+                    // 0 abajo, 1 a 3/5 de la pantalla; con el teclado ya a la vista, del todo.
+                    float prog = state == SHOWN || state == FADE ? 1f : Math.min(1f, l / (0.6f * h));
                     // Solo fuera de la tarjeta: dentro de ella, por sus esquinas, se ve el fondo real.
                     cardRect.set(0f, edge - h, w, edge);
                     cardPath.rewind();
                     cardPath.addRoundRect(cardRect, rad, rad, Path.Direction.CW);
                     int clip = c.save();
                     c.clipOutPath(cardPath);
+                    // El fondo nítido y, encima, el desenfocado cada vez más opaco: el desenfoque
+                    // crece al subir, como en iOS, y se queda al pasar al PIN.
                     drawPlain(c, wall, bs, top, w, h, a255);
-                    if (!PinGlass.clear) drawBlur(c, wall, bs, top, w, h, (int) (a255 * prog));
+                    drawBlur(c, (int) top, w, h, (int) (a255 * prog));
                     // Velo: crece al subir y deja paso al oscurecimiento del propio teclado a
                     // medida que este aparece (si no, se oscurecería dos veces).
-                    float dimMax = PinGlass.clear ? Math.max(0f, Math.min(0.9f, PinGlass.dim)) : 0.3f;
+                    float dimMax = 0.25f;
                     float dim = dimMax * prog * (1f - Math.max(0f, Math.min(1f, lastFrac)));
                     if (dim > 0.002f) {
                         dimPaint.setColor(((int) (dim * a255)) << 24);
                         c.drawRect(0f, top, w, h, dimPaint);
                     }
-                    // Sombra bajo el borde, de lado a lado (sin bordes cortados). Aparece al despegar.
-                    shadowPaint.setAlpha((int) (a255 * Math.min(1f, l / (24f * dp))));
-                    int s = c.save();
-                    c.translate(0f, edge);
-                    c.drawRect(0f, 0f, w, SHADOW_DP * dp, shadowPaint);
-                    c.restoreToCount(s);
                     c.restoreToCount(clip);
                 }
 
@@ -869,31 +915,20 @@ public final class LockSheet {
             c.drawRect(0f, top, w, h, plainPaint);
         }
 
-        /** El fondo desenfocado (en la GPU, con RenderEffect), encima del nítido con {@code alpha}. */
-        private void drawBlur(Canvas c, Bitmap wall, float bs, float top, int w, int h, int alpha) {
-            if (alpha <= 0 || !c.isHardwareAccelerated() || Build.VERSION.SDK_INT < 31) return;
-            if (blurNode == null || blurWall != wall || blurW != w || blurH != h) {
-                blurWall = wall;
-                blurW = w;
-                blurH = h;
-                if (blurNode == null) blurNode = new RenderNode("HyperSpring-lockcard-blur");
-                blurNode.setPosition(0, 0, w, h);
-                float br = 28f * dp;
-                blurNode.setRenderEffect(RenderEffect.createBlurEffect(br, br, Shader.TileMode.CLAMP));
-                RecordingCanvas rc = blurNode.beginRecording(w, h);
-                try {
-                    rc.translate(-LOC[0], -LOC[1]);
-                    rc.scale(1f / bs, 1f / bs);
-                    rc.drawBitmap(wall, 0f, 0f, null);
-                } finally {
-                    blurNode.endRecording();
-                }
+        /** El fondo desenfocado, encima del nítido con {@code alpha}. */
+        private void drawBlur(Canvas c, int top, int w, int h, int alpha) {
+            Bitmap bl = Wall.blurred;
+            if (alpha <= 0 || bl == null) return;
+            if (blurWall != bl) {
+                blurWall = bl;
+                blurPaint.setShader(new BitmapShader(bl, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
             }
-            blurNode.setAlpha(alpha / 255f);
-            int s = c.save();
-            c.clipRect(0f, top, w, h);
-            c.drawRenderNode(blurNode);
-            c.restoreToCount(s);
+            // Píxel de la copia → píxel de pantalla (× blurPx) → px de la ventana (- su posición).
+            blurM.setScale(Wall.blurPx, Wall.blurPx);
+            blurM.postTranslate(-LOC[0], -LOC[1]);
+            blurPaint.getShader().setLocalMatrix(blurM);
+            blurPaint.setAlpha(alpha);
+            c.drawRect(0f, top, w, h, blurPaint);
         }
 
         @Override
