@@ -38,6 +38,8 @@ final class DrawerFx {
 
     /** Fuerza del desenfoque (0 = el de Xiaomi; 1 = normal). Lo pone Tune. */
     static volatile float blur = 1f;
+    /** Opacidad del buscador (0 = cristal transparente; 1 = cápsula blanca casi opaca, como iOS). Lo pone Tune. */
+    static volatile float barOpacity = 0f;
     /** Tamaño del escritorio con el cajón del todo abierto. */
     private static final float BACK_SCALE = 0.92f;
     /** Radio con fuerza 1 (Xiaomi usa 92-128 en carpetas y menús): ligero-mediano. */
@@ -86,7 +88,6 @@ final class DrawerFx {
                 barIn(open);
                 lastOpen = open;
                 touched = open > 0f;
-                if (open <= 0f) DrawerImmersive.reset();         // cerrado: categorías a la vista
             }
         });
         // Con el desenfoque propio, el de Xiaomi fuera (si no, se suman los dos).
@@ -211,9 +212,20 @@ final class DrawerFx {
         }
         View line = lineRef == null ? null : lineRef.get();
         if (line != null && line.getAlpha() != 0f) line.setAlpha(0f);
-        if (bar.getBackground() instanceof Pill) return;
+        if (bar.getBackground() instanceof Pill) {
+            Pill cur = (Pill) bar.getBackground();
+            if (cur.opacity != barOpacity) {                    // ajuste cambiado
+                cur.setOpacity(barOpacity);
+                barInk(bar, barOpacity);
+            }
+            return;
+        }
         float dp = bar.getResources().getDisplayMetrics().density;
-        bar.setBackground(new Pill(dp, 0, false));
+        Pill pill = new Pill(dp, 0, false);
+        pill.bar = true;
+        pill.setOpacity(barOpacity);
+        bar.setBackground(pill);
+        barInk(bar, barOpacity);
         // El desenfoque de Xiaomi sigue el contorno de la vista: cápsula.
         bar.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
@@ -262,6 +274,36 @@ final class DrawerFx {
                 .setInterpolator(new android.view.animation.OvershootInterpolator(1.6f)).start();
     }
 
+    /** Colores originales del texto e iconos del buscador (para volver a ellos). Débil: no retiene vistas. */
+    private static final java.util.WeakHashMap<View, Object> INK = new java.util.WeakHashMap<>();
+
+    /**
+     * Con la cápsula casi blanca, el texto y la lupa blancos del launcher no se leen: pasan al
+     * gris oscuro del texto de ejemplo de iOS. Por debajo de la mitad de opacidad, sus colores.
+     */
+    private static void barInk(View v, float op) {
+        boolean dark = op >= 0.5f;
+        if (v instanceof TextView) {
+            TextView tv = (TextView) v;
+            if (!INK.containsKey(tv)) INK.put(tv, new android.content.res.ColorStateList[]{tv.getTextColors(), tv.getHintTextColors()});
+            android.content.res.ColorStateList[] o = (android.content.res.ColorStateList[]) INK.get(tv);
+            if (dark) {
+                tv.setTextColor(0xE6000000);
+                tv.setHintTextColor(0x993C3C43);
+            } else {
+                if (o[0] != null) tv.setTextColor(o[0]);
+                if (o[1] != null) tv.setHintTextColor(o[1]);
+            }
+        } else if (v instanceof android.widget.ImageView) {
+            android.widget.ImageView iv = (android.widget.ImageView) v;
+            if (dark) iv.setColorFilter(0x993C3C43);
+            else iv.clearColorFilter();
+        } else if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) barInk(g.getChildAt(i), op);
+        }
+    }
+
     /** Pone el fondo de cápsula y el relleno (el launcher pisa el relleno al colocar las pestañas). */
     private static void pill(TextView tv, boolean on) {
         if (tv == null || !PILL.equals(tv.getTag())) return;
@@ -285,6 +327,15 @@ final class DrawerFx {
         private final float dp;
         private final int gap;
         private boolean on;
+        /** Es la del buscador: su relleno sigue el ajuste de opacidad. */
+        boolean bar;
+        float opacity;
+
+        void setOpacity(float op) {
+            opacity = Math.max(0f, Math.min(1f, op));
+            onBoundsChange(getBounds());
+            invalidateSelf();
+        }
 
         Pill(float dp, int gap, boolean on) {
             this.dp = dp;
@@ -305,7 +356,10 @@ final class DrawerFx {
         protected void onBoundsChange(Rect b) {
             r.set(b.left + gap, b.top, b.right - gap, b.bottom);
             r.inset(rim.getStrokeWidth() / 2f, rim.getStrokeWidth() / 2f);
-            fill.setColor(on ? BLUE : 0x26FFFFFF);
+            // El buscador: de velo leve (15 %) a casi opaco (88 %). Debajo, el cristal de la lista
+            // (más esmerilado cuanto más opaco), así que nunca es un blanco plano.
+            int fa = bar ? Math.round(0x26 + (0xE0 - 0x26) * opacity) : 0x26;
+            fill.setColor(on ? BLUE : (fa << 24) | 0xFFFFFF);
             sheen.setShader(new LinearGradient(0, r.top, 0, r.centerY(),
                     on ? 0x40FFFFFF : 0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
             rim.setShader(new LinearGradient(r.left, r.top, r.right, r.bottom,

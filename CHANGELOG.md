@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.10.1
+
+**Changes**
+- **Drawer categories no longer hide** when scrolling. The list still goes under them, with the progressive blur.
+- **New setting: Search bar opacity** (0 by default). Toward 1 the capsule becomes an increasingly white, iOS-like material, with frosted glass underneath (the lens blur grows with it). From halfway on, the hint text and the magnifier turn dark gray so they stay readable.
+
+**Fixes**
+- **Streaks at the screen edges of the drawer**: when blurring next to the screen edge, the last row was repeated outward, so icons cut by the edge were stretched into "comets". Beyond the screen edge the blur now reads transparent.
+- **Search bar glass missing**: the lens was set up on the list's first draw. If the search bar had not been found yet, it was never drawn. The bar is now looked up again until it is found.
+
 ## 3.10.0
 
 **New**

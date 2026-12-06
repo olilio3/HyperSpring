@@ -1,12 +1,9 @@
 package com.icehome.up;
 
-import android.animation.ValueAnimator;
-import android.graphics.Matrix;
 import android.graphics.RectF;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
-import android.view.animation.PathInterpolator;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -21,8 +18,6 @@ import java.util.WeakHashMap;
  *       encima, de cristal líquido) y hasta arriba de las categorías. Su relleno (padding) crece
  *       lo mismo, así que la primera y la última fila se quedan donde estaban y los iconos pasan
  *       por debajo del buscador y de las categorías al desplazarse.</li>
- *   <li><b>Las categorías se esconden al bajar</b> y vuelven al subir (o al llegar arriba), como la
- *       barra de Safari.</li>
  * </ul>
  *
  * <h3>Cómo, sin conocer la disposición del launcher</h3>
@@ -31,10 +26,7 @@ import java.util.WeakHashMap;
  * estirados ({@link View#layout}). Para que lo estirado se vea, los padres de la lista dejan de
  * recortar a sus hijas. El buscador y las categorías se suben por encima de la lista con una
  * elevación mínima (sin sombra), solo si estaban debajo en el orden de dibujo.
- *
- * <p>Las categorías se mueven con la <i>matriz de animación</i> y el <i>alfa de transición</i>,
- * dos canales de dibujo que el launcher no usa; escondidas del todo pasan a INVISIBLE para que no
- * reciban toques. Todo se anota una vez en el registro. Hilo principal; nunca lanza.
+ * Todo se anota una vez en el registro. Hilo principal; nunca lanza.
  */
 final class DrawerImmersive {
 
@@ -51,10 +43,6 @@ final class DrawerImmersive {
         int ourT = Integer.MIN_VALUE, ourB = Integer.MIN_VALUE;
         int extTop, extBot;
         int padT0 = -1, padB0 = -1, padTset = -1, padBset = -1;
-        int lastOff = -1, acc;
-        float k;                                        // 0 categorías a la vista, 1 escondidas
-        int dir;                                        // hacia dónde va la animación: 1 esconder, -1 enseñar
-        boolean weHid;
     }
 
     private DrawerImmersive() {
@@ -62,8 +50,8 @@ final class DrawerImmersive {
 
     // ------------------------------------------------------------------ preparar
 
-    /** Desde el dibujo de la lista: la primera vez se prepara; luego, solo mira el desplazamiento. */
-    static void onDraw(View list, int off) {
+    /** Desde el dibujo de la lista: la primera vez, se prepara. */
+    static void onDraw(View list) {
         if (!enabled) return;
         St s = ST.get(list);
         if (s == null) {
@@ -72,7 +60,6 @@ final class DrawerImmersive {
             ST.put(list, s);
             setup(list, s);
         }
-        scrolled(list, s, off);
     }
 
     private static void setup(View list, St s) {
@@ -211,7 +198,7 @@ final class DrawerImmersive {
         // Arriba: hasta lo alto de las categorías (si están encima de la lista).
         int extTop = 0;
         View header = s.header == null ? null : s.header.get();
-        if (header != null && header.isAttachedToWindow() && (header.isShown() || s.weHid)) {
+        if (header != null && header.isAttachedToWindow() && header.isShown()) {
             header.getLocationInWindow(LOC2);
             if (LOC2[1] < listTop) extTop = listTop - LOC2[1];
         }
@@ -254,109 +241,7 @@ final class DrawerImmersive {
         }
         s.padTset = s.padBset = -1;
         s.ourT = s.ourB = Integer.MIN_VALUE;
-        setK(s, 0f);
         v.requestLayout();
-    }
-
-    // ------------------------------------------------------------------ categorías al desplazarse
-
-    private static final ValueAnimator ANIM = ValueAnimator.ofFloat(0f, 1f);
-    private static boolean animInit;
-    private static WeakReference<View> animList;
-    private static float animFrom, animTo;
-    private static final Matrix M = new Matrix();
-    /** Desplazamiento acumulado (px) en un sentido antes de esconder o enseñar. */
-    private static final float SLOP_DP = 12f;
-
-    private static void scrolled(View list, St s, int off) {
-        if (off < 0) return;
-        int last = s.lastOff;
-        s.lastOff = off;
-        if (last < 0) return;
-        View header = s.header == null ? null : s.header.get();
-        if (header == null) return;
-        float dp = list.getResources().getDisplayMetrics().density;
-        int d = off - last;
-        if (d == 0) return;
-        // Cerca de arriba, siempre a la vista.
-        if (off <= header.getHeight()) {
-            animate(list, s, 0f);
-            return;
-        }
-        if ((d > 0) != (s.acc > 0)) s.acc = 0;
-        s.acc += d;
-        if (s.acc > SLOP_DP * dp) animate(list, s, 1f);
-        else if (s.acc < -SLOP_DP * dp) animate(list, s, 0f);
-    }
-
-    private static void animate(View list, St s, float to) {
-        int dir = to > 0.5f ? 1 : -1;
-        if (s.dir == dir || (s.k == to && !ANIM.isRunning())) {
-            s.dir = dir;
-            return;
-        }
-        s.dir = dir;
-        if (!animInit) {
-            animInit = true;
-            ANIM.setDuration(280);
-            ANIM.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
-            ANIM.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator va) {
-                    View l = animList == null ? null : animList.get();
-                    St st = l == null ? null : ST.get(l);
-                    if (st == null) return;
-                    float f = va.getAnimatedFraction();
-                    setK(st, animFrom + (animTo - animFrom) * f);
-                }
-            });
-        }
-        if (ANIM.isRunning()) ANIM.cancel();
-        animList = new WeakReference<>(list);
-        animFrom = s.k;
-        animTo = to;
-        ANIM.start();
-    }
-
-    /** Pone las categorías en {@code k} (0 a la vista, 1 fuera por arriba). */
-    private static void setK(St s, float k) {
-        s.k = k;
-        View h = s.header == null ? null : s.header.get();
-        if (h == null) return;
-        try {
-            if (k <= 0.001f) {
-                h.setAnimationMatrix(null);
-                h.setTransitionAlpha(1f);
-            } else {
-                h.getLocationInWindow(LOC2);
-                float dist = LOC2[1] + h.getHeight();           // hasta salir del todo por arriba
-                M.setTranslate(0f, -dist * k);
-                h.setAnimationMatrix(M);
-                h.setTransitionAlpha(1f - k);
-            }
-            if (k >= 0.999f) {
-                if (h.getVisibility() == View.VISIBLE) {
-                    h.setVisibility(View.INVISIBLE);            // que no recoja toques escondida
-                    s.weHid = true;
-                }
-            } else if (s.weHid) {
-                s.weHid = false;
-                if (h.getVisibility() == View.INVISIBLE) h.setVisibility(View.VISIBLE);
-            }
-        } catch (Throwable t) {
-            Log.e("cajón inmersivo: categorías", t);
-        }
-    }
-
-    /** Cajón cerrado: categorías a la vista para la próxima vez. */
-    static void reset() {
-        if (ANIM.isRunning()) ANIM.cancel();
-        for (St s : ST.values()) {
-            s.dir = 0;
-            s.acc = 0;
-            s.lastOff = -1;
-            if (s.k != 0f) setK(s, 0f);
-        }
     }
 
     // ------------------------------------------------------------------ el buscador, para la lente
@@ -368,7 +253,16 @@ final class DrawerImmersive {
     static RectF barRect(View list, float[] out) {
         if (!enabled) return null;
         St s = ST.get(list);
-        View bar = s == null || s.bar == null ? null : s.bar.get();
+        if (s == null) return null;
+        View bar = s.bar == null ? null : s.bar.get();
+        if (bar == null) {
+            // El buscador puede aparecer después de preparar la lista: se vuelve a mirar.
+            bar = DrawerFx.bar();
+            if (bar == null || bar.getRootView() != list.getRootView()) return null;
+            s.bar = new WeakReference<>(bar);
+            View bz = raise(bar, list);
+            Log.i("cajón inmersivo: buscador encontrado ahora" + (bz == null ? "" : " (encima: " + bz.getClass().getSimpleName() + ")"));
+        }
         if (bar == null || !bar.isShown() || bar.getWidth() == 0) return null;
         float a = 1f;
         for (View p = bar; p != null; p = p.getParent() instanceof View ? (View) p.getParent() : null) a *= p.getAlpha();

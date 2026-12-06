@@ -95,6 +95,7 @@ El texto y los iconos sobre cristal necesitan un velo que garantice contraste co
 | Rayas en los bordes del cajón (3.8.9) | Capas de desenfoque de radio fijo apiladas | Radio continuo en el sombreador. |
 | Escalones con las franjas de Xiaomi (3.9.0) | Cada franja tenía un radio distinto | Igual: radio continuo. |
 | Iconos «oscurecidos» en los bordes del cajón | El borde difuminado de Android vuelve transparente, y sobre fondo oscuro parece sombra | Desenfocar en vez de desvanecer. |
+| «Cometas» en el borde de arriba del cajón (3.10.0) | Al desenfocar junto al borde de la pantalla se repetía la última fila hacia fuera | Más allá del borde, transparente: lo cortado se deshace, no se estira. |
 | Refracción que estira en rayas | Tomar la imagen de dentro del canto | Tomarla de fuera: lo de fuera entra comprimido. |
 | Teclas que «crecen y vuelven de golpe» | Animábamos las mismas propiedades que HyperOS | Usar canales que HyperOS no toca (1.8). |
 | Tirones del genio | Hilos atados a los núcleos grandes | `Threads.start` siempre. |
@@ -123,7 +124,8 @@ Cada vez que el usuario proponga algo, Claude lo evalúa con estas preguntas **a
 |---|---|---|
 | Desenfoque progresivo en los bordes del cajón | **Hacer** (hecho) | Se ve a diario, cuesta poco y quita un defecto (el oscurecido). |
 | Cajón inmersivo (lista hasta los bordes) | **Hacer con cuidado** (hecho, por probar) | Mucha ganancia visual en algo que se ve a diario. El riesgo es la disposición del launcher, que no conocemos: se puede apagar con su ajuste. |
-| Categorías que se esconden al bajar | **Hacer con cambios** (hecho) | Ganas pantalla, pero las categorías se descubren peor. Por eso vuelven al subir un poco y al llegar arriba. Si molesta, que se escondan solo con un desplazamiento largo. |
+| Categorías que se esconden al bajar | **Quitado** (3.10.1) | Ganaba pantalla pero las categorías se encontraban peor. El usuario lo descartó tras probarlo; el desenfoque bajo ellas se queda. |
+| Buscador blanco casi opaco (opción) | **Hacer como opción, con reservas** | En iOS es el material de modo claro. Sobre un cajón oscuro será lo más brillante de la pantalla y se llevará la mirada. Siguiente paso si se nota: que el color siga el modo claro u oscuro. |
 | Buscador flotante de cristal líquido | **Hacer, vigilar la legibilidad** | Con iconos claros debajo, el texto «Buscar aplicaciones» puede leerse peor. Si pasa, el velo de la cápsula tiene que ser más opaco (1.7). |
 | Notificaciones apiladas como iOS | **Más adelante, y como opción** | Es bonito, pero HyperOS ya agrupa las notificaciones y cambiar cómo coloca la lista es mucho trabajo y riesgo en SystemUI. Rinde menos que terminar la ficha y el reloj. |
 | Ficha de cristal de la pantalla de bloqueo | **Hacer** (en marcha) | Se ve cada vez que desbloqueas. Hay que cerrarla bien (reloj, desenfoque) antes de añadir más cosas. |

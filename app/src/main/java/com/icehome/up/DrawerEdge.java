@@ -64,7 +64,11 @@ final class DrawerEdge {
             + "uniform float maxSigma;\n"
             + "uniform float top;\n"
             + "half4 sampleAt(float2 p) {\n"
-            // fuera de la franja grabada no hay nada: se repite el borde para que no entre negro
+            // Más allá del borde de la pantalla no hay nada: transparente. Si se repitiera la
+            // última fila, lo que se corta en el borde se estiraría en rayas («cometas»). Hacia
+            // dentro sí se repite (ahí el radio ya es casi cero).
+            + "  bool beyond = top > 0.5 ? (p.y < 0.0) : (p.y > size.y);\n"
+            + "  if (beyond) return half4(0.0);\n"
             + "  return content.eval(clamp(p, float2(0.5), size - float2(0.5)));\n"
             + "}\n"
             + "half4 main(float2 coord) {\n"
@@ -127,7 +131,7 @@ final class DrawerEdge {
 
     /** Mientras se graba el contenido: la llamada de dentro va directa al dibujo original. */
     private static boolean inside, broken;
-    private static boolean logged;
+    private static boolean logged, lensLogged;
     private static Method offsetM, rangeM, extentM;
     private static boolean noScrollMethods;
 
@@ -307,8 +311,8 @@ final class DrawerEdge {
         int w = v.getWidth(), h = v.getHeight();
         if (w <= 0 || h <= 0) return false;
         if (v.isVerticalFadingEdgeEnabled()) v.setVerticalFadingEdgeEnabled(false);
-        // Cajón inmersivo: estira la lista y esconde o enseña las categorías según el desplazamiento.
-        DrawerImmersive.onDraw(v, scrollOffset(v));
+        // Cajón inmersivo: la primera vez, estira la lista hasta los bordes.
+        DrawerImmersive.onDraw(v);
         float dp = v.getResources().getDisplayMetrics().density;
         float band = Math.min(BAND_DP * dp, h / 3f);
         float sigma = MAX_SIGMA_DP * dp * strength;
@@ -365,6 +369,10 @@ final class DrawerEdge {
             c.drawRenderNode(n.composite);
             c.restoreToCount(save);
             lens(c, n, bar, rad, w, h, dp);
+            if (!lensLogged) {
+                lensLogged = true;
+                Log.i("cajón: buscador de cristal líquido en " + bar.toShortString());
+            }
         }
         if (!logged) {
             logged = true;
@@ -381,7 +389,7 @@ final class DrawerEdge {
     /** El cristal del buscador: la parte del compuesto que tiene debajo, desenfocada y doblada en el canto. */
     private static void lens(Canvas c, Nodes n, android.graphics.RectF bar, float rad, int w, int h, float dp) {
         // El nodo abarca la cápsula y un margen, para que el canto doble lo que hay justo fuera.
-        float m = (LENS_REFR_DP + LENS_BLUR_DP * 3f) * dp;
+        float m = (LENS_REFR_DP + (LENS_BLUR_DP + 9f) * 3f) * dp;
         int l = Math.max(0, (int) Math.floor(bar.left - m)), t = Math.max(0, (int) Math.floor(bar.top - m));
         int r = Math.min(w, (int) Math.ceil(bar.right + m)), bo = Math.min(h, (int) Math.ceil(bar.bottom + m));
         if (r - l < 2 || bo - t < 2) return;
@@ -400,27 +408,12 @@ final class DrawerEdge {
         s.setFloatUniform("refr", LENS_REFR_DP * dp);
         s.setFloatUniform("chroma", 0.12f);
         s.setFloatUniform("alpha", n.alpha[0]);
-        float bl = LENS_BLUR_DP * dp;
+        // Más opaca la cápsula, más esmerilado el cristal de debajo (como el material blanco de iOS).
+        float bl = (LENS_BLUR_DP + 9f * DrawerFx.barOpacity) * dp;
         n.lens.setRenderEffect(RenderEffect.createChainEffect(
                 RenderEffect.createRuntimeShaderEffect(s, "content"),
                 RenderEffect.createBlurEffect(bl, bl, android.graphics.Shader.TileMode.CLAMP)));
         c.drawRenderNode(n.lens);
-    }
-
-    /** Desplazamiento de la lista desde arriba (px), o -1 si no se sabe. */
-    private static int scrollOffset(View v) {
-        if (noScrollMethods) return -1;
-        try {
-            if (offsetM == null) {
-                offsetM = v.getClass().getMethod("computeVerticalScrollOffset");
-                rangeM = v.getClass().getMethod("computeVerticalScrollRange");
-                extentM = v.getClass().getMethod("computeVerticalScrollExtent");
-            }
-            return (Integer) offsetM.invoke(v);
-        } catch (Throwable t) {
-            noScrollMethods = true;
-            return -1;
-        }
     }
 
     /** Una franja de {@code y} a {@code y + b}: el contenido de ahí, desenfocado con el radio según la altura. */
