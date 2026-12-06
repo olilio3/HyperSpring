@@ -206,6 +206,134 @@ public final class PinGlass {
             }
         });
         com.icehome.up.telon.Log.i("teclado PIN de cristal: hook instalado");
+        try {
+            hookAppear(cl);
+        } catch (Throwable t) {
+            com.icehome.up.telon.Log.e("teclado PIN: no se pudo enganchar su animación de entrada", t);
+        }
+    }
+
+    /** True si se enganchó la animación de entrada de HyperOS: entonces la nuestra se lanza desde ahí. */
+    private static volatile boolean appearHooked;
+
+    /**
+     * La animación de entrada de HyperOS ({@code MiuiKeyguardPINView.startAppearAnimation}) mueve
+     * y escala las teclas a su manera; con la nuestra encima se peleaban (las cifras se hacían
+     * enormes y luego saltaban a su sitio). Con «Teclas que aparecen con rebote» encendido se
+     * sustituye entera por la nuestra; apagado, se deja la de HyperOS como siempre.
+     * Idea tomada de cómo lo hace el módulo HyperiOS (sin copiar su código).
+     */
+    private static void hookAppear(ClassLoader cl) {
+        Class<?> pin = XposedHelpers.findClassIfExists("com.android.keyguard.widget.MiuiKeyguardPINView", cl);
+        if (pin == null) {
+            com.icehome.up.telon.Log.i("teclado PIN: sin MiuiKeyguardPINView, entrada por detección");
+            return;
+        }
+        // El método puede estar declarado en la propia clase o en una madre: se engancha el más
+        // cercano, y dentro del hook se comprueba que la vista es de verdad el teclado PIN.
+        Method m = null;
+        for (Class<?> c = pin; c != null && m == null && c != View.class; c = c.getSuperclass()) {
+            for (Method d : XposedHelpers.declaredMethods(c)) {
+                if (d.getName().equals("startAppearAnimation") && d.getParameterCount() == 0
+                        && !Modifier.isAbstract(d.getModifiers())) {
+                    m = d;
+                    break;
+                }
+            }
+        }
+        if (m == null) {
+            com.icehome.up.telon.Log.i("teclado PIN: sin startAppearAnimation, entrada por detección");
+            return;
+        }
+        final Class<?> pinCls = pin;
+        XposedBridge.hookMethod(m, new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam p) {
+                try {
+                    if (!enabled || !appear || !pinCls.isInstance(p.thisObject)) return;
+                    View v = (View) p.thisObject;
+                    if (!hasKeys(v)) return;                            // sin teclas decoradas: la de HyperOS
+                    p.setResult(null);                                  // no se ejecuta la de HyperOS
+                    ownAppear(v);
+                } catch (Throwable t) {
+                    com.icehome.up.telon.Log.e("teclado PIN (entrada)", t);
+                }
+            }
+        });
+        appearHooked = true;
+        com.icehome.up.telon.Log.i("teclado PIN: entrada propia en " + m.getDeclaringClass().getSimpleName() + ".startAppearAnimation");
+    }
+
+    /** ¿Hay teclas decoradas dentro de {@code v}? */
+    private static boolean hasKeys(View v) {
+        for (View o : DECORATED) if (inside(o, v)) return true;
+        return false;
+    }
+
+    private static boolean inside(View o, View anc) {
+        for (Object q = o; q instanceof View; q = ((View) q).getParent()) if (q == anc) return true;
+        return false;
+    }
+
+    /**
+     * Lo que hace la animación de HyperOS que sí hace falta (la vista entera visible y en su
+     * sitio, la fila de los puntos de la contraseña entrando) y luego nuestra entrada con rebote.
+     */
+    private static void ownAppear(final View pinView) {
+        pinView.setAlpha(1f);
+        pinView.setTranslationY(0f);
+        // Que la animación de HyperOS, si se lee en otro sitio, no desplace nada: todos los
+        // puntos de partida de las teclas a (0,0).
+        try {
+            java.lang.reflect.Field f = pinView.getClass().getField("keysAnimStartState");
+            if (f.getType() == android.util.Pair[][].class) {
+                Integer z = 0;
+                android.util.Pair[][] st = new android.util.Pair[4][3];
+                for (android.util.Pair[] row : st) for (int i = 0; i < row.length; i++) row[i] = new android.util.Pair<>(z, z);
+                f.setAccessible(true);
+                f.set(pinView, st);
+            }
+        } catch (Throwable ignored) {
+            // Otra versión de HyperOS: no pasa nada, la suya no se ejecuta igualmente.
+        }
+        // La fila de arriba (título y puntos) entra con un fundido corto.
+        try {
+            int id = pinView.getResources().getIdentifier("row0", "id", "com.android.systemui");
+            View row0 = id != 0 ? pinView.findViewById(id) : null;
+            if (row0 != null) {
+                row0.animate().cancel();
+                row0.setAlpha(0f);
+                row0.setTranslationY(12f * pinView.getResources().getDisplayMetrics().density);
+                row0.animate().alpha(1f).translationY(0f).setDuration(300)
+                        .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+            }
+        } catch (Throwable ignored) {
+        }
+        // Estado inicial ya (antes del siguiente dibujo), sin restos de una animación anterior.
+        finishAppear();
+        for (View o : DECORATED) {
+            if (!inside(o, pinView)) continue;
+            o.animate().cancel();
+            applyAppear(o, -1f);
+        }
+        // Las teclas pueden no estar repartidas aún: se lanza en el siguiente paso del hilo.
+        pinView.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    boolean started = false;
+                    for (View b : BLOCKS) {
+                        if (inside(b, pinView) && b.isAttachedToWindow()) started |= startAppear(b, true);
+                    }
+                    if (!started) {
+                        // No se pudo (sin reparto): las teclas nunca se quedan escondidas.
+                        for (View o : DECORATED) if (inside(o, pinView)) applyAppear(o, 2f);
+                    }
+                } catch (Throwable t) {
+                    com.icehome.up.telon.Log.e("teclado PIN (entrada)", t);
+                }
+            }
+        });
     }
 
     /** ¿Puede ser el teclado PIN (o una tecla) de la pantalla de bloqueo? Sin crear objetos. */
@@ -636,7 +764,7 @@ public final class PinGlass {
                     Key k = keyGlass(o);
                     if (k != null) k.followForeign(o);
                 }
-                if (appear && enabled) checkShown();
+                if (appear && enabled && !appearHooked) checkShown();
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("teclado PIN como iOS (antes de dibujar)", t);
             }
@@ -662,14 +790,14 @@ public final class PinGlass {
             Boolean prev = SHOWN.get(b);
             if (prev != null && prev == sh) continue;
             SHOWN.put(b, sh ? Boolean.TRUE : Boolean.FALSE);
-            if (sh) startAppear(b);
+            if (sh) startAppear(b, false);
         }
     }
 
     /** Lo llama LockSheet cuando la fracción del bouncer cruza 0,5 hacia arriba (reserva del PREDRAW). */
     static void bouncerShown() {
         try {
-            if (!appear || !enabled) return;
+            if (!appear || !enabled || appearHooked) return;
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 APPEAR_NOW.run();
             } else {
@@ -685,7 +813,7 @@ public final class PinGlass {
         public void run() {
             try {
                 for (View b : BLOCKS) {
-                    if (b.isAttachedToWindow() && b.isShown()) startAppear(b);
+                    if (b.isAttachedToWindow() && b.isShown()) startAppear(b, false);
                 }
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("teclado PIN (aparición)", t);
@@ -717,23 +845,25 @@ public final class PinGlass {
         v.setAlpha(al);
     }
 
-    private static void startAppear(View block) {
+    /** Lanza la entrada de las teclas del bloque. {@code force}: desde el hook de HyperOS (sin la espera de 800 ms). */
+    private static boolean startAppear(View block, boolean force) {
         try {
             long now = SystemClock.uptimeMillis();
-            if (APPEAR.isRunning() || now - appearAt < 800) return;
+            if (!force && (APPEAR.isRunning() || now - appearAt < 800)) return false;
+            if (force && APPEAR.isRunning()) APPEAR.cancel();
             ArrayList<View> keys = new ArrayList<>();
             for (View o : DECORATED) {
                 if (o.isAttachedToWindow() && blockOf(o) == block && keyGlass(o) != null) keys.add(o);
             }
             int n = keys.size();
-            if (n == 0) return;
+            if (n == 0) return false;
             // Fila y columna de cada tecla: se ordenan por el centro Y y se juntan las que distan
             // menos de media altura; dentro de la fila, por el centro X.
             final float[] cx = new float[n], cy = new float[n];
             Integer[] ord = new Integer[n];
             float[] pos = new float[2];
             for (int i = 0; i < n; i++) {
-                if (!centerIn(keys.get(i), block, pos)) return;
+                if (!centerIn(keys.get(i), block, pos)) return false;
                 cx[i] = pos[0];
                 cy[i] = pos[1];
                 ord[i] = i;
@@ -823,8 +953,10 @@ public final class PinGlass {
             // Estado inicial ya, antes de que se dibuje: si no, un fotograma con las teclas enteras.
             for (int i = 0; i < n; i++) applyAppear(keys.get(i), -1f);
             APPEAR.start();
+            return true;
         } catch (Throwable t) {
             com.icehome.up.telon.Log.e("teclado PIN (aparición)", t);
+            return false;
         }
     }
 

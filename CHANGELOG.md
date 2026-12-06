@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.8.4
+
+**Improvements**
+- **Glass sheet looks like a real card**: below the sheet you now see the blurred, darkened background (like behind the PIN pad), so the lock screen reads as a card being lifted. Softer, wider shadow under the edge, and the light rim now glows along the bottom and fades up the sides (the two corner dots are gone).
+
+**Fixes**
+- **PIN keys pop-in animation**: HyperOS ran its own entrance animation at the same time, so the digits grew huge and then jumped into place. With "Keys pop in with a bounce" on, HyperOS's animation is now replaced by ours (idea from how the HyperiOS module does it; no code from it is used).
+
 ## 3.8.3
 
 **Improvements**

@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
+import android.graphics.Matrix;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
@@ -562,10 +564,16 @@ public final class LockSheet {
         private final Paint lensPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);   // aro de luz fino del borde exterior
         private final RectF rimRect = new RectF();
-        // Reflejos especulares de las dos esquinas de abajo y sombra suave bajo la ficha.
-        private final Paint specL = new Paint(Paint.ANTI_ALIAS_FLAG), specR = new Paint(Paint.ANTI_ALIAS_FLAG),
-                shadowPaint = new Paint();
+        // Sombra suave bajo la ficha.
+        private final Paint shadowPaint = new Paint();
         private float shadowH;
+        // Lo que se descubre debajo de la ficha: el fondo desenfocado y oscurecido, como el del
+        // teclado PIN. Es lo que hace que la ficha se lea como una tarjeta que se levanta: arriba
+        // la pantalla de bloqueo nítida, abajo el cristal esmerilado del bouncer.
+        private final Paint revealPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Paint dimPaint = new Paint();
+        private final Matrix revealM = new Matrix();
+        private Bitmap revealWall;
         private final Paint mClear = new Paint(), mLeft = new Paint(), mRight = new Paint(), mBottom = new Paint(),
                 mCornL = new Paint(), mCornR = new Paint();
         private RuntimeShader lens, body;
@@ -636,17 +644,15 @@ public final class LockSheet {
             mCornR.setShader(new RadialGradient(w - r, hs - r, rad, cc, cp, Shader.TileMode.CLAMP));
             float rw = rimPaint.getStrokeWidth();
             rimRect.set(rw / 2f, rw / 2f, w - rw / 2f, hs - rw / 2f);
-            // Reflejo especular: mancha radial blanca algo por dentro de cada esquina inferior
-            // (a 135 y 45 grados del centro del arco), siempre dentro de la forma redondeada.
-            float sr = Math.min(11f * dp, r * 0.5f);
-            float cd = Math.max(0f, r - sr * 1.1f) * 0.7071f;
-            specL.setShader(new RadialGradient(r - cd, hs - r + cd, sr,
-                    new int[]{0xB3FFFFFF, 0x40FFFFFF, 0x00FFFFFF}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-            specR.setShader(new RadialGradient(w - r + cd, hs - r + cd, sr,
-                    new int[]{0xB3FFFFFF, 0x40FFFFFF, 0x00FFFFFF}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-            // Sombra bajo el borde inferior: negro al 18 % que se apaga en 12 dp.
-            shadowH = 12f * dp;
-            shadowPaint.setShader(new LinearGradient(0f, hs, 0f, hs + shadowH, 0x2E000000, 0x00000000, Shader.TileMode.CLAMP));
+            // Aro de luz: pleno en el borde de abajo y las esquinas, y se apaga subiendo por los
+            // lados (como el canto de una tarjeta de iOS iluminada desde abajo). Antes había dos
+            // reflejos redondos en las esquinas, que parecían puntos sueltos.
+            rimPaint.setShader(new LinearGradient(0f, hs - 0.55f * h, 0f, hs - r,
+                    0x00FFFFFF, 0xFFFFFFFF, Shader.TileMode.CLAMP));
+            // Sombra bajo el borde inferior: más ancha y suave, sobre el fondo desenfocado.
+            shadowH = 26f * dp;
+            shadowPaint.setShader(new LinearGradient(0f, hs, 0f, hs + shadowH,
+                    new int[]{0x47000000, 0x1A000000, 0x00000000}, new float[]{0f, 0.4f, 1f}, Shader.TileMode.CLAMP));
         }
 
         boolean visible() {
@@ -795,6 +801,25 @@ public final class LockSheet {
             lensPaint.setAlpha(a255);
             bodyPaint.setAlpha(a255);
             c.translate(0f, -hs);                                       // los shaders van de 0 a hs
+            // Debajo de la ficha (del borde hasta abajo de la pantalla): el fondo desenfocado y
+            // oscurecido. Aparece poco a poco al empezar a subir.
+            float below = h - bottom;                                   // alto de la zona descubierta
+            if (below > 0.5f) {
+                if (revealWall != wall) {                               // shader nuevo solo si cambia la captura
+                    revealWall = wall;
+                    revealPaint.setShader(new BitmapShader(wall, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+                }
+                // Píxel de la captura = pantalla · bs. Aquí (0,0) está en pantalla
+                // (loc[0], loc[1] + bottom - hs): se deshace la escala y se resta ese origen.
+                revealM.setScale(1f / bs, 1f / bs);
+                revealM.postTranslate(-loc[0], -(loc[1] + bottom - hs));
+                revealPaint.getShader().setLocalMatrix(revealM);
+                float p = Math.max(0f, Math.min(1f, below / (0.18f * h)));
+                revealPaint.setAlpha((int) (a255 * p));
+                c.drawRect(0f, hs, w, hs + below, revealPaint);
+                dimPaint.setColor(((int) (a255 * p * 0.32f) << 24));   // velo negro hasta el 32 %
+                c.drawRect(0f, hs, w, hs + below, dimPaint);
+            }
             // Sombra suave justo por debajo de la ficha para separarla del fondo (se pinta antes
             // que el cristal: el cristal no cubre esa zona, que queda fuera de la ficha).
             shadowPaint.setAlpha(a255);
@@ -816,14 +841,8 @@ public final class LockSheet {
             // Encima, sin máscara, la luz del canto (la lente solo pinta cerca del borde).
             GlassShader.drawRing(c, w, hs, r, GlassLook.lensReach(params, w, hs, dp), lensPaint);
             // Aro de luz fino en el borde exterior (blanco al 45 %), con las esquinas redondeadas.
-            rimPaint.setAlpha((int) (level * 0.7f * 255f));
+            rimPaint.setAlpha((int) (level * 0.85f * 255f));
             c.drawRoundRect(rimRect, r, r, rimPaint);
-            // Reflejos especulares de las esquinas de abajo.
-            specL.setAlpha(a255);
-            specR.setAlpha(a255);
-            float sr = Math.min(11f * dp, r * 0.5f);
-            c.drawRect(0f, hs - r - sr, r + sr, hs, specL);
-            c.drawRect(w - r - sr, hs - r - sr, w, hs, specR);
             return true;
         }
 
