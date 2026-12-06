@@ -56,11 +56,6 @@ public final class Tune {
             {"icehome_drawer_edge", "Desenfoque de los bordes de la lista", 0f, 2f, 1f, 2, "Los iconos que se salen por arriba o por abajo del cajón se desenfocan poco a poco en vez de oscurecerse. 0 lo apaga. Necesita Android 12 o más."},
             {"icehome_drawer_immersive", "Cajón inmersivo", 0f, 1f, 1f, -1, "Los iconos llegan a los bordes de la pantalla: pasan por debajo del buscador, que flota con cristal líquido, y de las categorías, con el desenfoque progresivo en los dos bordes. Necesita Android 13 o más."},
             {"icehome_drawer_bar_opacity", "Opacidad del buscador", 0f, 1f, 0f, 2, "0 = cristal transparente. Hacia 1, una cápsula cada vez más blanca con cristal esmerilado debajo, como en iOS; desde la mitad, el texto pasa a gris oscuro para que se lea."},
-            {"icehome_drawer_bar_refr", "Refracción del buscador", 0f, 40f, 20f, 0, "Cuánto se doblan, en dp, los iconos que pasan por debajo del buscador junto a su canto. 0 la quita."},
-            {"icehome_drawer_bar_bevel", "Ancho del canto del buscador", 4f, 30f, 12f, 0, "Ancho, en dp, de la franja del canto que dobla. Estrecho: el centro se ve normal y solo se dobla el borde. Ancho: toda la cápsula amplía, como una lupa."},
-            {"icehome_drawer_bar_chroma", "Separación de colores del buscador", 0f, 0.5f, 0.12f, 2, "Cuánto se separan rojo y azul en el canto, como en un prisma. Muy poco queda fino; mucho parece un arcoíris."},
-            {"icehome_drawer_bar_blur", "Desenfoque del buscador", 0f, 15f, 3f, 0, "Cuánto se desenfoca, en dp, lo que se ve a través del buscador. La opacidad lo sube aún más."},
-            {"icehome_drawer_bar_light", "Brillo del canto del buscador", 0f, 2f, 1f, 2, "Fuerza del filo de luz y del reflejo del canto (los mismos del centro de control). 0 lo quita."},
             {"#", "Carpetas"},
             {"icehome_folder_morph_on", "Redimensionar carpetas como HyperOS 4", 0f, 1f, 1f, -1, "Al estirar una carpeta por su tirador, cambia de tamaño con un muelle que sigue al dedo y sus iconos vuelan a su nuevo sitio, sin parpadeos. Solo en el launcher de Kashi. Se aplica al reiniciar el launcher."},
             {"icehome_folder_blur", "Desenfoque del fondo", 0f, 30f, 6f, 0, "Cuánto se desenfoca lo que hay detrás de una carpeta abierta, en dp."},
@@ -116,11 +111,18 @@ public final class Tune {
         DrawerEdge.strength = f(c, "icehome_drawer_edge");
         DrawerImmersive.enabled = f(c, "icehome_drawer_immersive") >= 0.5f;
         DrawerFx.barOpacity = f(c, "icehome_drawer_bar_opacity");
-        DrawerEdge.lensRefr = f(c, "icehome_drawer_bar_refr");
-        DrawerEdge.lensBevel = f(c, "icehome_drawer_bar_bevel");
-        DrawerEdge.lensChroma = f(c, "icehome_drawer_bar_chroma");
-        DrawerEdge.lensBlur = f(c, "icehome_drawer_bar_blur");
-        DrawerFx.barLight = f(c, "icehome_drawer_bar_light");
+        // El buscador del cajón es el mismo cristal que el centro de control: usa sus ajustes.
+        com.icehome.up.cc.GlassLook.Params look = new com.icehome.up.cc.GlassLook.Params();
+        if (cache != null) {
+            for (Map.Entry<String, String> e : cache.entrySet()) {
+                if (!e.getKey().startsWith("kashiplus_cc_") || e.getValue() == null) continue;
+                try {
+                    look.set(e.getKey(), Float.parseFloat(e.getValue().trim()));
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        DrawerFx.look = look;
         Map<String, String> m = cache;
         Exclude.genie = Exclude.parse(m == null ? null : m.get(Exclude.KEY));
         // Pausa (tile de ajustes rápidos): sin genio y sin recientes que se doblan, al momento.

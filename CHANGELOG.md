@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.10
+
+**Changes**
+- **Drawer search bar uses the control center glass settings**: refraction, refraction width, lens shape (flat iOS 26 lens), color dispersion, saturation, blur and the light edge now come from the "Liquid glass" page of the control center, so both are the same material and change together. The five search bar settings added in 3.10.9 are removed (only the opacity stays). The control center reduces the lens on small pieces; the search bar does not, so its refraction stays visible.
+
 ## 3.10.9
 
 **New**

@@ -106,6 +106,7 @@ final class DrawerEdge {
             + "uniform float chroma;\n"
             + "uniform float alpha;\n"
             + "uniform float sat;\n"
+            + "uniform float flatLens;\n"
             + "float sdRR(float2 p, float2 b, float r) {\n"
             + "  float2 q = abs(p) - b + float2(r);\n"
             + "  return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;\n"
@@ -122,10 +123,10 @@ final class DrawerEdge {
             + "  n = n / max(length(n), 0.0001);\n"
             + "  float d = max(-sd, 0.0);\n"
             + "  float x = clamp(1.0 - d / bevel, 0.0, 1.0);\n"
-            // Bisel tipo squircle (el de iOS 26 y el «bevel» del centro de control): casi nada hasta
-            // muy cerca del canto y ahí mucho. El centro se ve normal, sin efecto lupa.
-            + "  float x4 = x * x * x * x;\n"
-            + "  float k = 1.0 - pow(max(1.0 - x4, 0.0), 0.25);\n"
+            // La forma de la lente del centro de control: bisel redondo (circleMap) y, con «lente
+            // plana», tipo squircle (iOS 26): casi nada hasta muy cerca del canto y ahí mucho.
+            + "  float k = 1.0 - sqrt(max(1.0 - x * x, 0.0));\n"
+            + "  if (flatLens > 0.0) { float x4 = x * x * x * x; k = mix(k, 1.0 - pow(max(1.0 - x4, 0.0), 0.25), flatLens); }\n"
             // Hacia fuera: junto al canto se ve lo de más adentro, doblado con fuerza hacia el borde.
             + "  float2 off = -n * refr * k;\n"
             + "  half4 g = content.eval(xy + off);\n"
@@ -394,13 +395,13 @@ final class DrawerEdge {
     }
 
     /** Grosor del canto que dobla, cuánto dobla y desenfoque del interior del buscador (dp). */
-    // Ajustes (Tune: icehome_drawer_bar_*). Valores por defecto = los de Tune.ITEMS.
-    static volatile float lensRefr = 20f, lensBevel = 12f, lensChroma = 0.12f, lensBlur = 3f;
+
 
     /** El cristal del buscador: la parte del compuesto que tiene debajo, desenfocada y doblada en el canto. */
     private static void lens(Canvas c, Nodes n, android.graphics.RectF bar, float rad, int w, int h, float dp) {
         // El nodo abarca la cápsula y un margen, para que el canto doble lo que hay justo fuera.
-        float m = (lensRefr + (lensBlur + 9f) * 3f) * dp;
+        com.icehome.up.cc.GlassLook.Params look = DrawerFx.look;
+        float m = (look.refr + (look.blur + 9f) * 3f) * dp;
         int l = Math.max(0, (int) Math.floor(bar.left - m)), t = Math.max(0, (int) Math.floor(bar.top - m));
         int r = Math.min(w, (int) Math.ceil(bar.right + m)), bo = Math.min(h, (int) Math.ceil(bar.bottom + m));
         if (r - l < 2 || bo - t < 2) return;
@@ -415,13 +416,17 @@ final class DrawerEdge {
         RuntimeShader s = n.lensShader;
         s.setFloatUniform("rect", bar.left - l, bar.top - t, bar.right - l, bar.bottom - t);
         s.setFloatUniform("radius", rad);
-        s.setFloatUniform("bevel", Math.min(Math.max(1f, lensBevel) * dp, rad));
-        s.setFloatUniform("refr", lensRefr * dp);
-        s.setFloatUniform("chroma", lensChroma);
-        s.setFloatUniform("sat", 1.3f);
+        s.setFloatUniform("bevel", Math.min(Math.max(1f, look.refrH) * dp, rad));
+        // Los mismos ajustes que el centro de control (página «Cristal líquido»): refracción, ancho,
+        // forma de la lente, dispersión, saturación y desenfoque. La dispersión de allí (1 = normal)
+        // se reparte en 7 colores; aquí son 3, así que 1 equivale a 0,12.
+        s.setFloatUniform("refr", look.refr * dp);
+        s.setFloatUniform("chroma", 0.12f * look.chroma);
+        s.setFloatUniform("sat", look.sat);
+        s.setFloatUniform("flatLens", look.bevel);
         s.setFloatUniform("alpha", n.alpha[0]);
         // Más opaca la cápsula, más esmerilado el cristal de debajo (como el material blanco de iOS).
-        float bl = Math.max(0.01f, (lensBlur + 9f * DrawerFx.barOpacity) * dp);
+        float bl = Math.max(0.01f, (look.blur + 9f * DrawerFx.barOpacity) * dp);
         n.lens.setRenderEffect(RenderEffect.createChainEffect(
                 RenderEffect.createRuntimeShaderEffect(s, "content"),
                 RenderEffect.createBlurEffect(bl, bl, android.graphics.Shader.TileMode.CLAMP)));

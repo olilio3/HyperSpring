@@ -148,11 +148,6 @@ final class I18n {
         i("icehome_drawer_edge", "Blur at the list edges", "Icons leaving the drawer at the top or bottom blur little by little instead of darkening. 0 turns it off. Needs Android 12 or later.");
         i("icehome_drawer_immersive", "Immersive drawer", "Icons reach the edges of the screen: they pass under the search bar, which floats as liquid glass, and under the categories, with the progressive blur at both edges. Needs Android 13 or later.");
         i("icehome_drawer_bar_opacity", "Search bar opacity", "0 = clear glass. Toward 1, an increasingly white capsule with frosted glass underneath, like iOS; from halfway on, the text turns dark gray so it stays readable.");
-        i("icehome_drawer_bar_refr", "Search bar refraction", "How much, in dp, the icons passing under the search bar bend near its edge. 0 turns it off.");
-        i("icehome_drawer_bar_bevel", "Search bar edge width", "Width, in dp, of the edge band that bends. Narrow: the center looks normal and only the rim bends. Wide: the whole capsule magnifies, like a magnifying glass.");
-        i("icehome_drawer_bar_chroma", "Search bar color split", "How much red and blue split at the edge, like a prism. A little looks fine; a lot looks like a rainbow.");
-        i("icehome_drawer_bar_blur", "Search bar blur", "How much, in dp, what you see through the search bar is blurred. Opacity raises it further.");
-        i("icehome_drawer_bar_light", "Search bar edge light", "Strength of the light edge and the rim reflection (the same as the control center). 0 turns it off.");
         i("icehome_menu_on", "Springy shortcut menu",
                 "When you long-press an icon, its menu pops out with a bounce and liquid glass. Applies after restarting the launcher.");
         i("icehome_menu_bounce", "Menu bounce",
