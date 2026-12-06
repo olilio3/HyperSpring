@@ -1,22 +1,24 @@
 package com.icehome.up.cc;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
-import android.graphics.Matrix;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
-import android.graphics.RadialGradient;
-import android.graphics.RectF;
-
+import android.graphics.RecordingCanvas;
+import android.graphics.RenderEffect;
+import android.graphics.RenderNode;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
@@ -24,36 +26,41 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
-import android.app.KeyguardManager;
 import android.view.Display;
 import android.view.MotionEvent;
-import android.view.VelocityTracker;
-import android.view.animation.LinearInterpolator;
 import android.view.RoundedCorner;
+import android.view.SurfaceControl;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.animation.LinearInterpolator;
 
 import java.lang.ref.WeakReference;
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import java.util.WeakHashMap;
 
 /**
  * Ficha de cristal al deslizar hacia arriba en la pantalla de bloqueo (estilo iOS 26).
  *
- * <p>En HyperOS, deslizar hacia arriba saca el teclado PIN (el bouncer) y
- * {@code KeyguardPanelViewController.setBouncerShowingFraction$default} recibe cuánto ha subido.
- * {@link PinBackdrop} engancha ese método y avisa aquí con {@link #onFraction}. Con la fracción
- * se pinta, en el {@code ViewOverlay} de la raíz de la ventana, una «ficha»: la pantalla de bloqueo
- * que sube con el borde inferior en {@code y = H·(1-f)}, con las esquinas de abajo redondeadas como
- * las de la pantalla y un canto de cristal líquido (aro de luz y banda de lente que dobla el fondo).
+ * <h3>Qué se ve</h3>
+ * La pantalla de bloqueo entera (fondo de pantalla, reloj, notificaciones) es una tarjeta que sube
+ * pegada al dedo. Su canto es cristal líquido: el contenido de la propia tarjeta se dobla en el
+ * borde, con los colores separados (aberración cromática) y un filo de luz. Debajo queda a la
+ * vista el fondo tal como lo dejará el teclado PIN.
  *
- * <p>Se usa el overlay (y no una vista nueva) porque no toca el árbol de vistas de SystemUI: añadir
- * o quitar vistas dentro de un hook podría romper su layout. El drawable se queda en el overlay;
- * cuando la fracción es 0 o 1 simplemente no pinta. Nunca lanza: un fallo aquí no puede romper
- * SystemUI.
+ * <h3>Cómo está hecho</h3>
+ * <ul>
+ *   <li><b>Capas.</b> La ficha es un Drawable puesto como <i>fondo</i> de la ventana del panel
+ *       ({@code NotificationShadeWindowView}). El fondo de una vista se pinta antes que sus hijas:
+ *       queda por encima del fondo de pantalla real (que es otra ventana) y por debajo del reloj,
+ *       las notificaciones y el teclado. No se añade ninguna vista al árbol de SystemUI.</li>
+ *   <li><b>Contenido.</b> El fondo de pantalla de la tarjeta es una foto nítida de lo que hay
+ *       detrás de la ventana de SystemUI, hecha al tocar ({@link Wall}). El reloj y lo que va con
+ *       él son las vistas de verdad, que suben 1:1 con su translación ({@link #moveContent}).</li>
+ *   <li><b>Estados.</b> REPOSO → ARRASTRE (el dedo manda) → MUELLE (arriba o abajo, con la
+ *       velocidad del dedo) → ESPERA (arriba del todo, hasta que HyperOS enseña el PIN) →
+ *       FUNDIDO → REPOSO. Quien decide el final es el sistema: si HyperOS no llega a abrir el
+ *       teclado, la ficha vuelve abajo sola. Mientras baja, se puede volver a coger.</li>
+ *   <li><b>Nunca lanza.</b> Todo va en try/catch: un fallo aquí no puede romper SystemUI.</li>
+ * </ul>
  */
 public final class LockSheet {
 
@@ -62,129 +69,85 @@ public final class LockSheet {
     /** Interruptor de {@code telon_pin_sheet_move}: el reloj y lo que va con él suben con la ficha. */
     public static volatile boolean moveClock = true;
 
-    /** Una ficha por ventana raíz. Débil por la clave; el valor solo guarda la raíz con WeakReference. */
-    private static final WeakHashMap<View, Sheet> SHEETS = new WeakHashMap<>();
-    private static boolean shown;                                       // alguna ficha pintando (solo hilo principal)
+    // ---------------------------------------------------------------- estados
 
-    // Seguimiento del gesto, para anotar una sola vez min→max de la fracción.
-    private static long lastCall;
-    private static float gMin, gMax;
-    /** Desde cuándo se quiere el fondo: una captura anterior puede ser de otra pantalla. */
-    private static volatile long since;
+    private static final int IDLE = 0, DRAG = 1, SETTLE = 2, HOLD = 3, FADE = 4;
+    private static int state = IDLE;                                    // solo hilo principal
 
-    // Vista del controlador, buscada con reflexión una sola vez por clase.
-    private static Field viewField;
-    private static Class<?> viewFieldOwner;
-    private static boolean viewFieldTried;
-    private static boolean sheetNoted;
+    /** Cuánto ha subido la ficha (px): 0 en reposo, H arriba del todo. */
+    private static float lift;
+    private static WeakReference<View> rootRef;
+    private static Card card;                                           // la de la raíz actual (no retiene la raíz)
 
-    // Paso del hilo del hook al principal (casi siempre ya es el principal: entonces no se usa).
-    private static volatile WeakReference<Object> pendingCtl;
-    private static volatile float pendingF;
     private static Handler mainHandler;
-    private static final Runnable APPLY = new Runnable() {
-        @Override
-        public void run() {
-            WeakReference<Object> r = pendingCtl;
-            handle(r == null ? null : r.get(), pendingF);
-        }
-    };
+
+    private static Handler mh() {
+        if (mainHandler == null) mainHandler = new Handler(Looper.getMainLooper());
+        return mainHandler;
+    }
+
+    // ---------------------------------------------------------------- avisos de PinBackdrop
 
     /** Lo llama PinBackdrop tras intentar el hook de la fracción. */
     static void hookInstalled(boolean ok) {
         try {
-            com.icehome.up.telon.Log.i(ok ? "ficha de cristal: hook instalado"
-                    : "ficha de cristal: sin hook (no está setBouncerShowingFraction$default)");
+            com.icehome.up.telon.Log.i(ok ? "ficha de cristal: hook de la fracción instalado"
+                    : "ficha de cristal: sin hook de la fracción (no está setBouncerShowingFraction$default)");
         } catch (Throwable ignored) {
         }
     }
 
-    /** Llamado desde el hook en cada cambio de fracción. Barato cuando está apagada. */
+    /** Última fracción del bouncer (0 = pantalla de bloqueo, 1 = teclado PIN a la vista). */
+    private static volatile float lastFrac;
+
+    /**
+     * Cada cambio de fracción del bouncer. Solo sirve para saber cuándo el teclado ya está a la
+     * vista (o se ha cerrado): la ficha la mueve el dedo, nunca la fracción (antes sí, y la ficha
+     * salía también al cerrar las notificaciones).
+     */
     static void onFraction(Object controller, float f) {
         try {
-            float prevFrac = lastFrac;
-            lastFrac = f;                                               // la usa el gesto del dedo para saber si el PIN ya está a la vista
-            if (prevFrac < 0.5f && f >= 0.5f) PinGlass.bouncerShown();  // las teclas entran con rebote
-            boolean on = enabled && PinGlass.enabled && Build.VERSION.SDK_INT >= 33;
-            if (!on && !shown) return;
+            float prev = lastFrac;
+            lastFrac = f;
+            if (prev < 0.5f && f >= 0.5f) PinGlass.bouncerShown();      // las teclas entran
+            if (state == IDLE) return;
             if (Looper.myLooper() == Looper.getMainLooper()) {
-                handle(controller, on ? f : 0f);
+                fractionChanged();
             } else {
-                pendingCtl = new WeakReference<>(controller);
-                pendingF = on ? f : 0f;
-                if (mainHandler == null) mainHandler = new Handler(Looper.getMainLooper());
-                mainHandler.removeCallbacks(APPLY);
-                mainHandler.post(APPLY);
+                mh().post(FRACTION);
             }
         } catch (Throwable t) {
             com.icehome.up.telon.Log.e("ficha de cristal (fracción)", t);
         }
     }
 
-    /** Hilo principal. */
-    private static void handle(Object controller, float f) {
+    private static final Runnable FRACTION = new Runnable() {
+        @Override
+        public void run() {
+            fractionChanged();
+        }
+    };
+
+    /** Hilo principal. Si el teclado se ha cerrado mientras esperábamos, todo a su sitio. */
+    private static void fractionChanged() {
         try {
-            // El teclado PIN se ha cerrado y nadie maneja ya el contenido: que vuelva a su sitio.
-            if (f <= 0.01f && moverSet && !owned && !tracking && !releasing) restoreMover();
-            long now = SystemClock.uptimeMillis();
-            if (now - lastCall > 1500) {                                // gesto nuevo
-                gMin = gMax = f;
-                since = now;
-            }
-            lastCall = now;
-            if (f < gMin) gMin = f;
-            if (f > gMax) gMax = f;
-
-            View root = rootOf(controller);
-            if (root == null) return;
-            rootRef = new WeakReference<>(root);                        // para el gancho de reserva del toque
-            // Si el dedo (o su animación) manda, la fracción del sistema no toca la ficha: HyperOS
-            // la salta casi de 0 a 1 y la ficha apenas se vería.
-            if (owned) return;
-            Sheet s = sheetFor(root, f > 0.01f);
-            if (s == null) return;
-            s.setEdge(root, root.getHeight() * (1f - f));
-            shown = s.visible();
-
-            if ((f <= 0.01f || f >= 0.99f) && gMax - gMin > 0.02f) {   // fin del gesto: una línea
-                com.icehome.up.telon.Log.i("ficha de cristal: f " + gMin + "→" + gMax + ", vista "
-                        + root.getClass().getName() + " " + root.getWidth() + "x" + root.getHeight());
-                gMin = gMax = f;
+            if ((state == HOLD || state == FADE) && lastFrac <= 0.01f && SystemClock.uptimeMillis() - holdAt > 300) {
+                reset("el teclado se cerró");
+            } else if (card != null) {
+                card.invalidateSelf();                                  // el velo depende de la fracción
             }
         } catch (Throwable t) {
-            com.icehome.up.telon.Log.e("ficha de cristal", t);
+            com.icehome.up.telon.Log.e("ficha de cristal (fracción)", t);
         }
     }
 
-    /** La ficha de esa raíz; si no existe y {@code create}, la crea y la mete en el overlay. */
-    private static Sheet sheetFor(View root, boolean create) {
-        Sheet s = SHEETS.get(root);
-        if (s == null && create) {
-            s = new Sheet(root);
-            root.getOverlay().add(s);
-            SHEETS.put(root, s);
-        }
-        return s;
-    }
+    // ---------------------------------------------------------------- el dedo
 
-    // ---------------------------------------------------------------- el dedo manda
-
-    // Estado del gesto del dedo (solo hilo principal: dispatchTouchEvent corre ahí).
-    private static volatile float lastFrac;                             // última fracción conocida del bouncer
-    private static boolean tracking;                                    // DOWN aceptado
-    private static boolean fingerOn;                                    // el gesto ya pasó el umbral de 8 dp
-    private static boolean owned;                                       // dedo o animación propia manejan la ficha
-    private static float y0, x0, dyMax;
+    private static boolean tracking;                                    // DOWN aceptado, aún sin decidir si es nuestro
+    private static float y0, x0;
     private static KeyguardManager kgm;
     private static VelocityTracker vt;                                  // uno solo, reutilizado
-    private static WeakReference<View> rootRef;                         // raíz conocida (para el gancho de reserva)
-    private static volatile boolean fallbackHook;                       // el gancho está en ViewGroup: solo vale para rootRef
-    private static final ValueAnimator ANIM = ValueAnimator.ofFloat(0f, 1f);   // un solo animador reutilizado
-    private static float animFrom, animTo;
-    private static float animV0;                                         // velocidad del borde al soltar (px/s; negativa = hacia arriba)
-    private static boolean animEnding;                                   // ya se pidió terminar (el muelle se asentó)
-    private static WeakReference<View> animRoot;
-    private static boolean animInit;
+    private static volatile boolean fallbackHook;                       // el gancho está en ViewGroup: solo vale para la raíz conocida
 
     /** El gancho del toque se instaló sobre ViewGroup: solo debe actuar en la raíz conocida. */
     static void setFallbackHook(boolean on) {
@@ -200,99 +163,8 @@ public final class LockSheet {
     }
 
     /**
-     * Muelle amortiguado (como los de iOS): cuánto le falta al borde para llegar a su destino a
-     * los {@code t} segundos de soltar, partiendo de {@code x0} px de distancia y con la velocidad
-     * del dedo {@code v0} (px/s). Fórmula cerrada del oscilador subamortiguado:
-     * x(t) = e^(-ζωt)·(x0·cos(ωd·t) + (v0 + ζω·x0)/ωd · sin(ωd·t)), con ωd = ω·√(1-ζ²).
-     * Respuesta 0,38 s (ω = 2π/0,38). Con ζ < 1 se pasa un poco y vuelve: el «rebote» de la ficha.
-     */
-    private static float spring(float x0, float v0, float t, float zeta) {
-        double w = 2.0 * Math.PI / SPRING_RESPONSE;
-        double wd = w * Math.sqrt(1.0 - zeta * zeta);
-        double e = Math.exp(-zeta * w * t);
-        return (float) (e * (x0 * Math.cos(wd * t) + (v0 + zeta * w * x0) / wd * Math.sin(wd * t)));
-    }
-
-    /** Segundos que tarda el muelle en hacer casi todo el camino. */
-    private static final float SPRING_RESPONSE = 0.38f;
-    /** Amortiguación: subiendo casi sin rebote; volviendo abajo, un rebote pequeño que se nota. */
-    private static final float ZETA_UP = 0.86f, ZETA_DOWN = 0.72f;
-
-    private static void initAnim() {
-        animInit = true;
-        // Duración de sobra: el muelle termina antes él solo, cuando se asienta (ver abajo).
-        ANIM.setDuration(1500);
-        ANIM.setInterpolator(new LinearInterpolator());
-        ANIM.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-            @Override
-            public void onAnimationUpdate(ValueAnimator va) {
-                try {
-                    View root = animRoot == null ? null : animRoot.get();
-                    if (root == null) return;
-                    Sheet s = SHEETS.get(root);
-                    if (s == null) return;
-                    float h = root.getHeight();
-                    float t = va.getCurrentPlayTime() / 1000f;
-                    float x0 = animFrom - animTo;
-                    float zeta = animTo <= 0f ? ZETA_UP : ZETA_DOWN;
-                    float x = spring(x0, animV0, t, zeta);
-                    // Velocidad aproximada (8 ms antes) para saber si ya está quieto.
-                    float v = (x - spring(x0, animV0, Math.max(0f, t - 0.008f), zeta)) / 0.008f;
-                    // El borde no puede salirse de la pantalla: el rebote se ve en el otro sentido.
-                    float e = Math.max(0f, Math.min(h, animTo + x));
-                    s.setEdge(root, e);
-                    shown = s.visible();
-                    // Hacia arriba el contenido se desvanece según lo que falta; de vuelta, solo baja.
-                    float left = Math.abs(x0) < 1f ? 0f : Math.max(0f, Math.min(1f, Math.abs(x) / Math.abs(x0)));
-                    moveContent(h - e, animTo <= 0f ? left : 1f);
-                    // Asentado: menos de medio píxel y casi sin velocidad. Se termina fuera de este
-                    // listener (terminar un animador desde su propio fotograma no es seguro).
-                    if (!animEnding && t > 0.05f && Math.abs(x) < 0.5f && Math.abs(v) < 30f) {
-                        animEnding = true;
-                        mh().post(ANIM_END);
-                    }
-                } catch (Throwable t) {
-                    com.icehome.up.telon.Log.e("ficha de cristal (animación)", t);
-                }
-            }
-        });
-        ANIM.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator a) {
-                // También salta al cancelar; quien cancela pone después su propio estado.
-                owned = false;
-                try {
-                    if (moverSet && animTo <= 0f && !tracking) {
-                        // Subió del todo: el contenido espera oculto a que el PIN cubra la pantalla
-                        // (o 600 ms como mucho) y entonces vuelve a su sitio sin que se note.
-                        releasing = true;
-                        releaseAt = SystemClock.uptimeMillis();
-                        mh().postDelayed(RELEASE_CHECK, 40);
-                    } else {
-                        restoreMover();
-                    }
-                } catch (Throwable t) {
-                    com.icehome.up.telon.Log.e("ficha de cristal (fin de animación)", t);
-                }
-            }
-        });
-    }
-
-    private static final Runnable ANIM_END = new Runnable() {
-        @Override
-        public void run() {
-            try {
-                if (ANIM.isRunning()) ANIM.end();
-            } catch (Throwable t) {
-                com.icehome.up.telon.Log.e("ficha de cristal (fin del muelle)", t);
-            }
-        }
-    };
-
-    /**
-     * Observa el toque de la ventana del panel (solo lee, nunca lo consume ni lo cambia). El dedo
-     * sube la ficha: el borde inferior va en {@code H - dy}. Al soltar se anima hasta arriba o de
-     * vuelta según la distancia y la velocidad. Nunca lanza.
+     * Observa el toque de la ventana del panel (solo lee: nunca lo consume ni lo cambia).
+     * Hilo principal. Nunca lanza.
      */
     static void onTouch(Object self, MotionEvent e) {
         try {
@@ -303,138 +175,278 @@ public final class LockSheet {
             if (root == null) root = v;
             int act = e.getActionMasked();
             if (act == MotionEvent.ACTION_DOWN) {
-                restoreMover();                                         // nunca debe quedarse desplazado de un gesto anterior
-                tracking = false;
-                fingerOn = false;
-                if (!enabled || !PinGlass.enabled || Build.VERSION.SDK_INT < 33 || !root.isAttachedToWindow()) return;
-                if (kgm == null) kgm = v.getContext().getSystemService(KeyguardManager.class);
-                // Solo en la pantalla de bloqueo y con el PIN aún sin asomar.
-                if (kgm == null || !kgm.isKeyguardLocked() || lastFrac >= 0.5f) return;
-                if (root.getHeight() <= 0) return;
-                if (ANIM.isRunning()) {
-                    // Cancelar deja la ficha donde estuviera a mitad de camino y, como ya no la
-                    // anima nadie, se quedaría pintada ahí. Se lleva antes al destino de la animación.
-                    ANIM.cancel();
-                    try {
-                        View ar = animRoot == null ? null : animRoot.get();
-                        Sheet as = ar == null ? null : SHEETS.get(ar);
-                        if (as != null) {
-                            as.setEdge(ar, animTo);
-                            shown = as.visible();
-                        }
-                    } catch (Throwable t) {
-                        com.icehome.up.telon.Log.e("ficha de cristal (cancelar animación)", t);
-                    }
-                }
-                owned = false;
-                // Gesto nuevo: la captura de fondo no puede ser anterior a este toque.
-                since = SystemClock.uptimeMillis();
-                if (vt == null) vt = VelocityTracker.obtain();
-                vt.clear();
-                vt.addMovement(e);
-                tracking = true;
-                x0 = e.getRawX();
-                y0 = e.getRawY();
-                dyMax = 0f;
-                rootRef = new WeakReference<>(root);
+                down(root, e);
                 return;
             }
             if (!tracking) return;
             if (vt != null) vt.addMovement(e);
-            float h = root.getHeight();
             if (act == MotionEvent.ACTION_MOVE) {
-                float dy = y0 - e.getRawY();
-                if (!fingerOn) {
-                    float dp = root.getResources().getDisplayMetrics().density;
-                    // Empieza al pasar 8 dp hacia arriba y más vertical que horizontal (así no
-                    // se mezcla con los deslizamientos laterales de la pantalla de bloqueo).
-                    if (dy <= 8f * dp || dy <= Math.abs(e.getRawX() - x0)) return;
-                    fingerOn = true;
-                    owned = true;
-                    beginMove(root);
-                }
-                if (dy > dyMax) dyMax = dy;
-                Sheet s = sheetFor(root, true);
-                if (s == null) return;
-                float ed = Math.max(0f, Math.min(h, h - dy));
-                s.setEdge(root, ed);
-                shown = s.visible();
-                moveContent(h - ed, 1f);                                // el contenido sube lo mismo que el borde
+                move(root, e);
             } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                tracking = false;
-                if (!fingerOn) return;
-                fingerOn = false;
-                float dy = y0 - e.getRawY();
-                float vy = 0f;
-                if (vt != null) {
-                    vt.computeCurrentVelocity(1000);
-                    vy = -vt.getYVelocity();                            // positivo = hacia arriba
-                }
-                boolean up = dy > 0.18f * h || vy > 1000f;
-                Sheet s = sheetFor(root, false);
-                float from = Math.max(0f, Math.min(h, h - dy));
-                if (s == null) {
-                    owned = false;
-                    restoreMover();
-                    return;
-                }
-                if (!animInit) initAnim();
-                animFrom = from;
-                animTo = up ? 0f : h;
-                // La velocidad del dedo pasa al muelle (el borde baja cuando el dedo sube: signo -).
-                animV0 = Math.max(-9000f, Math.min(9000f, -vy));
-                animEnding = false;
-                mh().removeCallbacks(ANIM_END);
-                animRoot = new WeakReference<>(root);
-                owned = true;                                           // la animación manda hasta que termine
-                ANIM.start();
-                com.icehome.up.telon.Log.i("ficha de cristal: dedo dy max=" + Math.round(dyMax)
-                        + " px, fin=" + (up ? "arriba" : "abajo"));
+                up(root, act == MotionEvent.ACTION_CANCEL);
             }
         } catch (Throwable t) {
-            owned = false;
             com.icehome.up.telon.Log.e("ficha de cristal (toque)", t);
+            reset("fallo");
         }
+    }
+
+    private static void down(View root, MotionEvent e) {
+        tracking = false;
+        // Con el teclado ya a la vista (o yendo a él) el toque es para las teclas: no se toca nada.
+        if (state == HOLD || state == FADE) return;
+        if (state == SETTLE && springTarget > 0f) return;               // subiendo: que termine
+        if (state == DRAG) reset("toque nuevo sin soltar el anterior");
+        if (!enabled || !PinGlass.enabled || Build.VERSION.SDK_INT < 33 || !root.isAttachedToWindow()) return;
+        if (root.getHeight() <= 0) return;
+        if (kgm == null) kgm = root.getContext().getSystemService(KeyguardManager.class);
+        if (kgm == null || !kgm.isKeyguardLocked() || lastFrac >= 0.5f) return;
+        rootRef = new WeakReference<>(root);
+        card = Card.attach(root);
+        Wall.request(root);                                             // la foto del fondo, ya
+        if (vt == null) vt = VelocityTracker.obtain();
+        vt.clear();
+        vt.addMovement(e);
+        x0 = e.getRawX();
+        tracking = true;
+        if (state == SETTLE) {
+            // La ficha estaba bajando: se coge al vuelo, donde esté (sin saltos).
+            stopSpring();
+            y0 = e.getRawY() + lift;
+            state = DRAG;
+            return;
+        }
+        y0 = e.getRawY();
+    }
+
+    private static void move(View root, MotionEvent e) {
+        float h = root.getHeight();
+        float dy = y0 - e.getRawY();
+        if (state != DRAG) {
+            float dp = root.getResources().getDisplayMetrics().density;
+            // Empieza al pasar 8 dp hacia arriba y más en vertical que en horizontal (así no se
+            // mezcla con los deslizamientos laterales de la pantalla de bloqueo).
+            if (dy <= 8f * dp || dy <= Math.abs(e.getRawX() - x0)) return;
+            state = DRAG;
+            beginMove(root);
+        }
+        setLift(Math.max(0f, Math.min(h, dy)), h);
+    }
+
+    private static void up(View root, boolean cancel) {
+        tracking = false;
+        if (state != DRAG) return;
+        float h = root.getHeight();
+        float vy = 0f;
+        if (vt != null) {
+            vt.computeCurrentVelocity(1000);
+            vy = -vt.getYVelocity();                                    // positivo = hacia arriba
+        }
+        // Arriba si ha subido casi una quinta parte o se lanzó hacia arriba; un lanzamiento claro
+        // hacia abajo siempre la devuelve.
+        boolean upward = !cancel && vy > -500f && (lift > 0.18f * h || vy > 1000f);
+        com.icehome.up.telon.Log.i("ficha de cristal: suelta en " + Math.round(lift) + " px, v=" + Math.round(vy)
+                + " px/s, va " + (upward ? "arriba" : "abajo"));
+        spring(upward ? h : 0f, vy);
+    }
+
+    /** Pone la ficha y el contenido a la altura {@code l}. */
+    private static void setLift(float l, float h) {
+        lift = l;
+        if (card != null) card.invalidateSelf();
+        // Subiendo hacia el teclado, el contenido se desvanece en el último tramo (el teclado lo
+        // tapará); en el resto del camino va entero y pegado a la ficha.
+        float a = 1f;
+        if (state == SETTLE && springTarget > 0f) a = Math.max(0f, Math.min(1f, (h - l) / (0.3f * h)));
+        moveContent(l, a);
+    }
+
+    // ---------------------------------------------------------------- el muelle
+
+    /** Segundos que tarda el muelle en hacer casi todo el camino (como los de iOS). */
+    private static final float RESPONSE = 0.4f;
+    /** Amortiguación: subiendo, casi sin rebote; volviendo abajo, un rebote pequeño. */
+    private static final float ZETA_UP = 0.88f, ZETA_DOWN = 0.74f;
+
+    private static final ValueAnimator SPRING = ValueAnimator.ofFloat(0f, 1f);
+    private static boolean springInit;
+    private static float springFrom, springTarget, springV0;
+    private static boolean springDone;
+
+    /**
+     * Muelle amortiguado, fórmula cerrada. Devuelve lo que le falta para llegar a los {@code t} s:
+     * x(t) = e^(-ζωt)·(x0·cos(ωd·t) + (v0 + ζω·x0)/ωd·sin(ωd·t)), con ω = 2π/respuesta y
+     * ωd = ω·√(1-ζ²). x0 = distancia inicial; v0 = su velocidad inicial (px/s).
+     */
+    private static float springAt(float x0, float v0, float t, float zeta) {
+        double w = 2.0 * Math.PI / RESPONSE;
+        double wd = w * Math.sqrt(1.0 - zeta * zeta);
+        double e = Math.exp(-zeta * w * t);
+        return (float) (e * (x0 * Math.cos(wd * t) + (v0 + zeta * w * x0) / wd * Math.sin(wd * t)));
+    }
+
+    /** Lleva la ficha a {@code target} (0 o H) con un muelle que parte con la velocidad del dedo. */
+    private static void spring(float target, float fingerV) {
+        if (!springInit) {
+            springInit = true;
+            SPRING.setDuration(2000);                                   // de sobra: termina él solo al asentarse
+            SPRING.setInterpolator(new LinearInterpolator());
+            SPRING.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator va) {
+                    try {
+                        View root = rootRef == null ? null : rootRef.get();
+                        if (root == null || state != SETTLE) return;
+                        float h = root.getHeight();
+                        float t = va.getCurrentPlayTime() / 1000f;
+                        float zeta = springTarget > 0f ? ZETA_UP : ZETA_DOWN;
+                        float x0 = springFrom - springTarget;
+                        float x = springAt(x0, springV0, t, zeta);
+                        float v = (x - springAt(x0, springV0, Math.max(0f, t - 0.008f), zeta)) / 0.008f;
+                        // El rebote no puede sacar la ficha de la pantalla: se recorta.
+                        setLift(Math.max(0f, Math.min(h, springTarget + x)), h);
+                        if (!springDone && t > 0.05f && Math.abs(x) < 0.5f && Math.abs(v) < 30f) {
+                            springDone = true;
+                            mh().post(SPRING_DONE);                     // terminar fuera de su propio fotograma
+                        }
+                    } catch (Throwable t) {
+                        com.icehome.up.telon.Log.e("ficha de cristal (muelle)", t);
+                    }
+                }
+            });
+        }
+        stopSpring();
+        springFrom = lift;
+        springTarget = target;
+        // x = lift - destino, así que su velocidad es la de la ficha: la del dedo (positiva hacia arriba).
+        springV0 = Math.max(-9000f, Math.min(9000f, fingerV));
+        springDone = false;
+        state = SETTLE;
+        SPRING.start();
+    }
+
+    private static void stopSpring() {
+        mh().removeCallbacks(SPRING_DONE);
+        if (SPRING.isRunning()) SPRING.cancel();
+    }
+
+    private static final Runnable SPRING_DONE = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (SPRING.isRunning()) SPRING.cancel();
+                View root = rootRef == null ? null : rootRef.get();
+                if (root == null) {
+                    reset("sin ventana");
+                    return;
+                }
+                if (springTarget > 0f) {
+                    setLift(root.getHeight(), root.getHeight());
+                    state = HOLD;
+                    holdAt = SystemClock.uptimeMillis();
+                    mh().postDelayed(HOLD_CHECK, 30);
+                } else {
+                    reset(null);                                        // de vuelta abajo: reposo
+                }
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("ficha de cristal (fin del muelle)", t);
+                reset("fallo");
+            }
+        }
+    };
+
+    // ---------------------------------------------------------------- espera y fundido
+
+    private static long holdAt;
+    private static final long HOLD_MAX = 700;                           // si HyperOS no abre el PIN en este tiempo, se vuelve
+
+    private static final Runnable HOLD_CHECK = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (state != HOLD) return;
+                if (lastFrac >= 0.99f) {
+                    fadeOut();
+                } else if (SystemClock.uptimeMillis() - holdAt > HOLD_MAX && lastFrac < 0.5f) {
+                    // HyperOS ha decidido no enseñar el teclado: la ficha baja a su sitio.
+                    com.icehome.up.telon.Log.i("ficha de cristal: HyperOS no abrió el PIN, vuelve abajo");
+                    spring(0f, 0f);
+                } else if (SystemClock.uptimeMillis() - holdAt > 3000) {
+                    reset("el teclado no termina de aparecer");
+                } else {
+                    mh().postDelayed(this, 30);
+                }
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("ficha de cristal (espera)", t);
+                reset("fallo");
+            }
+        }
+    };
+
+    private static final ValueAnimator FADE_ANIM = ValueAnimator.ofFloat(1f, 0f);
+    private static boolean fadeInit;
+    private static float fadeAlpha = 1f;
+
+    /** El teclado ya tapa la pantalla: lo nuestro se desvanece y todo vuelve a su sitio. */
+    private static void fadeOut() {
+        if (!fadeInit) {
+            fadeInit = true;
+            FADE_ANIM.setDuration(220);
+            FADE_ANIM.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator va) {
+                    fadeAlpha = (Float) va.getAnimatedValue();
+                    if (card != null) card.invalidateSelf();
+                }
+            });
+            FADE_ANIM.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator a) {
+                    if (state == FADE) reset(null);
+                }
+            });
+        }
+        state = FADE;
+        // El contenido ya está oculto bajo el teclado: puede volver a su sitio sin que se vea.
+        restoreMover();
+        FADE_ANIM.start();
+    }
+
+    /** Vuelta al reposo desde cualquier estado. {@code why} != null se anota en el registro. */
+    private static void reset(String why) {
+        try {
+            mh().removeCallbacks(HOLD_CHECK);
+            stopSpring();
+            if (FADE_ANIM.isRunning()) {
+                state = IDLE;                                           // su onAnimationEnd ya no hará nada
+                FADE_ANIM.cancel();
+            }
+        } catch (Throwable ignored) {
+        }
+        state = IDLE;
+        tracking = false;
+        lift = 0f;
+        fadeAlpha = 1f;
+        restoreMover();
+        if (card != null) card.invalidateSelf();
+        if (why != null) com.icehome.up.telon.Log.i("ficha de cristal: reposo (" + why + ")");
     }
 
     // ---------------------------------------------------------------- el contenido sube con la ficha
 
     private static WeakReference<View> moverRef;                        // contenedor movido (débil)
     private static float moverBaseY, moverBaseA, moverOurY, moverOurA;
-    private static boolean moverSet;                                    // hemos escrito la translación
-    private static boolean alphaSet;                                    // y también la opacidad
-    private static boolean releasing;                                   // esperando a que el PIN cubra la pantalla
-    private static long releaseAt;
+    private static boolean moverSet, alphaSet;
     private static boolean moverNoted, recvOn;
 
-    private static Handler mh() {
-        if (mainHandler == null) mainHandler = new Handler(Looper.getMainLooper());
-        return mainHandler;
-    }
-
-    /** Cada 40 ms tras subir del todo: cuando el bouncer ya se ve (o pasan 600 ms) se restaura. */
-    private static final Runnable RELEASE_CHECK = new Runnable() {
-        @Override
-        public void run() {
-            try {
-                if (!releasing) return;
-                if (lastFrac >= 0.99f || SystemClock.uptimeMillis() - releaseAt >= 600) restoreMover();
-                else mh().postDelayed(this, 40);
-            } catch (Throwable t) {
-                releasing = false;
-                com.icehome.up.telon.Log.e("ficha de cristal (restaurar reloj)", t);
-            }
-        }
-    };
-
-    /** Pantalla apagada o desbloqueada: pase lo que pase, el contenido vuelve a su base. */
+    /** Pantalla apagada o desbloqueada: pase lo que pase, todo vuelve al reposo. */
     private static final BroadcastReceiver RECV = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
             try {
-                restoreMover();
+                if (state != IDLE) reset(i.getAction());
             } catch (Throwable t) {
-                com.icehome.up.telon.Log.e("ficha de cristal (restaurar reloj, aviso)", t);
+                com.icehome.up.telon.Log.e("ficha de cristal (aviso)", t);
             }
         }
     };
@@ -456,7 +468,7 @@ public final class LockSheet {
     /**
      * El contenedor a mover: parte de la vista del reloj y sube por los padres mientras el subárbol
      * no tenga el teclado (si se moviera el bouncer, el PIN se iría con el reloj) y sin llegar a la
-     * raíz de la ventana. Así entran también la fecha y lo que vaya con el reloj.
+     * raíz de la ventana. Así entran también la fecha, las notificaciones y lo que vaya con el reloj.
      */
     private static View findMover(View root) {
         View c = LockClock.clockContainer();
@@ -464,17 +476,23 @@ public final class LockSheet {
         View best = c;
         for (Object p = c.getParent(); p instanceof View; p = ((View) p).getParent()) {
             View pv = (View) p;
-            if (pv == root || pv.getParent() == null || !(pv.getParent() instanceof View)) break;   // la raíz no se mueve
+            if (pv == root || pv.getParent() == null || !(pv.getParent() instanceof View)) break;
             if (holdsPin(pv, 0)) break;
             best = pv;
         }
         return best;
     }
 
-    /** Empieza el gesto del dedo: elige el contenedor y guarda su base (no se acumula nada). */
+    /** Empieza el arrastre: elige el contenedor y guarda su base (no se acumula nada). */
     private static void beginMove(View root) {
         try {
             restoreMover();
+            if (!recvOn) {
+                recvOn = true;                                          // una sola vez; el receptor no retiene ninguna vista
+                IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+                f.addAction(Intent.ACTION_USER_PRESENT);
+                root.getContext().registerReceiver(RECV, f, Context.RECEIVER_NOT_EXPORTED);
+            }
             if (!moveClock) return;
             View m = findMover(root);
             if (m == null) {
@@ -493,12 +511,6 @@ public final class LockSheet {
                 moverNoted = true;
                 com.icehome.up.telon.Log.i("ficha de cristal: muevo " + m.getClass().getName() + " "
                         + m.getWidth() + "x" + m.getHeight());
-            }
-            if (!recvOn) {
-                recvOn = true;                                          // una sola vez; el receptor no retiene ninguna vista
-                IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF);
-                f.addAction(Intent.ACTION_USER_PRESENT);
-                m.getContext().registerReceiver(RECV, f, Context.RECEIVER_NOT_EXPORTED);
             }
         } catch (Throwable t) {
             com.icehome.up.telon.Log.e("ficha de cristal (mover contenido)", t);
@@ -529,8 +541,6 @@ public final class LockSheet {
      */
     private static void restoreMover() {
         try {
-            releasing = false;
-            mh().removeCallbacks(RELEASE_CHECK);
             View m = moverRef == null ? null : moverRef.get();
             if (m != null && moverSet) {
                 if (Math.abs(m.getTranslationY() - moverOurY) <= 0.5f) m.setTranslationY(moverBaseY);
@@ -545,202 +555,211 @@ public final class LockSheet {
         }
     }
 
-    /** La raíz de la ventana del panel: por la vista del controlador, o por una tecla del PIN. */
-    private static View rootOf(Object controller) {
-        View v = null;
-        try {
-            v = viewOf(controller);
-        } catch (Throwable t) {
-            com.icehome.up.telon.Log.e("ficha de cristal (vista)", t);
-        }
-        if (v == null) v = PinGlass.anyKey();                           // reserva: la ventana del teclado
-        if (v == null) return null;
-        View root = v.getRootView();
-        return root != null && root.isAttachedToWindow() ? root : null;
-    }
+    // ---------------------------------------------------------------- la foto del fondo
 
-    /** El campo View del controlador ({@code mView} o el primero que haya, también en los padres). */
-    private static View viewOf(Object controller) throws Exception {
-        if (controller == null) return null;
-        if (viewField == null || !viewFieldOwner.isInstance(controller)) {
-            if (viewFieldTried && viewFieldOwner != null && viewFieldOwner.isInstance(controller)) return null;
-            viewFieldTried = true;
-            viewFieldOwner = controller.getClass();
-            viewField = null;
-            Field first = null;
-            for (Class<?> c = controller.getClass(); c != null && c != Object.class && viewField == null; c = c.getSuperclass()) {
-                for (Field f : c.getDeclaredFields()) {
-                    if (Modifier.isStatic(f.getModifiers()) || !View.class.isAssignableFrom(f.getType())) continue;
-                    if (f.getName().equals("mView")) {
-                        viewField = f;
-                        break;
+    /**
+     * El fondo de pantalla nítido de la tarjeta: foto de la pantalla sin la ventana de SystemUI
+     * (Android 14+), a resolución completa. Si sale negra (el fondo lo pinta SystemUI) o no se
+     * puede, el fondo de bloqueo de WallpaperManager. Se hace en un hilo propio al tocar, antes de
+     * que el dedo pase el umbral, y se reutiliza 3 s (con fondos animados, cada gesto trae la suya).
+     */
+    private static final class Wall {
+        static Bitmap bitmap;                                           // software ARGB_8888, px de pantalla (solo hilo principal)
+        private static long at;
+        private static boolean busy;
+        private static Handler worker;
+        private static boolean noted, darkNoted;
+
+        static void request(View root) {
+            long now = SystemClock.uptimeMillis();
+            if (busy || (bitmap != null && now - at < 3000)) return;
+            final SurfaceControl own = CcGlass.surfaceOf(root);
+            Display d = root.getDisplay();
+            final int display = d != null ? d.getDisplayId() : 0;
+            final int w = root.getResources().getDisplayMetrics().widthPixels;
+            final int h = root.getResources().getDisplayMetrics().heightPixels;
+            final Context ctx = root.getContext();
+            busy = true;
+            if (worker == null) {
+                // Desde la semilla: con todas las CPU (ver com.icehome.up.Threads).
+                worker = com.icehome.up.Threads.start("HyperSpring-lockcard", android.os.Process.THREAD_PRIORITY_DISPLAY);
+            }
+            worker.post(new Runnable() {
+                @Override
+                public void run() {
+                    Bitmap out = null;
+                    String src = "captura";
+                    try {
+                        if (Build.VERSION.SDK_INT >= 34 && own != null) {
+                            Bitmap shot = CcGlass.screenshot(display, own, 1f);
+                            if (shot != null) {
+                                // Copia en memoria normal: una de hardware no se puede leer
+                                // (LockClock.dark) y algunos drivers la muestrean mal en un shader.
+                                out = shot.getConfig() == Bitmap.Config.HARDWARE ? shot.copy(Bitmap.Config.ARGB_8888, false) : shot;
+                                if (out != null && LockClock.dark(out)) {
+                                    if (!darkNoted) {
+                                        darkNoted = true;
+                                        com.icehome.up.telon.Log.i("ficha de cristal: la captura sale negra (el fondo lo pinta SystemUI), uso el fondo de bloqueo");
+                                    }
+                                    out = null;
+                                }
+                            }
+                        }
+                    } catch (Throwable t) {
+                        com.icehome.up.telon.Log.e("ficha de cristal: captura del fondo", t);
                     }
-                    if (first == null) first = f;
+                    if (out == null) {
+                        src = "fondo de bloqueo";
+                        try {
+                            out = LockClock.lockWallpaper(ctx, w, h);
+                        } catch (Throwable t) {
+                            com.icehome.up.telon.Log.e("ficha de cristal: fondo de bloqueo", t);
+                        }
+                    }
+                    final Bitmap b = out;
+                    final String from = src;
+                    mh().post(new Runnable() {
+                        @Override
+                        public void run() {
+                            busy = false;
+                            if (b == null) return;
+                            bitmap = b;
+                            at = SystemClock.uptimeMillis();
+                            if (!noted) {
+                                noted = true;
+                                com.icehome.up.telon.Log.i("ficha de cristal: fondo " + b.getWidth() + "x" + b.getHeight() + " (" + from + ")");
+                            }
+                            if (card != null) card.invalidateSelf();
+                        }
+                    });
                 }
-            }
-            if (viewField == null) viewField = first;
-            if (viewField != null) {
-                viewField.setAccessible(true);
-                com.icehome.up.telon.Log.i("ficha de cristal: vista del panel en el campo " + viewField.getName());
-            } else {
-                com.icehome.up.telon.Log.i("ficha de cristal: el controlador no tiene campo View (se usa una tecla del PIN)");
-            }
+            });
         }
-        if (viewField == null) return null;
-        Object o = viewField.get(controller);
-        return o instanceof View ? (View) o : null;
     }
 
     // ---------------------------------------------------------------- el dibujo
 
-    /** Ancho (dp) de la banda de cristal grueso del canto de la ficha. */
-    private static final float BAND_DP = 48f;
+    /**
+     * La tarjeta con su canto de cristal, en AGSL. Para cada píxel de la pantalla:
+     * <ul>
+     *   <li>fuera de la tarjeta (debajo de su borde), transparente: se ve lo descubierto;</li>
+     *   <li>dentro, el fondo de la tarjeta subido {@code lift} px;</li>
+     *   <li>en la franja del canto ({@code bevel} px desde el borde), el fondo se toma desplazado
+     *       hacia dentro {@code refr·x²} (x = 0 al empezar la franja, 1 en el filo): el contenido se
+     *       comprime y se curva hacia el borde, como en el canto de un cristal grueso. Con
+     *       refr < bevel/2 la imagen nunca se da la vuelta (con un bisel circular, pegado al filo
+     *       se veía como en un espejo). Rojo y azul se desplazan distinto ({@code chroma}): la
+     *       aberración cromática de un prisma;</li>
+     *   <li>un filo de luz fino en el borde, más fuerte abajo, donde da la luz.</li>
+     * </ul>
+     */
+    static final String CARD =
+            "uniform shader img;\n"
+            + "uniform float2 size;\n"
+            + "uniform float radius;\n"
+            + "uniform float lift;\n"
+            + "uniform float bevel;\n"
+            + "uniform float refr;\n"
+            + "uniform float chroma;\n"
+            + "uniform float rim;\n"
+            + "uniform float alpha;\n"
+            + "float sdRR(float2 p, float2 hs, float r) {\n"
+            + "  float2 q = abs(p) - hs + r;\n"
+            + "  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
+            + "}\n"
+            + "half4 main(float2 xy) {\n"
+            + "  float2 q = float2(xy.x, xy.y + lift);\n"
+            + "  float2 hs = size * 0.5;\n"
+            + "  float2 p = q - hs;\n"
+            + "  float sd = sdRR(p, hs, radius);\n"
+            + "  if (sd > 0.5) return half4(0.0);\n"
+            + "  float cov = clamp(0.5 - sd, 0.0, 1.0);\n"
+            + "  float d = -sd;\n"
+            + "  half3 col;\n"
+            + "  if (d >= bevel) {\n"
+            + "    col = img.eval(q).rgb;\n"
+            + "  } else {\n"
+            + "    float2 qn = abs(p) - hs + radius;\n"
+            + "    float2 n = (qn.x > 0.0 && qn.y > 0.0) ? sign(p) * normalize(qn)\n"
+            + "        : (qn.x > qn.y ? float2(sign(p.x), 0.0) : float2(0.0, sign(p.y)));\n"
+            + "    float x = 1.0 - max(d, 0.0) / bevel;\n"
+            + "    float k = x * x;\n"
+            + "    float2 off = -n * refr * k;\n"
+            + "    col.r = img.eval(q + off * (1.0 + chroma)).r;\n"
+            + "    col.g = img.eval(q + off).g;\n"
+            + "    col.b = img.eval(q + off * (1.0 - chroma)).b;\n"
+            + "    col = mix(col, half3(1.0), half(0.08 * k));\n"
+            + "    float line = 1.0 - smoothstep(0.75, 2.25, d);\n"
+            + "    float lit = 0.45 + 0.55 * max(n.y, 0.0);\n"
+            + "    col = mix(col, half3(1.0), half(clamp(line * rim * lit, 0.0, 1.0)));\n"
+            + "  }\n"
+            + "  return half4(col * half(alpha), half(alpha)) * half(cov);\n"
+            + "}\n";
 
-    /** La ficha: un Drawable en el overlay de la raíz. Todo reutilizado entre fotogramas. */
-    private static final class Sheet extends Drawable {
-        private final WeakReference<View> rootRef;
+    /** Ancho del canto de cristal (dp) y cuánto dobla el contenido justo en el filo (dp, < la mitad del canto). */
+    private static final float BEVEL_DP = 30f, REFR_DP = 14f;
+    /** Separación de colores del canto (0 = ninguna): en el filo, rojo y azul ±1,4 dp. */
+    private static final float CHROMA = 0.10f;
+    /** Alto de la sombra bajo el borde (dp). */
+    private static final float SHADOW_DP = 28f;
+
+    /** La ficha: Drawable de fondo de la ventana del panel. No retiene la ventana. */
+    private static final class Card extends Drawable {
+        private static final WeakHashMap<View, Card> CARDS = new WeakHashMap<>();
+        private static boolean placeNoted;
+        private static final int[] LOC = new int[2];
+
         private final float dp;
-        private float edge = Float.NaN, level;                          // borde inferior en px (0 = arriba del todo, H = en reposo) y opacidad (0..1)
-        private int w, h;
-        private float r, hs;                                            // radio de esquina y alto del shader (h + 2r: la parte de arriba queda fuera)
-
-        // Versión sencilla (sin fondo capturado): trazo blanco y degradado interior.
-        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint grad = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF strokeRect = new RectF(), gradRect = new RectF();
-
-        // Cristal de verdad.
-        // Solo la lente de borde (sin cuerpo teñido: su anillo era el «cuadrado» de bordes duros).
-        // La lente se pinta en una capa y una máscara de alfa (DST_IN) la desvanece hacia dentro
-        // sin ningún escalón; las máscaras se construyen una vez por tamaño, no por fotograma.
-        private final Paint lensPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);   // aro de luz fino del borde exterior
-        private final RectF rimRect = new RectF();
-        // Sombra suave bajo la ficha.
-        private final Paint shadowPaint = new Paint();
-        private float shadowH;
-        // Lo que se descubre debajo de la ficha: el fondo desenfocado y oscurecido, como el del
-        // teclado PIN. Es lo que hace que la ficha se lea como una tarjeta que se levanta: arriba
-        // la pantalla de bloqueo nítida, abajo el cristal esmerilado del bouncer.
-        private final Paint revealPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private float r = -1f;                                          // radio de las esquinas de la pantalla
+        private RuntimeShader shader;
+        private final Paint cardPaint = new Paint();
+        private final Paint plainPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Paint dimPaint = new Paint();
-        private final Matrix revealM = new Matrix();
-        private Bitmap revealWall;
-        // El mismo hueco, pero con el fondo nítido: se pinta primero y el desenfocado encima con
-        // más opacidad cuanto más sube la ficha. Así el desenfoque crece poco a poco, como en iOS.
-        private final Paint sharpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-        private final Matrix sharpM = new Matrix();
-        private Bitmap sharpWall;
-        private final Paint mClear = new Paint(), mLeft = new Paint(), mRight = new Paint(), mBottom = new Paint(),
-                mCornL = new Paint(), mCornR = new Paint();
-        private RuntimeShader lens, body;
-        private final Paint bodyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private GlassLook.Params params;
-        private int glassTune = -1;
-        private Bitmap placedWall;
-        private float placedScale;
+        private final Paint shadowPaint = new Paint();
+        private final Matrix plainM = new Matrix();
+        private Bitmap shaderWall, plainWall, blurWall;
+        private RenderNode blurNode;                                    // el fondo desenfocado, en la GPU
+        private int blurW, blurH;
         private boolean broken;
-        private long lastAsk;
-        private final int[] loc = new int[2];
 
-        Sheet(View root) {
-            rootRef = new WeakReference<>(root);
-            dp = root.getResources().getDisplayMetrics().density;
-            stroke.setStyle(Paint.Style.STROKE);
-            stroke.setStrokeWidth(1.5f * dp);
-            stroke.setColor(0xFFFFFFFF);
-            // Degradado vertical respecto al borde inferior (y = 0 en el borde, negativo hacia arriba):
-            // así la geometría no depende de la fracción y no hay que rehacer nada al moverse.
-            grad.setShader(new LinearGradient(0f, 0f, 0f, -20f * dp, 0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-            rimPaint.setStyle(Paint.Style.STROKE);
-            rimPaint.setStrokeWidth(1.25f * dp);
-            rimPaint.setColor(0xFFFFFFFF);
-            PorterDuffXfermode dstIn = new PorterDuffXfermode(PorterDuff.Mode.DST_IN);
-            Paint[] ms = {mClear, mLeft, mRight, mBottom, mCornL, mCornR};
-            for (Paint m : ms) m.setXfermode(dstIn);                    // la máscara solo multiplica el alfa de la capa
-            mClear.setColor(0x00000000);                                // el interior queda del todo transparente
+        private Card(float dp) {
+            this.dp = dp;
+            // Sombra en coordenadas propias (0 = el borde): se crea una vez y se mueve con el lienzo.
+            shadowPaint.setShader(new LinearGradient(0f, 0f, 0f, SHADOW_DP * dp,
+                    new int[]{0x55000000, 0x1F000000, 0x00000000}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
         }
 
         /**
-         * Máscara de la lente: alfa 1 en el borde exterior de la ficha y 0 en el borde interior de
-         * la banda, con curva smoothstep (varias paradas) para que no haya escalón. Lados y borde
-         * inferior con degradado lineal y las esquinas de abajo con uno radial centrado en el
-         * centro de la esquina. Solo se rehace al cambiar el tamaño.
+         * La ficha de esa raíz, puesta como su fondo. Hilo principal. Si la ventana ya tiene un
+         * fondo propio no se toca (SystemUI podría esperar su tipo) y se devuelve null: entonces
+         * no hay ficha, pero el contenido sigue subiendo con el dedo.
          */
-        private void buildMask() {
-            float band = Math.min(BAND_DP * dp, r);                     // la banda no puede pasar del radio de la esquina
-            int n = 12;
-            int[] cols = new int[n];
-            float[] pos = new float[n];
-            for (int i = 0; i < n; i++) {
-                float t = i / (float) (n - 1);                          // 0 = borde interior, 1 = exterior
-                // Alfa 1 en el 45 % exterior de la banda y de ahí smoothstep hasta 0 hacia dentro:
-                // así la máscara no se come la refracción, que es fuerte justo cerca del borde.
-                float u = Math.min(1f, t / 0.55f);
-                float sm = u * u * (3f - 2f * u);
-                cols[i] = ((int) (sm * 255f + 0.5f) << 24) | 0xFFFFFF;
-                pos[i] = t;
+        static Card attach(View root) {
+            Card c = CARDS.get(root);
+            if (c == null) {
+                c = new Card(root.getResources().getDisplayMetrics().density);
+                CARDS.put(root, c);
             }
-            // Lados e inferior: de dentro (alfa 0) a fuera (alfa 1). Fuera de la banda se queda en 0 (CLAMP).
-            mLeft.setShader(new LinearGradient(band, 0f, 0f, 0f, cols, pos, Shader.TileMode.CLAMP));
-            mRight.setShader(new LinearGradient(w - band, 0f, w, 0f, cols, pos, Shader.TileMode.CLAMP));
-            mBottom.setShader(new LinearGradient(0f, hs - band, 0f, hs, cols, pos, Shader.TileMode.CLAMP));
-            // Esquinas: radial desde el centro de la esquina. Se alarga 2 px más allá de r y cae a 0
-            // para dar un borde suave (antialias) a la forma redondeada, sin clipPath.
-            float rad = r + 2f, inner = r - band;
-            int[] cc = new int[n + 1];
-            float[] cp = new float[n + 1];
-            for (int i = 0; i < n; i++) {
-                cc[i] = cols[i];
-                cp[i] = (inner + band * i / (float) (n - 1)) / rad;
+            Drawable bg = root.getBackground();
+            if (bg == c) return c;
+            if (bg != null) {
+                if (!placeNoted) {
+                    placeNoted = true;
+                    com.icehome.up.telon.Log.i("ficha de cristal: " + root.getClass().getName() + " ya tiene fondo ("
+                            + bg.getClass().getName() + "), no se dibuja la ficha");
+                }
+                return null;
             }
-            cc[n] = 0x00FFFFFF;
-            cp[n] = 1f;
-            cp[n - 1] = Math.min(cp[n - 1], 0.999f);
-            mCornL.setShader(new RadialGradient(r, hs - r, rad, cc, cp, Shader.TileMode.CLAMP));
-            mCornR.setShader(new RadialGradient(w - r, hs - r, rad, cc, cp, Shader.TileMode.CLAMP));
-            float rw = rimPaint.getStrokeWidth();
-            rimRect.set(rw / 2f, rw / 2f, w - rw / 2f, hs - rw / 2f);
-            // Aro de luz: pleno en el borde de abajo y las esquinas, y se apaga subiendo por los
-            // lados (como el canto de una tarjeta de iOS iluminada desde abajo). Antes había dos
-            // reflejos redondos en las esquinas, que parecían puntos sueltos.
-            rimPaint.setShader(new LinearGradient(0f, hs - 0.55f * h, 0f, hs - r,
-                    0x00FFFFFF, 0xFFFFFFFF, Shader.TileMode.CLAMP));
-            // Sombra bajo el borde inferior: más ancha y suave, sobre el fondo desenfocado.
-            shadowH = 26f * dp;
-            shadowPaint.setShader(new LinearGradient(0f, hs, 0f, hs + shadowH,
-                    new int[]{0x47000000, 0x1A000000, 0x00000000}, new float[]{0f, 0.4f, 1f}, Shader.TileMode.CLAMP));
+            root.setBackground(c);
+            if (!placeNoted) {
+                placeNoted = true;
+                com.icehome.up.telon.Log.i("ficha de cristal: dibujo en el fondo de " + root.getClass().getName());
+            }
+            return c;
         }
 
-        boolean visible() {
-            return level > 0f;
-        }
-
-        /** Nuevo borde inferior (px): recalcula opacidad y tamaño, y repinta solo si cambió algo. */
-        void setEdge(View root, float e) {
-            int rw = root.getWidth(), rh = root.getHeight();
-            if (rw != w || rh != h) {
-                w = rw;
-                h = rh;
-                setBounds(0, 0, w, h);                                  // el overlay invalida según los bounds
-                corner(root);
-            }
-            // Opacidad plena mientras el borde esté entre el 6 % y el 94 % de la altura; fuera se
-            // desvanece (en reposo, p = 1, y arriba del todo, p = 0, no se pinta nada).
-            float a = 0f;
-            if (h > 0) {
-                float p = Math.max(0f, Math.min(1f, e / h));
-                a = Math.max(0f, Math.min(1f, Math.min(p, 1f - p) / 0.06f));
-            }
-            if (e != edge || a != level) {
-                edge = e;
-                level = a;
-                invalidateSelf();
-            }
-        }
-
-        /** Radio de las esquinas de la pantalla y la geometría que depende de él. */
-        private void corner(View root) {
+        private float radius(View root) {
+            if (r > 0f) return r;
             float rr = 40f * dp;
             try {
                 if (Build.VERSION.SDK_INT >= 31) {
@@ -750,204 +769,118 @@ public final class LockSheet {
                 }
             } catch (Throwable ignored) {
             }
-            r = Math.max(1f, Math.min(rr, w / 2f));
-            hs = h + 2f * r;
-            float sw = stroke.getStrokeWidth();
-            // Todo relativo al borde inferior (y = 0): los lados llegan hasta mucho más arriba.
-            strokeRect.set(sw / 2f, -hs, w - sw / 2f, -sw / 2f);
-            gradRect.set(0f, -(20f * dp + 2f * r), w, 0f);
-            lens = null;                                                // el shader depende del tamaño
-            body = null;
-            buildMask();
+            r = rr;
+            return r;
         }
 
         @Override
         public void draw(Canvas c) {
+            if (state == IDLE || broken) return;                        // en reposo no pinta nada
             try {
-                View root = rootRef.get();
-                if (root == null || level <= 0f || w <= 0 || h <= 0) return;
-                float bottom = edge;                                    // lo pone el dedo (o la fracción de reserva)
-                int a255 = (int) (level * 255f);
-                c.save();
-                c.translate(0f, bottom);
-                boolean done = false;
-                if (Build.VERSION.SDK_INT >= 33 && !broken && c.isHardwareAccelerated()) {
-                    try {
-                        done = drawGlass(c, root, bottom, a255);
-                    } catch (Throwable t) {
-                        broken = true;
-                        com.icehome.up.telon.Log.e("ficha de cristal (shader)", t);
+                View root = rootRef == null ? null : rootRef.get();
+                Bitmap wall = Wall.bitmap;
+                if (root == null || wall == null) return;
+                int w = getBounds().width(), h = getBounds().height();
+                if (w <= 0 || h <= 0) return;
+                float l = Math.max(0f, Math.min(h, lift));
+                float edge = h - l;                                     // borde inferior de la tarjeta
+                float rad = Math.min(radius(root), w / 2f);
+                int a255 = (int) (255f * fadeAlpha);
+                // Píxel de la foto = píxel de pantalla · bs.
+                float bs = wall.getWidth() / (float) Math.max(1, root.getResources().getDisplayMetrics().widthPixels);
+                root.getLocationOnScreen(LOC);
+
+                // 1. Lo descubierto: el fondo como lo dejará el teclado PIN.
+                if (edge < h) {
+                    float top = Math.max(0f, edge - rad);               // también detrás de las esquinas redondeadas
+                    float prog = Math.min(1f, l / (0.6f * h));          // 0 abajo, 1 a 3/5 de la pantalla
+                    drawPlain(c, wall, bs, top, w, h, a255);
+                    if (!PinGlass.clear) drawBlur(c, wall, bs, top, w, h, (int) (a255 * prog));
+                    // Velo: crece al subir y deja paso al oscurecimiento del propio teclado a
+                    // medida que este aparece (si no, se oscurecería dos veces).
+                    float dimMax = PinGlass.clear ? Math.max(0f, Math.min(0.9f, PinGlass.dim)) : 0.3f;
+                    float dim = dimMax * prog * (1f - Math.max(0f, Math.min(1f, lastFrac)));
+                    if (dim > 0.002f) {
+                        dimPaint.setColor(((int) (dim * a255)) << 24);
+                        c.drawRect(0f, top, w, h, dimPaint);
                     }
+                    // Sombra bajo el borde, de lado a lado (sin bordes cortados). Aparece al despegar.
+                    shadowPaint.setAlpha((int) (a255 * Math.min(1f, l / (24f * dp))));
+                    int s = c.save();
+                    c.translate(0f, edge);
+                    c.drawRect(0f, 0f, w, SHADOW_DP * dp, shadowPaint);
+                    c.restoreToCount(s);
                 }
-                if (!done) {
-                    grad.setAlpha(a255);
-                    c.drawRoundRect(gradRect, r, r, grad);
-                    stroke.setAlpha((int) (level * 0.55f * 255f));
-                    c.drawRoundRect(strokeRect, r, r, stroke);
+
+                // 2. La tarjeta con su canto de cristal.
+                if (edge > 0f && fadeAlpha > 0f) {
+                    if (shader == null) shader = new RuntimeShader(CARD);
+                    if (shaderWall != wall) {
+                        shaderWall = wall;
+                        BitmapShader bsh = new BitmapShader(wall, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                        if (Build.VERSION.SDK_INT >= 33) bsh.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+                        // Coordenadas de la tarjeta (px de la ventana) → px de la foto.
+                        Matrix inv = new Matrix();
+                        inv.setScale(1f / bs, 1f / bs);
+                        inv.postTranslate(-LOC[0], -LOC[1]);
+                        bsh.setLocalMatrix(inv);
+                        shader.setInputShader("img", bsh);
+                    }
+                    shader.setFloatUniform("size", w, h);
+                    shader.setFloatUniform("radius", rad);
+                    shader.setFloatUniform("lift", l);
+                    shader.setFloatUniform("bevel", BEVEL_DP * dp);
+                    shader.setFloatUniform("refr", REFR_DP * dp);
+                    shader.setFloatUniform("chroma", CHROMA);
+                    shader.setFloatUniform("rim", 0.9f);
+                    shader.setFloatUniform("alpha", fadeAlpha);
+                    cardPaint.setShader(shader);
+                    c.drawRect(0f, 0f, w, edge, cardPaint);
                 }
-                c.restore();
             } catch (Throwable t) {
+                broken = true;                                          // una sola vez: no inundar el registro
                 com.icehome.up.telon.Log.e("ficha de cristal (dibujo)", t);
             }
         }
 
-        /** Cristal con el fondo capturado. False si aún no hay fondo (se pinta la versión sencilla). */
-        private boolean drawGlass(Canvas c, View root, float bottom, int a255) {
-            // Fondo NÍTIDO para el cristal del canto. Antes se doblaba la captura desenfocada del
-            // centro de control y el canto parecía un halo lechoso, «un fantasma». El cristal de
-            // iOS dobla lo que hay detrás tal cual: con la foto casi nítida de LockClock (sin la
-            // ventana de SystemUI, o el fondo de bloqueo si sale negra) el borde se lee como una
-            // lente de verdad. Ese fondo no se mueve con la ficha: es lo que hay detrás del canto.
-            Bitmap sharp = LockClock.pinBackdrop(root);
-            float ss = LockClock.pinBackdropScale();
-            Bitmap wall = null;
-            float bs = 1f;
-            if (CcGlass.canCapture()) {
-                wall = CcGlass.pinBackdrop(root, since);
-                if (wall != null) {
-                    bs = CcGlass.backdropScaleNow();
-                } else if (CcGlass.pinDark(root, since)) {
-                    wall = LockClock.pinBackdrop(root);                 // la captura salió negra: el fondo de bloqueo
-                    bs = LockClock.pinBackdropScale();
-                } else {
-                    long now = SystemClock.uptimeMillis();
-                    if (now - lastAsk > 300) {                          // pide captura, sin saturar
-                        lastAsk = now;
-                        CcGlass.captureFor(root, 300);
-                    }
-                }
-            } else {
-                wall = sharp;
-                bs = ss;
+        /** El fondo tal cual, de {@code top} hacia abajo. */
+        private void drawPlain(Canvas c, Bitmap wall, float bs, float top, int w, int h, int alpha) {
+            if (plainWall != wall) {
+                plainWall = wall;
+                plainPaint.setShader(new BitmapShader(wall, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
             }
-            if (sharp == null) {                                        // aún sin foto nítida: la desenfocada
-                sharp = wall;
-                ss = bs;
-            }
-            if (wall == null) {                                         // y al revés
-                wall = sharp;
-                bs = ss;
-            }
-            if (wall == null) return false;
+            plainM.setScale(1f / bs, 1f / bs);
+            plainM.postTranslate(-LOC[0], -LOC[1]);
+            plainPaint.getShader().setLocalMatrix(plainM);
+            plainPaint.setAlpha(alpha);
+            c.drawRect(0f, top, w, h, plainPaint);
+        }
 
-            int tv = PinGlass.tuneVersion;
-            if (lens == null || body == null || glassTune != tv) {
-                // Solo al cambiar tamaño o ajustes: crear un shader cuesta.
-                params = GlassLook.current();
-                lens = GlassLook.lens(params, w, hs, r, dp);
-                lensPaint.setShader(lens);
-                // El cuerpo es el que refracta (la lente solo pone la luz del borde). Se le fuerza
-                // un canto grueso propio: con el estilo «limpio» el grosor del ajuste puede ser 0 y
-                // entonces no habría ninguna refracción.
-                body = GlassLook.body(params, w, hs, r, dp);
-                // Cristal líquido «de verdad», como el canto de iOS 26:
-                // - color neutro: ni tono, ni saturación, ni blanco, ni oscurecer (eso era el velo);
-                // - sin desplazar toda la franja (disp): eso duplicaba la imagen, otro «fantasma»;
-                // - bisel de iOS (bevel 1): plano por dentro y la curva pegada al borde, donde el
-                //   fondo se dobla mucho de golpe;
-                // - aberración cromática de la lente: los colores se separan en el filo (más en
-                //   las esquinas), como en un prisma.
-                float band = Math.min(BAND_DP * dp, r);
-                body.setFloatUniform("band", band);
-                body.setFloatUniform("disp", 0f);
-                body.setFloatUniform("dispersion", 0f);
-                body.setFloatUniform("stretch", 0f);
-                body.setFloatUniform("overshoot", 0f);
-                body.setFloatUniform("tone", 1f);
-                body.setFloatUniform("sat", 1f);
-                body.setFloatUniform("darker", 0f);
-                body.setFloatUniform("whiteMix", 0f);
-                body.setFloatUniform("edgeLift", 0f);
-                body.setFloatUniform("edgeSat", 0.25f);                 // un poco más de color en el filo, como el cristal
-                body.setFloatUniform("mag", 0f);
-                body.setFloatUniform("depth", 0f);
-                body.setFloatUniform("bevel", 1f);
-                body.setFloatUniform("refrH", band);
-                body.setFloatUniform("refrAmt", 34f * dp);
-                body.setFloatUniform("chroma", 0.4f);                   // 0,4 en los lados y hasta 1 en las esquinas
-                // Luz del canto más intensa que la de las tarjetas normales.
-                lens.setFloatUniform("rimGain", Math.max(params.rimGain, 1f) * 1.8f);
-                lens.setFloatUniform("fresnel", Math.max(params.fresnel, 1.4f));
-                bodyPaint.setShader(body);
-                glassTune = tv;
-                placedWall = null;
-            }
-            // El origen de los shaders (0,0) está en la esquina superior izquierda de la ficha
-            // alargada: pantalla y = ubicación de la raíz + bottom - hs.
-            root.getLocationOnScreen(loc);
-            float sx = loc[0] * ss, sy = (loc[1] + bottom - hs) * ss;
-            if (placedWall != sharp || placedScale != ss) {
-                GlassLook.place(lens, sharp, sx, sy, ss, ss);
-                GlassLook.place(body, sharp, sx, sy, ss, ss);
-                placedWall = sharp;
-                placedScale = ss;
-            } else {
-                GlassLook.move(lens, sx, sy, ss, ss);
-                GlassLook.move(body, sx, sy, ss, ss);
-            }
-            lensPaint.setAlpha(a255);
-            bodyPaint.setAlpha(a255);
-            c.translate(0f, -hs);                                       // los shaders van de 0 a hs
-            // Debajo de la ficha (del borde hasta abajo de la pantalla): el fondo desenfocado y
-            // oscurecido. Aparece poco a poco al empezar a subir.
-            float below = h - bottom;                                   // alto de la zona descubierta
-            if (below > 0.5f) {
-                float p = Math.max(0f, Math.min(1f, below / (0.18f * h)));
-                // Cuánto ha subido la ficha (0 abajo, 1 a 2/3 de la pantalla): manda el desenfoque.
-                float prog = Math.max(0f, Math.min(1f, below / (0.66f * h)));
-                if (sharp != wall) {
-                    if (sharpWall != sharp) {
-                        sharpWall = sharp;
-                        sharpPaint.setShader(new BitmapShader(sharp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
-                    }
-                    sharpM.setScale(1f / ss, 1f / ss);
-                    sharpM.postTranslate(-loc[0], -(loc[1] + bottom - hs));
-                    sharpPaint.getShader().setLocalMatrix(sharpM);
-                    sharpPaint.setAlpha((int) (a255 * p));
-                    c.drawRect(0f, hs, w, hs + below, sharpPaint);
-                    // Encima, el desenfocado: al principio casi nada, al final del todo.
-                    p *= 0.25f + 0.75f * prog;
+        /** El fondo desenfocado (en la GPU, con RenderEffect), encima del nítido con {@code alpha}. */
+        private void drawBlur(Canvas c, Bitmap wall, float bs, float top, int w, int h, int alpha) {
+            if (alpha <= 0 || !c.isHardwareAccelerated() || Build.VERSION.SDK_INT < 31) return;
+            if (blurNode == null || blurWall != wall || blurW != w || blurH != h) {
+                blurWall = wall;
+                blurW = w;
+                blurH = h;
+                if (blurNode == null) blurNode = new RenderNode("HyperSpring-lockcard-blur");
+                blurNode.setPosition(0, 0, w, h);
+                float br = 28f * dp;
+                blurNode.setRenderEffect(RenderEffect.createBlurEffect(br, br, Shader.TileMode.CLAMP));
+                RecordingCanvas rc = blurNode.beginRecording(w, h);
+                try {
+                    rc.translate(-LOC[0], -LOC[1]);
+                    rc.scale(1f / bs, 1f / bs);
+                    rc.drawBitmap(wall, 0f, 0f, null);
+                } finally {
+                    blurNode.endRecording();
                 }
-                if (revealWall != wall) {                               // shader nuevo solo si cambia la captura
-                    revealWall = wall;
-                    revealPaint.setShader(new BitmapShader(wall, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
-                }
-                // Píxel de la captura = pantalla · bs. Aquí (0,0) está en pantalla
-                // (loc[0], loc[1] + bottom - hs): se deshace la escala y se resta ese origen.
-                revealM.setScale(1f / bs, 1f / bs);
-                revealM.postTranslate(-loc[0], -(loc[1] + bottom - hs));
-                revealPaint.getShader().setLocalMatrix(revealM);
-                revealPaint.setAlpha((int) (a255 * p));
-                c.drawRect(0f, hs, w, hs + below, revealPaint);
-                // Velo negro que también crece al subir: del 12 % al 32 %.
-                float pv = Math.max(0f, Math.min(1f, below / (0.18f * h)));
-                dimPaint.setColor(((int) (a255 * pv * (0.12f + 0.20f * prog)) << 24));
-                c.drawRect(0f, hs, w, hs + below, dimPaint);
             }
-            // Sombra suave justo por debajo de la ficha para separarla del fondo (se pinta antes
-            // que el cristal: el cristal no cubre esa zona, que queda fuera de la ficha).
-            shadowPaint.setAlpha(a255);
-            c.drawRect(r * 0.5f, hs, w - r * 0.5f, hs + shadowH, shadowPaint);
-            // Lente de borde: refracción fuerte en el borde exterior que se desvanece hacia dentro.
-            // Solo se pinta la parte visible de la ficha (de la parte alta de la pantalla hacia abajo).
-            float top = Math.max(0f, hs - bottom);
-            int layer = c.saveLayer(0f, top, w, hs, null);
-            // En la capa va el cuerpo (fondo refractado); la máscara lo desvanece hacia dentro.
-            c.drawRect(0f, top, w, hs, bodyPaint);
-            // Máscara DST_IN que cubre toda la capa: interior a 0, lados y fondo con degradado, esquinas radiales.
-            c.drawRect(r, top, w - r, hs - r, mClear);
-            c.drawRect(0f, top, r, hs - r, mLeft);
-            c.drawRect(w - r, top, w, hs - r, mRight);
-            c.drawRect(r, hs - r, w - r, hs, mBottom);
-            c.drawRect(0f, hs - r, r, hs, mCornL);
-            c.drawRect(w - r, hs - r, w, hs, mCornR);
-            c.restoreToCount(layer);
-            // Encima, sin máscara, la luz del canto (la lente solo pinta cerca del borde).
-            GlassShader.drawRing(c, w, hs, r, GlassLook.lensReach(params, w, hs, dp), lensPaint);
-            // Aro de luz fino en el borde exterior (blanco al 45 %), con las esquinas redondeadas.
-            rimPaint.setAlpha((int) (level * 0.85f * 255f));
-            c.drawRoundRect(rimRect, r, r, rimPaint);
-            return true;
+            blurNode.setAlpha(alpha / 255f);
+            int s = c.save();
+            c.clipRect(0f, top, w, h);
+            c.drawRenderNode(blurNode);
+            c.restoreToCount(s);
         }
 
         @Override

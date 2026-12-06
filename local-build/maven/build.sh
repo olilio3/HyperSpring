@@ -39,8 +39,13 @@ rm -rf "$O" && mkdir -p "$O"/{stub,classes,dex,res,apk/modern,apk/legacy,out,sig
 javac -nowarn -source 8 -target 8 -bootclasspath "$TOOLS/android.jar" -d "$O/stub" $(find local-build/xposed-stub -name '*.java') 2>/dev/null || true
 javac -nowarn -encoding UTF-8 --release 17 -cp "$TOOLS/android.jar" -d "$O/stub" $(find local-build/libxposed-stub -name '*.java') 2>/dev/null || true
 # Código del módulo
+# Si javac da cualquier error, se para: javac puede dejar escritas las clases que sí compilaron
+# y antes salía un APK con el código a medias (y el «OK» del final).
+JAVAC_OK=0
 javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath "$TOOLS/android.jar" -cp "$O/stub" \
-  -d "$O/classes" $(find app/src/main/java -name '*.java') 2>&1 | grep -v "^warning\|^Note\|warning$" || true
+  -d "$O/classes" $(find app/src/main/java -name '*.java') > "$O/javac.log" 2>&1 || JAVAC_OK=$?
+grep -v "^warning\|^Note\|warning$" "$O/javac.log" || true
+[ "$JAVAC_OK" = 0 ] || { echo "ERROR: javac ha fallado"; exit 1; }
 [ -n "$(find "$O/classes" -name 'MainHook.class')" ] || { echo "ERROR: javac ha fallado"; exit 1; }
 # DEX
 java -cp "$TOOLS/dalvik-dx-16.0.1.jar" com.android.dx.command.Main --dex --min-sdk-version=26 \

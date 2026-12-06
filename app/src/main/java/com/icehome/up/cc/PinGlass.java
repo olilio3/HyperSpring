@@ -321,7 +321,7 @@ public final class PinGlass {
         for (View o : DECORATED) {
             if (!inside(o, pinView)) continue;
             o.animate().cancel();
-            applyAppear(o, -1f);
+            PinIntro.prehide(o);
         }
         // Las teclas pueden no estar repartidas aún: se lanza en el siguiente paso del hilo.
         pinView.post(new Runnable() {
@@ -334,7 +334,7 @@ public final class PinGlass {
                     }
                     if (!started) {
                         // No se pudo (sin reparto): las teclas nunca se quedan escondidas.
-                        for (View o : DECORATED) if (inside(o, pinView)) applyAppear(o, 2f);
+                        for (View o : DECORATED) if (inside(o, pinView)) o.setAlpha(1f);
                     }
                 } catch (Throwable t) {
                     com.icehome.up.telon.Log.e("teclado PIN (entrada)", t);
@@ -784,13 +784,7 @@ public final class PinGlass {
     /** Último estado visible de cada bloque. Boolean cacheado: cambiar el valor no crea objetos. */
     private static final WeakHashMap<View, Boolean> SHOWN = new WeakHashMap<>();
     private static long appearAt;                                       // cuándo empezó la última entrada (para no repetirla)
-    private static final long APPEAR_MS = 620;                          // duración de cada tecla
-    private static final ValueAnimator APPEAR = ValueAnimator.ofFloat(0f, 1f);   // un solo animador para todas las teclas
-    private static boolean appearInit;
-    private static ArrayList<WeakReference<View>> apKeys;               // débiles: el animador no retiene las teclas
-    private static float[] apDelay;
-    private static float[] apPx, apPy;                                  // punto fijo de la escala de cada tecla (el centro del teclado)
-    private static float[] apCx, apCy;                                  // centro de layout de cada tecla (px del bloque)
+    private static boolean introNoted;
 
     /** En cada PREDRAW: ¿algún bloque de teclas ha pasado de no visible a visible? Sin crear objetos. */
     private static void checkShown() {
@@ -830,227 +824,34 @@ public final class PinGlass {
         }
     };
 
-    /** Estado de una tecla en el instante {@code t} (0..1 = progreso de su muelle; t <= 0 = aún no entra). */
-    private static void applyAppear(View v, float t) {
-        applyAppear(v, t, v.getWidth() / 2f, v.getHeight() / 2f);
-    }
-
     /**
-     * Igual, escalando alrededor del punto {@code px, py} (px de la tecla). Si ese punto es el
-     * centro del teclado, al crecer la tecla no solo se agranda: se desplaza desde el centro hasta
-     * su sitio (una escala alrededor de un punto lejano mueve la vista hacia ese punto). Así salen
-     * todas del centro sin tocar su translación, que es de HyperOS y de la rejilla de iOS.
+     * Lanza la entrada de las teclas del bloque (la hace {@link PinIntro}). {@code force}: desde
+     * el hook de HyperOS, sin la espera de 800 ms entre entradas.
      */
-    private static void applyAppear(View v, float t, float px, float py) {
-        float sc, al;
-        if (t >= 1f) {
-            sc = 1f;
-            al = 1f;
-        } else if (t <= 0f) {
-            sc = APPEAR_FROM;
-            al = 0f;
-        } else {
-            // Muelle subamortiguado p = 1 - e^(-6,5·t)·cos(9·t): se pasa un ~10 % hacia el 35 %
-            // del tiempo (la tecla sale un poco más allá de su sitio) y vuelve. Escala 0,15 a 1.
-            double e = Math.exp(-6.5 * t) * Math.cos(9.0 * t);
-            float p = (float) (1.0 - e);
-            sc = APPEAR_FROM + (1f - APPEAR_FROM) * p;
-            al = Math.min(1f, p * 2.5f);
-        }
-        v.setPivotX(px);
-        v.setPivotY(py);
-        v.setScaleX(sc);
-        v.setScaleY(sc);
-        v.setAlpha(al);
-    }
-
-    /**
-     * Rellena {@code px, py} con el punto fijo de la escala de cada tecla: el centro del teclado
-     * (media de los centros visibles = layout + translación) en px de la tecla. Sin crear objetos.
-     */
-    private static void appearPivots(ArrayList<WeakReference<View>> ks, float[] cx, float[] cy, float[] px, float[] py) {
-        if (cx == null || cy == null) return;
-        int n = ks.size(), m = 0;
-        float mx = 0f, my = 0f;
-        for (int i = 0; i < n; i++) {
-            View v = ks.get(i).get();
-            if (v == null) continue;
-            mx += cx[i] + v.getTranslationX();
-            my += cy[i] + v.getTranslationY();
-            m++;
-        }
-        if (m == 0) return;
-        mx /= m;
-        my /= m;
-        for (int i = 0; i < n; i++) {
-            View v = ks.get(i).get();
-            if (v == null) continue;
-            px[i] = v.getWidth() / 2f + (mx - cx[i] - v.getTranslationX());
-            py[i] = v.getHeight() / 2f + (my - cy[i] - v.getTranslationY());
-        }
-    }
-
-    /** Escala de partida: casi un punto en el centro del teclado. */
-    private static final float APPEAR_FROM = 0.15f;
-
-    /** Lanza la entrada de las teclas del bloque. {@code force}: desde el hook de HyperOS (sin la espera de 800 ms). */
     private static boolean startAppear(View block, boolean force) {
         try {
             long now = SystemClock.uptimeMillis();
-            if (!force && (APPEAR.isRunning() || now - appearAt < 800)) return false;
-            if (force && APPEAR.isRunning()) APPEAR.cancel();
+            if (!force && (PinIntro.running() || now - appearAt < 800)) return false;
             ArrayList<View> keys = new ArrayList<>();
             for (View o : DECORATED) {
                 if (o.isAttachedToWindow() && blockOf(o) == block && keyGlass(o) != null) keys.add(o);
             }
-            int n = keys.size();
-            if (n == 0) return false;
-            // Fila y columna de cada tecla: se ordenan por el centro Y y se juntan las que distan
-            // menos de media altura; dentro de la fila, por el centro X.
-            final float[] cx = new float[n], cy = new float[n];
-            Integer[] ord = new Integer[n];
-            float[] pos = new float[2];
-            for (int i = 0; i < n; i++) {
-                if (!centerIn(keys.get(i), block, pos)) return false;
-                cx[i] = pos[0];
-                cy[i] = pos[1];
-                ord[i] = i;
+            if (keys.isEmpty()) return false;
+            if (!introNoted) {
+                introNoted = true;
+                com.icehome.up.telon.Log.i("teclado PIN: entrada de " + keys.size() + " teclas; una tecla es " + PinIntro.describe(keys.get(0)));
             }
-            java.util.Arrays.sort(ord, new java.util.Comparator<Integer>() {
-                @Override
-                public int compare(Integer a, Integer b) {
-                    return Float.compare(cy[a], cy[b]);
-                }
-            });
-            float[] delay = new float[n];
-            float maxDelay = 0f;
-            // Dónde se ve cada tecla: centerIn da su sitio de layout, y la rejilla de iOS (y
-            // HyperOS) la mueven con su translación; hay que sumarla.
-            final float[] vx = new float[n], vy = new float[n];
-            // Centro del teclado: la media de los centros visibles de las teclas (cae en el 5).
-            float mcx = 0f, mcy = 0f;
-            for (int i = 0; i < n; i++) {
-                vx[i] = cx[i] + keys.get(i).getTranslationX();
-                vy[i] = cy[i] + keys.get(i).getTranslationY();
-                mcx += vx[i];
-                mcy += vy[i];
-            }
-            mcx /= n;
-            mcy /= n;
-            // Punto fijo de la escala de cada tecla = el centro del teclado, en px de la tecla
-            // (la tecla no está escalada: su escala es nuestra y empieza en 1).
-            final float[] pvx = new float[n], pvy = new float[n];
-            float maxDist = 1f;
-            for (int i = 0; i < n; i++) {
-                View k = keys.get(i);
-                pvx[i] = k.getWidth() / 2f + (mcx - vx[i]);
-                pvy[i] = k.getHeight() / 2f + (mcy - vy[i]);
-                maxDist = Math.max(maxDist, (float) Math.hypot(vx[i] - mcx, vy[i] - mcy));
-            }
-            ArrayList<ArrayList<Integer>> rows = new ArrayList<>();
-            float rowY = 0f;
-            for (int k = 0; k < n; k++) {
-                int i = ord[k];
-                if (rows.isEmpty() || Math.abs(cy[i] - rowY) > keys.get(i).getHeight() * 0.5f) {
-                    rows.add(new ArrayList<Integer>());
-                    rowY = cy[i];
-                }
-                rows.get(rows.size() - 1).add(i);
-            }
-            for (int r = 0; r < rows.size(); r++) {
-                ArrayList<Integer> rw = rows.get(r);
-                java.util.Collections.sort(rw, new java.util.Comparator<Integer>() {
-                    @Override
-                    public int compare(Integer a, Integer b) {
-                        return Float.compare(cx[a], cx[b]);
-                    }
-                });
-                for (int q = 0; q < rw.size(); q++) {
-                    int i = rw.get(q);
-                    // Como una onda desde el centro: las de fuera salen hasta 70 ms después.
-                    float d = 70f * (float) Math.hypot(vx[i] - mcx, vy[i] - mcy) / maxDist;
-                    delay[i] = d;
-                    if (d > maxDelay) maxDelay = d;
-                }
-            }
-            if (!appearInit) {
-                appearInit = true;
-                APPEAR.setInterpolator(new android.view.animation.LinearInterpolator());
-                APPEAR.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                    @Override
-                    public void onAnimationUpdate(ValueAnimator va) {
-                        try {
-                            ArrayList<WeakReference<View>> ks = apKeys;
-                            float[] dl = apDelay, px = apPx, py = apPy;
-                            if (ks == null || dl == null || px == null || py == null) return;
-                            long el = va.getCurrentPlayTime();
-                            // La rejilla de iOS puede colocar las teclas (su translación) después de
-                            // empezar: el centro se recalcula en cada fotograma, sin crear objetos.
-                            appearPivots(ks, apCx, apCy, px, py);
-                            for (int i = 0; i < ks.size(); i++) {
-                                View v = ks.get(i).get();
-                                if (v != null) applyAppear(v, (el - dl[i]) / (float) APPEAR_MS, px[i], py[i]);
-                            }
-                        } catch (Throwable t) {
-                            com.icehome.up.telon.Log.e("teclado PIN (aparición, fotograma)", t);
-                        }
-                    }
-                });
-                APPEAR.addListener(new android.animation.AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(android.animation.Animator a) {
-                        // También salta al cancelar (toque durante la entrada): siempre se deja
-                        // escala 1 y alfa 1 exactos para no interferir con la goma de la tecla.
-                        try {
-                            ArrayList<WeakReference<View>> ks = apKeys;
-                            apKeys = null;
-                            apDelay = null;
-                            apPx = null;
-                            apPy = null;
-                            apCx = null;
-                            apCy = null;
-                            if (ks == null) return;
-                            for (int i = 0; i < ks.size(); i++) {
-                                View v = ks.get(i).get();
-                                if (v == null) continue;
-                                v.setScaleX(1f);
-                                v.setScaleY(1f);
-                                v.setAlpha(1f);
-                                if (Build.VERSION.SDK_INT >= 28) v.resetPivot();
-                            }
-                        } catch (Throwable t) {
-                            com.icehome.up.telon.Log.e("teclado PIN (aparición, fin)", t);
-                        }
-                    }
-                });
-            }
-            ArrayList<WeakReference<View>> refs = new ArrayList<>(n);
-            for (int i = 0; i < n; i++) refs.add(new WeakReference<>(keys.get(i)));
-            apKeys = refs;
-            apDelay = delay;
-            apPx = pvx;
-            apPy = pvy;
-            apCx = cx;
-            apCy = cy;
             appearAt = now;
-            APPEAR.setDuration((long) (APPEAR_MS + maxDelay));
-            // Estado inicial ya, antes de que se dibuje: si no, un fotograma con las teclas enteras.
-            for (int i = 0; i < n; i++) applyAppear(keys.get(i), -1f, pvx[i], pvy[i]);
-            APPEAR.start();
-            return true;
+            return PinIntro.play(keys);
         } catch (Throwable t) {
             com.icehome.up.telon.Log.e("teclado PIN (aparición)", t);
             return false;
         }
     }
 
-    /** Si hay una entrada en curso, la termina al instante (escala 1, alfa 1). Hilo principal. */
+    /** Si hay una entrada en curso, la termina al instante. Hilo principal. */
     private static void finishAppear() {
-        try {
-            if (APPEAR.isRunning()) APPEAR.cancel();
-        } catch (Throwable t) {
-            com.icehome.up.telon.Log.e("teclado PIN (aparición, cortar)", t);
-        }
+        PinIntro.finish();
     }
 
     /** Bloques con el listener de ventana (débil). Al reponer la ventana se vuelve a registrar el PREDRAW. */

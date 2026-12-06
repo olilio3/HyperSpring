@@ -208,7 +208,7 @@ public final class LockClock {
     }
 
     /** El fondo de bloqueo a tamaño de pantalla (recortado al centro). */
-    private static Bitmap lockWallpaper(Context c, int w, int h) {
+    static Bitmap lockWallpaper(Context c, int w, int h) {
         android.app.WallpaperManager wm = android.app.WallpaperManager.getInstance(c);
         android.graphics.drawable.Drawable d = null;
         if (android.os.Build.VERSION.SDK_INT >= 34) d = wm.getDrawable(android.app.WallpaperManager.FLAG_LOCK);

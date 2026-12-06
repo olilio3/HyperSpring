@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.8.6
+
+**Improvements**
+- **Glass sheet rebuilt from scratch**: the whole lock screen (wallpaper included) is now the card that rises with your finger. Before, only a frame moved over a still wallpaper. The card is drawn as the background of the shade window: above the real wallpaper, below the clock and notifications, which still rise 1:1. Its wallpaper is a sharp full-resolution capture taken when you touch the screen (or the lock wallpaper if the capture comes out black).
+- **New edge shader (`LockSheet.CARD`)**: the card's own content bends and compresses toward the rim (no mirrored image), with mild chromatic aberration and a thin light line. Below, the background as the PIN pad will leave it (sharp or blurred depending on "Sharp background"), a dim that hands over to the keypad's own, and a shadow across the whole width.
+- **Clear state machine** (rest → drag → spring → wait → fade). The system decides the outcome: if HyperOS does not open the PIN pad, the sheet returns down by itself. You can grab the sheet again while it goes down. It no longer appears when closing notifications (it only follows your finger, never the bouncer fraction).
+- **PIN keys entrance rebuilt** (new class `cc/PinIntro.java`): it uses the view's animation matrix, a transform nobody else uses, so it no longer fights HyperOS's animation or the iOS grid. The keys burst out of the keypad centre like a wave and overshoot ~10% before settling.
+- **Build**: `local-build/maven/build.sh` now stops if javac reports any error (before, it could package half-compiled code and still say OK).
+
 ## 3.8.5
 
 **Improvements**
