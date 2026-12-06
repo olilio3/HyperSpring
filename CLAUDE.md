@@ -2,7 +2,7 @@
 
 Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher y a la interfaz del sistema, y cristal líquido al centro de control. Lo mantiene **olilio3** (github.com/olilio3/HyperSpring), que está aprendiendo Java. **Responde siempre en español** y explica lo que cambias de forma sencilla.
 
-> **Sesión anterior (16-17/11/2026, versiones 2.9.2 a 2.12.1):** lee `docs/CONTEXTO_IA.md`. Resume lo hecho, cómo compilar sin SDK y lo que quedó pendiente.
+> **Sesiones anteriores:** lee `docs/CONTEXTO_IA.md` (la última, hasta el 6/12/2026, versiones 3.8.7 a 3.10.10, va primero). Resume lo hecho, cómo compilar sin SDK y lo que quedó pendiente. Antes de proponer o cambiar algo visual, lee también `docs/DISENO.md`.
 
 ## Lo básico
 
@@ -27,11 +27,15 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
   - `FolderMorph.java`: redimensionado de carpetas como HyperOS 4 (solo launcher de Kashi; se quitó por error en la 3.2.0 y volvió en la 3.8.1).
   - `GlassFolder`, `StackSwipe`, `IconPress`, `WallpaperZoom`, `Springs`: el resto de efectos.
   - `GlassDock.java` (en pruebas).
+  - **Cajón:** `DrawerFx.java` (estilo HyperOS 4, cápsulas de las categorías y del buscador, `Pill`), `DrawerEdge.java` (desenfoque progresivo de los bordes y cuerpo del cristal del buscador, AGSL en `RecyclerView.draw`), `DrawerImmersive.java` (lista hasta los bordes de la pantalla).
+  - `MiBlur.java`: el desenfoque de vista de Xiaomi («texturas avanzadas») por reflexión; `ok()` da false en otras ROM.
   - `Exclude.java`: apps sin genio (y sin telón). Un ajuste de texto (`icehome_exclude`, paquetes separados por comas) fuera de `Tune.ITEMS`; `WindowAnim.onFrame` lo mira al empezar cada animación.
 - **Interfaz del sistema:**
   - `telon/`: transición de cortina y modo seguro de SystemUI.
   - `cc/CcGlass.java` + `cc/GlassShader.java`: cristal del centro de control (y del volumen). Tiene la captura del fondo que comparten todos los cristales de SystemUI.
   - `cc/PinGlass.java`: teclado PIN de cristal (#67). Busca las teclas por sus cifras (no por nombres de clase) y pone el cristal debajo del fondo del tema.
+  - `cc/LockSheet.java` (ficha de cristal que sube al desbloquear) y `cc/LockClock.java` (reloj de cristal, calculado en la CPU en el hilo `HyperSpring-lockclock`).
+  - `cc/GlassLook.java`: el aspecto del cristal del centro de control para usarlo fuera de él (notificación flotante, vista previa de la app, buscador del cajón). Sus `Params` se rellenan con las claves `kashiplus_cc_*`.
 - **App de ajustes:**
   - `SettingsActivity.java`: toda la interfaz, sin XML.
   - `I18n.java`: textos en español e inglés. Todo texto visible pasa por `I18n.t(es, en)`.
@@ -40,7 +44,7 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
   - `TuneStore.java`: cómo leen los ajustes el launcher y SystemUI. Guarda una copia en su almacenamiento «device protected», porque al reiniciar arrancan antes de desbloquear y la app no contesta (#66). Una respuesta buena del proveedor lleva la fila `TuneStore.OK`.
   - `FeatureWheel.java`: la rueda de funciones de Inicio. `Health.java`: «¿Cómo va mi móvil?». `AutoPause.java`: pausa sola con calor, juegos o ahorro de batería.
   - `Presets.java`: perfiles (`ALL`), estilos de cristal (`GLASS`) y modos de sistema (`MODES`). Cada uno solo toca sus claves (`Presets.keys`). `Backup.java`: exportar e importar ajustes en JSON.
-- **Registro:** `Log.java` / `telon/Log.java`. Se ve en la app con **Acerca de → Copiar registro**. Es lo que piden los usuarios en los issues.
+- **Registro:** `Log.java` / `telon/Log.java`. Se ve en la app con **Acerca de → Copiar registro**. Es lo que piden los usuarios en los issues. Cada línea lleva `[inicio]` (launcher) o `[sistema]` (SystemUI), y la página del registro puede copiar solo una de las dos partes.
 
 ## Compilar
 
@@ -86,13 +90,17 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
 - **Avisos de la app a los procesos enganchados:** siempre con `Remote.send` (dirigido a cada paquete). Con `sendBroadcast(i, PERMISSION)` el launcher no lo recibe.
 - **Listeners de `ViewTreeObserver`:** se pierden si la ventana se quita y se vuelve a poner. Vuelve a registrarlos con `OnAttachStateChangeListener`, como en `CcGlass.watchRoot` y `Skin.track`.
 - **Comentarios:** en español, explicando el porqué. El usuario aprende leyéndolos.
+- **Un material, un juego de ajustes:** todo lo que sea «el cristal» usa `cc/GlassShader` y los ajustes de «Cristal líquido» (`GlassLook.Params`). No añadas deslizadores propios para otra copia del mismo cristal (se hizo y se quitó en la 3.10.10).
+- **AGSL:** `out` y `flat` son palabras reservadas y rompen el sombreador entero sin avisar en el móvil. Pasa siempre `agsl_check.py`.
+- **Finales de línea:** algunos archivos usan CRLF (`DrawerFx.java`, `PrefsProvider.java`…). Al editarlos con un script, consérvalos; si no, el diff sale entero.
 - **Vídeos y capturas para el README:** revisa que no salgan datos personales (nombre de la cuenta, red Wi-Fi, notificaciones) antes de publicarlos.
 - **Licencia Apache-2.0.** Si incorporas código de otro proyecto o fork, acredítalo en `NOTICE` y en el `CHANGELOG`. Ya hay un fork comunitario con soporte para POCO Launcher: github.com/ToolDroidYT/hyperspring.
 
 ## Pendiente
 
 - **Hoja de ruta completa:** `docs/ROADMAP.md` y `docs/ROADMAP.es.md`.
-- **De la sesión del 16-17/11:** ver «Pendiente» en `docs/CONTEXTO_IA.md` (confirmar que no hay tirones en las notificaciones de cristal, cambiar los vídeos del README, ver correr el CI…).
+- **De la sesión hasta el 6/12:** ver «Pendiente» al principio de `docs/CONTEXTO_IA.md` (probar el buscador con los ajustes del centro de control, medir el reloj tras arrancar sin ahorro de batería, vigilar los cierres del genio…).
+- **De la sesión del 16-17/11:** ver su «Pendiente» en `docs/CONTEXTO_IA.md` (confirmar que no hay tirones en las notificaciones de cristal, cambiar los vídeos del README, ver correr el CI…).
 - **Recarga en caliente (libxposed 102):** siguiente paso. Hay que implementar `onHotReloading`/`onHotReloaded` en `ModernEntry`: parar los hilos del módulo, quitar listeners y receptores, y volver a instalar los hooks con el código nuevo (`replaceHook`). Ahora devuelve `false` (valor por defecto) y el framework no recarga.
 - **Carpetas, pendiente de mirar con el usuario:** desde la 2.0.0 el hook de `BaseLauncher.bindFolderResize` sí se instala (antes fallaba al listar los métodos). No da errores en el registro, pero el redimensionado de carpetas con el dedo no se ha probado a mano.
 - **Confirmado en el móvil:** las correcciones de la 1.0.2 funcionan (volumen, centro de control, genio clásico, recientes).

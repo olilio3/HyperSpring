@@ -34,5 +34,16 @@ Receta probada en HyperOS 3 (centro de control y carpetas). Código: `GlassShade
 - Brillo al tocar (2.5.0, `icehome_folder_glow`): hook de `ItemIcon.onTouchEvent` (FolderIcon no declara ninguno), sube hasta la carpeta y dibuja un degradado radial bajo el dedo + canto encendido cerca; sin consumir el toque.
 - El interior sigue el ajuste "Desenfoque" de carpetas (`icehome_folder_blur`); con 0 el fondo se ve nítido y solo el borde lo dobla.
 
+## 4c. Buscador del cajón (3.10.0 → 3.10.10)
+- **Dónde:** el cuerpo lo pinta la lista (`DrawerEdge.lens`, sombreador `DrawerEdge.LENS`) y la luz la cápsula del buscador (`DrawerFx.Pill.glassLight`, la pasada de luz de `GlassShader` con `GlassLook.lens`).
+- **Qué hay detrás:** solo los iconos de la lista (el «compuesto» de `DrawerEdge`), no el fondo de pantalla. Por eso, parado y sin iconos debajo, solo se ve el canto de luz.
+- **Cuerpo:** la lista bajo la cápsula, desenfocada (`blur` + 9 dp × opacidad), más saturada (`sat`) y doblada en el canto: junto al borde se toma lo de más adentro (`off = -n·refr·k`). `k` es la forma de la lente del centro de control: circleMap (`1 − √(1 − x²)`) y, con «lente plana», squircle (`1 − (1 − x⁴)^¼`).
+- **Ajustes:** los de «Cristal líquido» del centro de control (`kashiplus_cc_*`, en `DrawerFx.look`, los carga `Tune.reload` del launcher). La dispersión de allí (1 = normal, 7 colores) equivale a 0,12 aquí (3 colores). No se aplica la reducción de lente de las piezas pequeñas (`GlassLook.lensScale`): la cápsula mide unos 39 dp y se quedaría casi sin refracción. Propio del buscador solo queda `icehome_drawer_bar_opacity`.
+- **Forma de la lente, lo aprendido:** tomar lo de fuera del canto (3.10.0–3.10.6) se ve «hacia dentro» y apenas se nota; un bisel ancho y suave (3.10.7) es una lupa; la franja estrecha con perfil squircle (3.10.8) deja el centro normal y concentra la refracción en el canto.
+
+## 4d. AGSL: nombres que no se pueden usar
+- `out` y `flat` son palabras reservadas: el sombreador no compila (en el móvil, el efecto desaparece sin más). Pasó en la 3.10.0 (`out` → `beyond`) y en la 3.10.10 (`flat` → `flatLens`).
+- Por eso `local-build/agsl_check.py` siempre antes de compilar.
+
 ## 5. Siguiente proyecto
 Animaciones estilo "Ice Home Up" (Good Lock Home Up) en el launcher de Xiaomi: abrir/cerrar apps con muelle desde el icono, carpetas que se expanden, cajón y recientes que siguen el dedo, panel de ajustes con deslizadores.

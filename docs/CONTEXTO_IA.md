@@ -1,4 +1,73 @@
-# Contexto para la IA: lo hecho del 16 al 17-11-2026 (2.9.2 → 2.12.1)
+# Contexto para la IA
+
+Resúmenes de las sesiones largas de Claude Code en la nube, para seguir sin la conversación. Léelo
+junto con `CLAUDE.md` y `docs/DISENO.md`. La más reciente va primero.
+
+---
+
+# Sesión hasta el 6-12-2026 (3.8.7 → 3.10.10)
+
+Rama `ccr-0d54cec2-5vgdho`, todo subido. Sin releases: el usuario instala el APK de depuración
+que se le manda en el chat (tiene omisión de firmas). Compilado siempre con
+`bash local-build/maven/build.sh`.
+
+## Cómo trabaja el usuario (lo nuevo)
+
+- **Quiere una conversación crítica de verdad:** «atácame todo lo que quieras […] no me digas que sí
+  a una chorrada». Cada idea suya se evalúa antes con `docs/DISENO.md` (sección 4) y se le da un
+  veredicto (hacer / hacer con cambios / no hacer). Las evaluadas van a la sección 5 y los errores a la 3.
+- Manda capturas y el registro de **Acerca de → Registro**. Desde la 3.10.5 puede copiar solo
+  `[inicio]` o solo `[sistema]`, porque el registro entero se corta al pegarlo en el chat.
+- Antes de mandarle algo visual, una vista previa con skia (scripts en el scratchpad:
+  render del AGSL sobre iconos y rayas de prueba) ayuda a decidir y a enseñárselo.
+
+## Lo hecho
+
+- **Cajón:**
+  - Desenfoque progresivo en los bordes de la lista (`DrawerEdge`): el AGSL de `TopBlur`
+    (gaussiano de radio creciente, dos pasadas) en un hook de `RecyclerView.draw`. Pasó antes por
+    capas de radio fijo (rayas) y por franjas de Xiaomi (`MiBlur`, escalones): ver DISENO, sección 3.
+  - Cajón inmersivo (`DrawerImmersive`, 3.10.0): la lista se estira por debajo del buscador y de
+    las categorías (re-`layout` en un `OnLayoutChangeListener`, padding igual de grande). Medir con
+    posiciones de layout, no en pantalla: el cajón entra deslizándose. Confirmado en el móvil:
+    «lista estirada 72 px arriba y 190 px abajo».
+  - Categorías que se escondían al bajar: hechas y **quitadas** (3.10.1) a petición del usuario.
+  - Buscador de cristal líquido: el cuerpo lo pinta la lista (`DrawerEdge.LENS`) y la luz la
+    cápsula (`DrawerFx.Pill`, con `GlassShader`). Desde la 3.10.10 usa los ajustes de «Cristal
+    líquido» del centro de control. Receta y lo aprendido de la forma de la lente: `docs/LIQUID_GLASS.md`, 4c.
+  - Opción «Opacidad del buscador» (material blanco de iOS; el texto pasa a gris oscuro desde 0,5).
+- **Pantalla de bloqueo:**
+  - Ficha de cristal (`cc/LockSheet`): transparente, refracción en el canto; debajo, desenfoque de
+    Xiaomi (`MiBlur`) que crece con la ficha.
+  - Reloj de cristal (`cc/LockClock`), 3.10.3 y 3.10.4: hilo a prioridad normal, molde recortado
+    a la zona del reloj, sin rehacerlo con el móvil desbloqueado, espera de 250 ms mientras HyperOS
+    lo anima, y el primer cristal terminado se enseña aunque haya otro en camino. Medido: el primero
+    tras arrancar tarda ~1,5 s (código del módulo interpretado), los siguientes 130–450 ms.
+    **Decidido no pasarlo a la GPU** por ahora (DISENO, sección 5).
+- **Registro:**
+  - `PrefsProvider` acepta las líneas de SystemUI con UID de sistema (en el Redmi 14C, uid 1000).
+  - `telon/Log` guarda en cola las líneas de antes de desbloquear.
+  - Guarda 300 líneas, con la mitad garantizada a cada lado.
+- **Documentos:**
+  - `docs/DISENO.md` (nuevo): principios, lecciones, lista para evaluar ideas, ideas evaluadas.
+  - `docs/LIQUID_GLASS.md`: 4c (buscador) y 4d (palabras reservadas de AGSL).
+
+## Pendiente
+
+1. **Probar en el móvil la 3.10.10:** el buscador con los ajustes del centro de control. Con los
+   valores por defecto (lente redonda de 14 dp) la cápsula puede verse «de lupa» otra vez; la
+   solución es la «lente plana» de la página «Cristal líquido», no ajustes propios.
+2. **Comprobar si cambiar un ajuste se ve en el cajón al momento** o hay que cerrarlo y abrirlo.
+3. **Reloj:** pedir «Copiar sistema» tras reiniciar **sin** ahorro de batería (la pausa automática
+   lo apaga y el registro no sirve) y mirar «se ve a los … ms».
+4. **Genio:** en el registro de la 3.10.5, dos cierres con «0 fotogramas / no llegó a verse» y uno con
+   4 tirones (máx. 138 ms), justo al salir del ahorro de batería. Mirar solo si se repite sin él.
+5. Primer telón tras arrancar: «no se pudo capturar la de debajo» (una vez por arranque, sin arreglar).
+6. Más adelante: notificaciones apiladas como iOS (evaluado: más adelante y como opción).
+
+---
+
+# Sesión del 16 al 17-11-2026 (2.9.2 → 2.12.1)
 
 Resumen de una sesión larga de Claude Code en la nube, para que otra sesión (local o en la nube)
 pueda seguir sin la conversación. Léelo junto con `CLAUDE.md`. Todo está en la rama

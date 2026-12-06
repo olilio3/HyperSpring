@@ -29,7 +29,9 @@ Lo moderno (iOS 26, HyperOS 3) usa **un** material, el cristal, y siempre igual:
 - un filo de luz fino.
 
 No se mezclan materiales: cristal **o** sombra **o** oscurecido, no los tres a la vez. Las recetas exactas están en `docs/LIQUID_GLASS.md`.
-- *En HyperSpring:* centro de control, carpetas, teclas del PIN, ficha de bloqueo y buscador del cajón comparten la misma familia de sombreadores.
+- **El mismo material lee los mismos ajustes.** Si dos piezas son «el mismo cristal», usan un único juego de ajustes; si no, acaban siendo dos materiales parecidos.
+- **El cristal necesita algo detrás que doblar.** Sobre un fondo liso solo se ve el canto de luz; la refracción se luce cuando pasa contenido por debajo. No se arregla subiendo números.
+- *En HyperSpring:* centro de control, carpetas, teclas del PIN, ficha de bloqueo y buscador del cajón comparten la misma familia de sombreadores. El buscador del cajón lee los ajustes de «Cristal líquido» del centro de control (3.10.10).
 
 ### 1.4 El contenido primero (inmersión)
 Los controles se apartan cuando no hacen falta y el contenido llega a los bordes de la pantalla.
@@ -83,6 +85,7 @@ El texto y los iconos sobre cristal necesitan un velo que garantice contraste co
 | Ficha de bloqueo | Sigue al dedo 1:1 y hereda su velocidad (1.1); el contenido sube con ella (1.2). |
 | Desenfoque progresivo del cajón (AGSL) | Degradado continuo, sin escalones (1.9). |
 | Cajón inmersivo con buscador flotante | Contenido primero (1.4), material coherente (1.3). |
+| Buscador de cristal del cajón | La misma luz (`GlassShader`) y los mismos ajustes que el centro de control (1.3); centro normal y refracción en el canto con la «lente plana». |
 
 ---
 
@@ -99,6 +102,10 @@ El texto y los iconos sobre cristal necesitan un velo que garantice contraste co
 | Refracción que estira en rayas | Tomar la imagen de dentro del canto con demasiada fuerza: la imagen se plegaba | Tomar de dentro con un bisel squircle estrecho (3.10.8): el centro se ve normal y toda la refracción va al canto. Un bisel ancho y suave parece una lupa (3.10.7). |
 | Teclas que «crecen y vuelven de golpe» | Animábamos las mismas propiedades que HyperOS | Usar canales que HyperOS no toca (1.8). |
 | Tirones del genio | Hilos atados a los núcleos grandes | `Threads.start` siempre. |
+| Buscador «pintado» que no parecía cristal (hasta 3.10.5) | Un degradado y un borde dibujados a mano en vez del sombreador de cristal | Todo cristal usa la luz de `GlassShader` (1.3). |
+| Buscador que parecía una lupa (3.10.7) | Bisel ancho y suave para una pieza baja (39 dp): ampliaba toda la cápsula | El bisel tiene que ser estrecho respecto a la pieza, o con perfil squircle («lente plana»): centro normal, refracción en el canto. |
+| Dos juegos de ajustes para el mismo cristal (3.10.9) | Deslizadores propios del buscador, además de los del centro de control | Un material, un juego de ajustes (1.3). Se quitaron en la 3.10.10. |
+| Reloj de cristal que tarda segundos al arrancar (3.10.x) | El código del módulo empieza interpretado (sin compilar): el primer cálculo en la CPU es 10 veces más lento | Medir el primero y los siguientes por separado antes de rehacer algo; no tirar trabajo ya hecho si aún no hay nada que enseñar. |
 
 ---
 
@@ -126,6 +133,11 @@ Cada vez que el usuario proponga algo, Claude lo evalúa con estas preguntas **a
 | Cajón inmersivo (lista hasta los bordes) | **Hacer con cuidado** (hecho, por probar) | Mucha ganancia visual en algo que se ve a diario. El riesgo es la disposición del launcher, que no conocemos: se puede apagar con su ajuste. |
 | Categorías que se esconden al bajar | **Quitado** (3.10.1) | Ganaba pantalla pero las categorías se encontraban peor. El usuario lo descartó tras probarlo; el desenfoque bajo ellas se queda. |
 | Buscador blanco casi opaco (opción) | **Hacer como opción, con reservas** | En iOS es el material de modo claro. Sobre un cajón oscuro será lo más brillante de la pantalla y se llevará la mirada. Siguiente paso si se nota: que el color siga el modo claro u oscuro. |
-| Buscador flotante de cristal líquido | **Hacer, vigilar la legibilidad** | Con iconos claros debajo, el texto «Buscar aplicaciones» puede leerse peor. Si pasa, el velo de la cápsula tiene que ser más opaco (1.7). |
+| Buscador flotante de cristal líquido | **Hacer, vigilar la legibilidad** (hecho) | Con iconos claros debajo, el texto «Buscar aplicaciones» puede leerse peor. Si pasa, el velo de la cápsula tiene que ser más opaco (1.7). |
+| Refracción del buscador «hacia fuera», sin lupa | **Hacer** (3.10.8) | Se nota mucho más. Para que no amplíe todo, perfil squircle en una franja estrecha. |
+| Ajustes propios del cristal del buscador | **Hacer con cambios** (3.10.9 → quitado en 3.10.10) | El usuario pidió luego los valores del centro de control: mejor leer sus ajustes que copiarlos. Un material, un juego de ajustes. |
+| Fondo de pantalla dentro del buscador | **No hacer todavía** | Haría que la cápsula parezca una ventana a otra capa, más viva que el cajón que la rodea. Solo si con iconos debajo no basta. |
+| Reloj de cristal en la GPU (AGSL) | **No hacer por ahora** | El retraso grande solo pasa al arrancar (1,5 s; luego 130–450 ms). Reescribirlo cuesta mucho y arriesga el aspecto del reloj en SystemUI. |
+| Copiar solo el registro del inicio o del sistema | **Hacer** (3.10.5) | Poco trabajo, fuera de los procesos enganchados, y el registro entero se cortaba al pegarlo. |
 | Notificaciones apiladas como iOS | **Más adelante, y como opción** | Es bonito, pero HyperOS ya agrupa las notificaciones y cambiar cómo coloca la lista es mucho trabajo y riesgo en SystemUI. Rinde menos que terminar la ficha y el reloj. |
 | Ficha de cristal de la pantalla de bloqueo | **Hacer** (en marcha) | Se ve cada vez que desbloqueas. Hay que cerrarla bien (reloj, desenfoque) antes de añadir más cosas. |
