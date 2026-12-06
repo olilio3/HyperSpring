@@ -44,7 +44,7 @@ final class DrawerFx {
     private static final float RADIUS = 60f;
     private static final int BLUE = 0xFF0A84FF;
     /** Marca las pestañas que ya son cápsula (getTag de la vista). */
-    private static final String PILL = "hs_pill";
+    static final String PILL = "hs_pill";
 
     /** Si el escritorio está tocado por nosotros (para devolverlo solo si lo tocamos). */
     private static boolean touched;
@@ -55,6 +55,11 @@ final class DrawerFx {
     private static final int BAR_BLUR = 40;
     /** Buscador del cajón y la raya de encima; se buscan una vez. */
     private static WeakReference<View> barRef, lineRef;
+
+    /** El buscador del cajón, si ya se ha visto (para el cajón inmersivo). */
+    static View bar() {
+        return barRef == null ? null : barRef.get();
+    }
     private static boolean noBar;
     /** A partir de cuánto abierto se enseña el buscador (el launcher espera al final). */
     private static final float BAR_IN = 0.75f;
@@ -81,6 +86,7 @@ final class DrawerFx {
                 barIn(open);
                 lastOpen = open;
                 touched = open > 0f;
+                if (open <= 0f) DrawerImmersive.reset();         // cerrado: categorías a la vista
             }
         });
         // Con el desenfoque propio, el de Xiaomi fuera (si no, se suman los dos).
@@ -216,6 +222,9 @@ final class DrawerFx {
             }
         });
         bar.setClipToOutline(true);
+        // Cajón inmersivo (Android 13+): el cristal lo pinta la lista debajo (lente de DrawerEdge);
+        // el desenfoque de Xiaomi lo taparía.
+        if (DrawerImmersive.enabled && android.os.Build.VERSION.SDK_INT >= 33) return;
         try {
             miBlur();
             blurMode.invoke(bar, 1);

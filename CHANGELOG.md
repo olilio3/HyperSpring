@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.10.0
+
+**New**
+- **Immersive app drawer** (setting **Immersive drawer**, on by default, Android 13+, `DrawerImmersive`):
+  - The app list now reaches the edges of the screen. It no longer stops above the search bar or below the categories: icons scroll under both, and the first and last rows stay where they were (the list padding grows by the same amount).
+  - The categories hide when you scroll down and come back when you scroll up or reach the top, like Safari's bar. They move through the animation matrix and transition alpha, which the launcher does not use, and when fully hidden they do not take touches.
+  - The launcher's layout is not touched: when it places the list, the list is placed again with its edges stretched. Everything found is written to the log once (list, parents, categories, search bar).
+- **Liquid glass floating search bar**: the list draws, under the search bar, the icons passing beneath it, lightly blurred and refracted at the rim (`DrawerEdge.LENS`: whatever is just outside comes in compressed, with a little chromatic aberration), instead of Xiaomi's blur.
+- The progressive blur at the list edges now sits at the screen edges (under the search bar and the categories).
+
 ## 3.9.1
 
 **Improvements**

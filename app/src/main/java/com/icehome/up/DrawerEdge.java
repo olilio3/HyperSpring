@@ -84,6 +84,47 @@ final class DrawerEdge {
             + "  return acc / half(wsum);\n"
             + "}\n";
 
+    /**
+     * Cristal líquido del buscador flotante: dentro de la cápsula se ve la lista (ya algo
+     * desenfocada por la cadena de efectos), y cerca del canto entra comprimido lo que hay justo
+     * fuera, como en un vidrio grueso (más cuanto más cerca del canto), con los colores un poco
+     * separados. Tomarlo de fuera (y no de dentro) evita que los iconos se estiren en rayas. Fuera de la
+     * cápsula, nada. El velo, el brillo y el filo de luz los pinta la cápsula del buscador encima.
+     * Coordenadas: las del nodo de la lente; {@code rect} es la cápsula dentro de él.
+     */
+    static final String LENS =
+            "uniform shader content;\n"
+            + "uniform float4 rect;\n"
+            + "uniform float radius;\n"
+            + "uniform float bevel;\n"
+            + "uniform float refr;\n"
+            + "uniform float chroma;\n"
+            + "uniform float alpha;\n"
+            + "float sdRR(float2 p, float2 b, float r) {\n"
+            + "  float2 q = abs(p) - b + float2(r);\n"
+            + "  return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;\n"
+            + "}\n"
+            + "half4 main(float2 xy) {\n"
+            + "  float2 c = (rect.xy + rect.zw) * 0.5;\n"
+            + "  float2 hs = (rect.zw - rect.xy) * 0.5;\n"
+            + "  float2 p = xy - c;\n"
+            + "  float sd = sdRR(p, hs, radius);\n"
+            + "  if (sd > 0.5) return half4(0.0);\n"
+            + "  float cov = clamp(0.5 - sd, 0.0, 1.0);\n"
+            + "  float2 n = float2(sdRR(p + float2(1.0, 0.0), hs, radius) - sdRR(p - float2(1.0, 0.0), hs, radius),\n"
+            + "                    sdRR(p + float2(0.0, 1.0), hs, radius) - sdRR(p - float2(0.0, 1.0), hs, radius));\n"
+            + "  n = n / max(length(n), 0.0001);\n"
+            + "  float d = max(-sd, 0.0);\n"
+            + "  float x = clamp(1.0 - d / bevel, 0.0, 1.0);\n"
+            + "  float k = x * x;\n"
+            + "  float2 off = n * refr * k;\n"
+            + "  half4 g = content.eval(xy + off);\n"
+            + "  half r = content.eval(xy + off * (1.0 + chroma)).r;\n"
+            + "  half b = content.eval(xy + off * (1.0 - chroma)).b;\n"
+            + "  half4 col = half4(r, g.g, b, g.a);\n"
+            + "  return col * half(cov * alpha);\n"
+            + "}\n";
+
     /** Mientras se graba el contenido: la llamada de dentro va directa al dibujo original. */
     private static boolean inside, broken;
     private static boolean logged;
@@ -96,6 +137,13 @@ final class DrawerEdge {
     private static final class Nodes {
         final RenderNode content = new RenderNode("hs-drawer-content");
         final RenderNode top = new RenderNode("hs-drawer-top"), bot = new RenderNode("hs-drawer-bot");
+        /** La lista ya con los bordes desenfocados: lo que se ve y lo que dobla la lente. */
+        final RenderNode composite = new RenderNode("hs-drawer-composite");
+        final RenderNode lens = new RenderNode("hs-drawer-lens");
+        final RuntimeShader lensShader = new RuntimeShader(LENS);
+        final android.graphics.Path pill = new android.graphics.Path();
+        final android.graphics.RectF lensRect = new android.graphics.RectF();
+        final float[] alpha = new float[1];
         final RuntimeShader topH = pass(1f, 0f, 1f), topV = pass(0f, 1f, 1f);
         final RuntimeShader botH = pass(1f, 0f, 0f), botV = pass(0f, 1f, 0f);
 
@@ -152,7 +200,7 @@ final class DrawerEdge {
                 try {
                     View v = (View) p.thisObject;
                     if (Build.VERSION.SDK_INT >= 33) {
-                        if (strength > 0f && drawEdges(v, (Canvas) p.args[0])) p.setResult(null);
+                        if (drawEdges(v, (Canvas) p.args[0])) p.setResult(null);
                     } else if (MiBlur.ok()) {
                         strips(v);                              // Android 12: franjas de Xiaomi
                     }
@@ -259,21 +307,26 @@ final class DrawerEdge {
         int w = v.getWidth(), h = v.getHeight();
         if (w <= 0 || h <= 0) return false;
         if (v.isVerticalFadingEdgeEnabled()) v.setVerticalFadingEdgeEnabled(false);
+        // Cajón inmersivo: estira la lista y esconde o enseña las categorías según el desplazamiento.
+        DrawerImmersive.onDraw(v, scrollOffset(v));
         float dp = v.getResources().getDisplayMetrics().density;
         float band = Math.min(BAND_DP * dp, h / 3f);
         float sigma = MAX_SIGMA_DP * dp * strength;
         // Cuánto queda por ver por cada lado: el borde entra poco a poco con los primeros píxeles.
-        float ft = remaining(v, -1, band), fb = remaining(v, 1, band);
-        if (ft <= 0.01f && fb <= 0.01f) return false;
+        float ft = strength > 0f ? remaining(v, -1, band) : 0f, fb = strength > 0f ? remaining(v, 1, band) : 0f;
         boolean clip = !(v instanceof android.view.ViewGroup) || ((android.view.ViewGroup) v).getClipToPadding();
         int topY = clip ? v.getPaddingTop() : 0, botY = h - (clip ? v.getPaddingBottom() : 0);
         int b = Math.round(band);
-        if (botY - topY < b * 2) return false;
+        boolean doTop = ft > 0.01f && botY - topY >= b * 2, doBot = fb > 0.01f && botY - topY >= b * 2;
 
         Nodes n = NODES.get(v);
+        android.graphics.RectF bar = DrawerImmersive.barRect(v, n == null ? new float[1] : n.alpha);
+        if (!doTop && !doBot && bar == null) return false;
         if (n == null) {
             n = new Nodes();
             NODES.put(v, n);
+            bar = DrawerImmersive.barRect(v, n.alpha);
+            if (!doTop && !doBot && bar == null) return false;
         }
         // 1. La lista entera en «contenido» (la llamada de dentro va al draw original).
         n.content.setPosition(0, 0, w, h);
@@ -285,22 +338,89 @@ final class DrawerEdge {
             inside = false;
             n.content.endRecording();
         }
-        // 2. Tal cual, menos las franjas que se van a pintar desenfocadas.
-        boolean doTop = ft > 0.01f, doBot = fb > 0.01f;
-        int save = c.save();
-        if (doTop) c.clipOutRect(0, topY, w, topY + b);
-        if (doBot) c.clipOutRect(0, botY - b, w, botY);
-        c.drawRenderNode(n.content);
-        c.restoreToCount(save);
-        // 3. Las franjas, con el radio creciendo hacia el borde.
-        if (doTop) band(c, n.content, n.top, n.topH, n.topV, w, topY, b, sigma * ft);
-        if (doBot) band(c, n.content, n.bot, n.botH, n.botV, w, botY - b, b, sigma * fb);
+        // 2. «Compuesto»: tal cual, menos las franjas, que van desenfocadas con el radio creciendo
+        //    hacia el borde.
+        n.composite.setPosition(0, 0, w, h);
+        RecordingCanvas cc = n.composite.beginRecording(w, h);
+        try {
+            int save = cc.save();
+            if (doTop) cc.clipOutRect(0, topY, w, topY + b);
+            if (doBot) cc.clipOutRect(0, botY - b, w, botY);
+            cc.drawRenderNode(n.content);
+            cc.restoreToCount(save);
+            if (doTop) band(cc, n.content, n.top, n.topH, n.topV, w, topY, b, sigma * ft);
+            if (doBot) band(cc, n.content, n.bot, n.botH, n.botV, w, botY - b, b, sigma * fb);
+        } finally {
+            n.composite.endRecording();
+        }
+        // 3. A la pantalla: el compuesto, y donde está el buscador, el cristal líquido en su lugar.
+        if (bar == null) {
+            c.drawRenderNode(n.composite);
+        } else {
+            float rad = bar.height() / 2f;
+            n.pill.rewind();
+            n.pill.addRoundRect(bar, rad, rad, android.graphics.Path.Direction.CW);
+            int save = c.save();
+            c.clipOutPath(n.pill);
+            c.drawRenderNode(n.composite);
+            c.restoreToCount(save);
+            lens(c, n, bar, rad, w, h, dp);
+        }
         if (!logged) {
             logged = true;
             Log.i("cajón: bordes con desenfoque progresivo (AGSL) en " + v.getClass().getSimpleName() + " " + w + "x" + h
-                    + ", franja " + b + " px, sigma " + Math.round(sigma) + " px");
+                    + ", franja " + b + " px, sigma " + Math.round(sigma) + " px"
+                    + (bar == null ? "" : ", buscador de cristal líquido en " + bar.toShortString()));
         }
         return true;
+    }
+
+    /** Grosor del canto que dobla, cuánto dobla y desenfoque del interior del buscador (dp). */
+    private static final float LENS_BEVEL_DP = 14f, LENS_REFR_DP = 7f, LENS_BLUR_DP = 3f;
+
+    /** El cristal del buscador: la parte del compuesto que tiene debajo, desenfocada y doblada en el canto. */
+    private static void lens(Canvas c, Nodes n, android.graphics.RectF bar, float rad, int w, int h, float dp) {
+        // El nodo abarca la cápsula y un margen, para que el canto doble lo que hay justo fuera.
+        float m = (LENS_REFR_DP + LENS_BLUR_DP * 3f) * dp;
+        int l = Math.max(0, (int) Math.floor(bar.left - m)), t = Math.max(0, (int) Math.floor(bar.top - m));
+        int r = Math.min(w, (int) Math.ceil(bar.right + m)), bo = Math.min(h, (int) Math.ceil(bar.bottom + m));
+        if (r - l < 2 || bo - t < 2) return;
+        n.lens.setPosition(l, t, r, bo);
+        RecordingCanvas rc = n.lens.beginRecording(r - l, bo - t);
+        try {
+            rc.translate(-l, -t);
+            rc.drawRenderNode(n.composite);
+        } finally {
+            n.lens.endRecording();
+        }
+        RuntimeShader s = n.lensShader;
+        s.setFloatUniform("rect", bar.left - l, bar.top - t, bar.right - l, bar.bottom - t);
+        s.setFloatUniform("radius", rad);
+        s.setFloatUniform("bevel", Math.min(LENS_BEVEL_DP * dp, rad));
+        s.setFloatUniform("refr", LENS_REFR_DP * dp);
+        s.setFloatUniform("chroma", 0.12f);
+        s.setFloatUniform("alpha", n.alpha[0]);
+        float bl = LENS_BLUR_DP * dp;
+        n.lens.setRenderEffect(RenderEffect.createChainEffect(
+                RenderEffect.createRuntimeShaderEffect(s, "content"),
+                RenderEffect.createBlurEffect(bl, bl, android.graphics.Shader.TileMode.CLAMP)));
+        c.drawRenderNode(n.lens);
+    }
+
+    /** Desplazamiento de la lista desde arriba (px), o -1 si no se sabe. */
+    private static int scrollOffset(View v) {
+        if (noScrollMethods) return -1;
+        try {
+            if (offsetM == null) {
+                offsetM = v.getClass().getMethod("computeVerticalScrollOffset");
+                rangeM = v.getClass().getMethod("computeVerticalScrollRange");
+                extentM = v.getClass().getMethod("computeVerticalScrollExtent");
+            }
+            return (Integer) offsetM.invoke(v);
+        } catch (Throwable t) {
+            noScrollMethods = true;
+            return -1;
+        }
     }
 
     /** Una franja de {@code y} a {@code y + b}: el contenido de ahí, desenfocado con el radio según la altura. */

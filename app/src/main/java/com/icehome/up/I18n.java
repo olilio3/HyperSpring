@@ -146,6 +146,7 @@ final class I18n {
         i("icehome_drawer_blur", "Drawer blur",
                 "How much the background blurs when the drawer opens; it grows with your finger. 0 uses Xiaomi's blur (if you turned it on in the drawer settings).");
         i("icehome_drawer_edge", "Blur at the list edges", "Icons leaving the drawer at the top or bottom blur little by little instead of darkening. 0 turns it off. Needs Android 12 or later.");
+        i("icehome_drawer_immersive", "Immersive drawer", "Icons reach the edges of the screen: they pass under the search bar, which floats as liquid glass, and under the categories, which hide when you scroll down and come back when you scroll up. Needs Android 13 or later.");
         i("icehome_menu_on", "Springy shortcut menu",
                 "When you long-press an icon, its menu pops out with a bounce and liquid glass. Applies after restarting the launcher.");
         i("icehome_menu_bounce", "Menu bounce",
