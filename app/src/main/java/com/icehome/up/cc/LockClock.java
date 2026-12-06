@@ -98,8 +98,11 @@ public final class LockClock {
     }
 
     private static Handler worker() {
+        // Prioridad normal: con BACKGROUND, al arrancar y al desbloquear (sistema ocupado) el
+        // cristal tardaba hasta 2 s en hacerse y el reloj no salía. Ya no se hace sin necesidad
+        // (ver bake), así que no le quita CPU a nadie mientras se usa el móvil.
         if (worker == null) worker = com.icehome.up.Threads.start("HyperSpring-lockclock",
-                android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                android.os.Process.THREAD_PRIORITY_DEFAULT);
         return worker;
     }
 
@@ -261,12 +264,18 @@ public final class LockClock {
 
         private void follow() {
                 syncStock();
+                if (staleHidden && isShown() && keyguardLocked()) {
+                    staleHidden = false;
+                    requestBake(0);                         // cambió algo mientras no se veía
+                }
                 // El reloj de serie se ha movido o ha cambiado de tamaño: cristal nuevo.
                 if (active()) {
                     String s = signature();
                     if (!s.equals(lastSig)) {
                         lastSig = s;
-                        requestBake(60);
+                        // Al encender y al desbloquear HyperOS anima el reloj y la firma cambia en
+                        // cada fotograma: con 60 ms salían ráfagas de cristales. Se espera a que pare.
+                        requestBake(250);
                     }
                     // Solo se ha movido (desbloqueo, notificaciones): el cristal lo sigue sin rehacerse.
                     View a = anchor != null ? anchor.get() : null;
@@ -369,6 +378,7 @@ public final class LockClock {
             f.addAction(Intent.ACTION_TIME_CHANGED);
             f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
             f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);          // se bloquea: tenerlo listo para el encendido
             f.addAction(Intent.ACTION_WALLPAPER_CHANGED);
             f.addAction(Intent.ACTION_LOCALE_CHANGED);
             try {
@@ -517,8 +527,26 @@ public final class LockClock {
         }
 
         /** Pinta el reloj de serie en una imagen (hilo principal) y hace el cristal en el hilo del reloj. */
+        /** Algo cambió (la hora, el reloj) mientras el móvil estaba desbloqueado: rehacer al volver. */
+        private boolean staleHidden;
+
+        private boolean keyguardLocked() {
+            try {
+                android.app.KeyguardManager km = getContext().getSystemService(android.app.KeyguardManager.class);
+                return km == null || km.isKeyguardLocked();
+            } catch (Throwable t) {
+                return true;
+            }
+        }
+
         private void bake() {
             if (!active() || getWidth() == 0 || getHeight() == 0) return;
+            // Con el móvil desbloqueado no se ve: antes se hacía igual cada minuto (cambio de hora)
+            // y gastaba de 0,4 a 1,5 s de CPU para nada. Se apunta y se hace al bloquear o al verse.
+            if (!keyguardLocked()) {
+                staleHidden = true;
+                return;
+            }
             final Bitmap bd = backdrop;
             final float bs = backdropScale;
             if (bd == null) {
@@ -526,14 +554,32 @@ public final class LockClock {
                 return;
             }
             getLocationOnScreen(loc);
-            final Bitmap mask = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);
+            // Solo la zona del reloj de serie (con margen), no toda la pantalla: antes era una
+            // imagen de 720x1640 (4,7 MB) por cristal, creada en el hilo principal y recorrida
+            // entera después para encontrar el reloj.
+            final float dpx = getResources().getDisplayMetrics().density;
+            int m = Math.round(24 * dpx);
+            int rl = Integer.MAX_VALUE, rt = Integer.MAX_VALUE, rr = Integer.MIN_VALUE, rb = Integer.MIN_VALUE;
+            for (View ch : stock()) {
+                ch.getLocationOnScreen(tmpLoc);
+                int x0 = tmpLoc[0] - loc[0], y0 = tmpLoc[1] - loc[1];
+                rl = Math.min(rl, x0);
+                rt = Math.min(rt, y0);
+                rr = Math.max(rr, x0 + Math.round(ch.getWidth() * Math.max(1f, Math.abs(ch.getScaleX()))));
+                rb = Math.max(rb, y0 + Math.round(ch.getHeight() * Math.max(1f, Math.abs(ch.getScaleY()))));
+            }
+            if (rl == Integer.MAX_VALUE) return;
+            final int cx = Math.max(0, rl - m), cy = Math.max(0, rt - m);
+            int cw = Math.min(getWidth(), rr + m) - cx, chh = Math.min(getHeight(), rb + m) - cy;
+            if (cw <= 0 || chh <= 0) return;
+            final Bitmap mask = Bitmap.createBitmap(cw, chh, Bitmap.Config.ARGB_8888);
             Canvas mc = new Canvas(mask);
             int drawn = 0;
             for (View ch : stock()) {
                 ch.getLocationOnScreen(tmpLoc);
                 // getLocationOnScreen ya incluye su desplazamiento (translation); draw() no lo aplica.
                 int save = mc.save();
-                mc.translate(tmpLoc[0] - loc[0], tmpLoc[1] - loc[1]);
+                mc.translate(tmpLoc[0] - loc[0] - cx, tmpLoc[1] - loc[1] - cy);
                 try {
                     ch.draw(mc);                            // dibuja aunque esté escondida
                     drawn++;
@@ -559,7 +605,7 @@ public final class LockClock {
             } else {
                 ax = ay = 0;
             }
-            final int sx = loc[0], sy = loc[1];
+            final int sx = loc[0] + cx, sy = loc[1] + cy;      // esquina del molde en la pantalla
             final float density = getResources().getDisplayMetrics().density;
             final float g = glass;
             final int gen = ++bakeGen;
@@ -579,8 +625,8 @@ public final class LockClock {
                             public void run() {
                                 if (gen != bakeGen) return;            // ya hay una más nueva en camino
                                 baked = out;
-                                bakedX = at[0];
-                                bakedY = at[1];
+                                bakedX = at[0] + cx;                // del molde recortado a esta vista
+                                bakedY = at[1] + cy;
                                 anchor = anchorNow != null ? new java.lang.ref.WeakReference<>(anchorNow) : null;
                                 anchorX = ax;
                                 anchorY = ay;

@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.10.3
+
+**Fixes**
+- **Glass clock taking seconds to appear** (measured in the log: each glass took 0.4–2.2 s, and the clock was rebuilt five times in a row after unlocking):
+  - The clock thread ran at background priority, so at boot and on unlock it waited behind everything else. It now runs at normal priority.
+  - The template was a full-screen 720×1640 image (4.7 MB) created on the main thread for every glass and then scanned whole to find the clock. Only the clock area (plus a margin) is drawn now.
+  - The glass was rebuilt every minute (time tick) even with the phone unlocked, when it is not visible: 0.4–1.5 s of CPU per minute for nothing. It is now marked as stale and rebuilt when the phone locks (screen off) or when the clock is shown again.
+  - While HyperOS animates the clock (screen on, unlock), every frame asked for a new glass 60 ms later. It now waits 250 ms for the animation to stop.
+- **Immersive drawer not reaching the bottom** ("stretched 71 px up and 0 px down"): the stretch was measured on the first draw, while the drawer was still sliding up, so the list looked like it already reached the bottom. It now uses layout positions, which ignore translations.
+
 ## 3.10.2
 
 **Fixes**

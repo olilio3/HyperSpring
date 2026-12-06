@@ -193,14 +193,17 @@ final class DrawerImmersive {
         View root = v.getRootView();
         View parent = v.getParent() instanceof View ? (View) v.getParent() : null;
         if (parent == null) return;
-        parent.getLocationInWindow(LOC);
-        int listTop = LOC[1] + t, listBot = LOC[1] + b;
+        // Posiciones de colocación (sin translaciones): la primera vez esto pasa mientras el cajón
+        // sube desde abajo, y con getLocationInWindow la lista parecía llegar ya al final de la
+        // pantalla («0 px abajo»).
+        int py = layoutY(parent);
+        int listTop = py + t, listBot = py + b;
         // Arriba: hasta lo alto de las categorías (si están encima de la lista).
         int extTop = 0;
         View header = s.header == null ? null : s.header.get();
         if (header != null && header.isAttachedToWindow() && header.isShown()) {
-            header.getLocationInWindow(LOC2);
-            if (LOC2[1] < listTop) extTop = listTop - LOC2[1];
+            int hy = layoutY(header);
+            if (hy < listTop) extTop = listTop - hy;
         }
         // Abajo: hasta el final de la ventana.
         int extBot = Math.max(0, root.getHeight() - listBot);
@@ -232,6 +235,19 @@ final class DrawerImmersive {
     }
 
     private static boolean stretchLogged;
+
+    /** Y de la vista en la ventana según la colocación (top de cada padre menos su scroll), sin translaciones ni animaciones. */
+    private static int layoutY(View v) {
+        int y = 0;
+        for (View c = v; c != null; ) {
+            y += c.getTop();
+            ViewParent p = c.getParent();
+            if (!(p instanceof View)) break;
+            c = (View) p;
+            y -= c.getScrollY();
+        }
+        return y;
+    }
 
     /** Ajuste apagado: relleno del launcher y que la vuelva a colocar él. */
     private static void unstretch(View v, St s) {
