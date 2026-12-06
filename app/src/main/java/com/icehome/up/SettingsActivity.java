@@ -2226,6 +2226,22 @@ public class SettingsActivity extends Activity {
             }
         }), weight(0));
         c.addView(b);
+        // Copiar solo una parte: el registro entero no cabe en un mensaje y se corta al pegarlo.
+        LinearLayout b2 = new LinearLayout(this);
+        b2.setPadding(0, px(10), 0, 0);
+        b2.addView(button(I18n.t("Copiar inicio", "Copy launcher"), false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copyLog("[inicio] ");
+            }
+        }), weight(px(10)));
+        b2.addView(button(I18n.t("Copiar sistema", "Copy System UI"), false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copyLog("[sistema] ");
+            }
+        }), weight(0));
+        c.addView(b2);
         refreshLog();
         logPage = page(I18n.t("Registro", "Log"), null, true, c);
         return logPage;
@@ -2241,11 +2257,31 @@ public class SettingsActivity extends Activity {
 
     /** Copia el registro con los datos del móvil delante (lo que hace falta en un issue). */
     private void copyLog() {
+        copyLog(null);
+    }
+
+    /**
+     * Igual, pero si {@code only} no es null copia solo las líneas que empiezan así ("[inicio] " o
+     * "[sistema] "). Así se puede pegar en un mensaje sin que se corte.
+     */
+    private void copyLog(String only) {
+        String log = readLog();
+        if (only != null) {
+            StringBuilder f = new StringBuilder();
+            for (String l : log.split("\n")) if (l.startsWith(only)) f.append(l).append('\n');
+            log = f.toString().trim();
+            if (log.isEmpty()) {
+                toast(I18n.t("No hay líneas de esa parte", "No lines from that part"));
+                return;
+            }
+        }
         String head = "HyperSpring " + version() + " · " + Build.MANUFACTURER + " " + Build.MODEL + " · " + systemVersion()
                 + " · launcher " + appVersion(Launchers.current(this)) + "\n";
         android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("HyperSpring", head + readLog()));
-        toast(I18n.t("Registro copiado", "Log copied"));
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("HyperSpring", head + log));
+        toast(only == null ? I18n.t("Registro copiado", "Log copied")
+                : only.startsWith("[inicio]") ? I18n.t("Registro del inicio copiado", "Launcher log copied")
+                : I18n.t("Registro del sistema copiado", "System UI log copied"));
     }
 
     /**

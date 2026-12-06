@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.5
+
+**New**
+- **Copy only part of the log**: the log page has two new buttons, "Copy launcher" and "Copy System UI", that copy only the `[inicio]` or `[sistema]` lines (with the phone details on top). The full log is often too long to paste in one message and gets cut off.
+
 ## 3.10.4
 
 **Fixes**
