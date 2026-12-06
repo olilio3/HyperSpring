@@ -90,9 +90,10 @@ final class DrawerEdge {
 
     /**
      * Cristal líquido del buscador flotante: dentro de la cápsula se ve la lista (ya algo
-     * desenfocada por la cadena de efectos), y cerca del canto se amplía hacia fuera, como una
-     * lupa o un vidrio grueso (más cuanto más cerca del canto), con los colores un poco separados.
-     * Hasta la 3.10.6 se tomaba lo de fuera (se veía doblar hacia dentro, y se notaba poco). Fuera de la
+     * desenfocada por la cadena de efectos), normal en el centro y muy doblada hacia fuera en una
+     * franja fina junto al canto (bisel squircle, como iOS 26), con los colores un poco separados.
+     * Hasta la 3.10.6 se tomaba lo de fuera (se veía doblar hacia dentro, y se notaba poco); en la
+     * 3.10.7, un bisel ancho y suave que lo ampliaba todo como una lupa. Fuera de la
      * cápsula, nada. El velo, el brillo y el filo de luz los pinta la cápsula del buscador encima.
      * Coordenadas: las del nodo de la lente; {@code rect} es la cápsula dentro de él.
      */
@@ -121,10 +122,11 @@ final class DrawerEdge {
             + "  n = n / max(length(n), 0.0001);\n"
             + "  float d = max(-sd, 0.0);\n"
             + "  float x = clamp(1.0 - d / bevel, 0.0, 1.0);\n"
-            + "  float k = x * x;\n"
-            // Hacia fuera, como una lupa: junto al canto se ve lo de un poco más adentro, así que los
-            // iconos se abomban hacia el borde. Para que no se estiren en rayas, refr < bevel / 2
-            // (ver lens()): así la imagen nunca se pliega ni se queda quieta en el canto.
+            // Bisel tipo squircle (el de iOS 26 y el «bevel» del centro de control): casi nada hasta
+            // muy cerca del canto y ahí mucho. El centro se ve normal, sin efecto lupa.
+            + "  float x4 = x * x * x * x;\n"
+            + "  float k = 1.0 - pow(max(1.0 - x4, 0.0), 0.25);\n"
+            // Hacia fuera: junto al canto se ve lo de más adentro, doblado con fuerza hacia el borde.
             + "  float2 off = -n * refr * k;\n"
             + "  half4 g = content.eval(xy + off);\n"
             + "  half r = content.eval(xy + off * (1.0 + chroma)).r;\n"
@@ -392,7 +394,7 @@ final class DrawerEdge {
     }
 
     /** Grosor del canto que dobla, cuánto dobla y desenfoque del interior del buscador (dp). */
-    private static final float LENS_BEVEL_DP = 18f, LENS_REFR_DP = 8f, LENS_BLUR_DP = 3f;
+    private static final float LENS_BEVEL_DP = 12f, LENS_REFR_DP = 20f, LENS_BLUR_DP = 3f;
 
     /** El cristal del buscador: la parte del compuesto que tiene debajo, desenfocada y doblada en el canto. */
     private static void lens(Canvas c, Nodes n, android.graphics.RectF bar, float rad, int w, int h, float dp) {
@@ -413,9 +415,7 @@ final class DrawerEdge {
         s.setFloatUniform("rect", bar.left - l, bar.top - t, bar.right - l, bar.bottom - t);
         s.setFloatUniform("radius", rad);
         s.setFloatUniform("bevel", Math.min(LENS_BEVEL_DP * dp, rad));
-        // Nunca más de 0,45 del bisel: si no, junto al canto la imagen se pliega (rayas).
-        float bev = Math.min(LENS_BEVEL_DP * dp, rad);
-        s.setFloatUniform("refr", Math.min(LENS_REFR_DP * dp, 0.45f * bev));
+        s.setFloatUniform("refr", LENS_REFR_DP * dp);
         s.setFloatUniform("chroma", 0.12f);
         s.setFloatUniform("sat", 1.3f);
         s.setFloatUniform("alpha", n.alpha[0]);

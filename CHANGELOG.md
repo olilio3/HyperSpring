@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.8
+
+**Changes**
+- **Drawer search bar refraction, squircle bevel**: 3.10.7 used a wide, soft bevel that magnified the whole capsule like a magnifying glass. The center now looks normal and all the bending (20 dp) happens in a narrow 12 dp band at the rim, with the same squircle profile as iOS 26 and the control center glass.
+
 ## 3.10.7
 
 **Changes**

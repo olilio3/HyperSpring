@@ -96,7 +96,7 @@ El texto y los iconos sobre cristal necesitan un velo que garantice contraste co
 | Escalones con las franjas de Xiaomi (3.9.0) | Cada franja tenía un radio distinto | Igual: radio continuo. |
 | Iconos «oscurecidos» en los bordes del cajón | El borde difuminado de Android vuelve transparente, y sobre fondo oscuro parece sombra | Desenfocar en vez de desvanecer. |
 | «Cometas» en el borde de arriba del cajón (3.10.0) | Al desenfocar junto al borde de la pantalla se repetía la última fila hacia fuera | Más allá del borde, transparente: lo cortado se deshace, no se estira. |
-| Refracción que estira en rayas | Tomar la imagen de dentro del canto con demasiada fuerza: la imagen se plegaba | Se puede tomar de dentro (lupa, se nota más) si el desplazamiento es menor que la mitad del bisel (3.10.7). |
+| Refracción que estira en rayas | Tomar la imagen de dentro del canto con demasiada fuerza: la imagen se plegaba | Tomar de dentro con un bisel squircle estrecho (3.10.8): el centro se ve normal y toda la refracción va al canto. Un bisel ancho y suave parece una lupa (3.10.7). |
 | Teclas que «crecen y vuelven de golpe» | Animábamos las mismas propiedades que HyperOS | Usar canales que HyperOS no toca (1.8). |
 | Tirones del genio | Hilos atados a los núcleos grandes | `Threads.start` siempre. |
 
