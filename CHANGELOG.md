@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.4
+
+**Fixes**
+- **Glass clock at boot**: while HyperOS kept moving the clock, every finished glass was thrown away because a newer one was already queued, and the newer one was thrown away too. When there is no glass yet, the first finished one is now shown right away.
+
 ## 3.10.3
 
 **Fixes**

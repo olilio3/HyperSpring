@@ -623,7 +623,11 @@ public final class LockClock {
                         mainHandler().post(new Runnable() {
                             @Override
                             public void run() {
-                                if (gen != bakeGen) return;            // ya hay una más nueva en camino
+                                // Si ya hay una más nueva en camino, esta sobra... salvo que aún no haya
+                                // ningún cristal: al arrancar, HyperOS mueve el reloj sin parar y cada
+                                // cristal terminado se tiraba esperando al siguiente, que también se
+                                // tiraba. Mejor uno casi bueno ya que el perfecto dentro de segundos.
+                                if (gen != bakeGen && baked != null) return;
                                 baked = out;
                                 bakedX = at[0] + cx;                // del molde recortado a esta vista
                                 bakedY = at[1] + cy;
