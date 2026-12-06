@@ -40,6 +40,8 @@ final class DrawerFx {
     static volatile float blur = 1f;
     /** Opacidad del buscador (0 = cristal transparente; 1 = cápsula blanca casi opaca, como iOS). Lo pone Tune. */
     static volatile float barOpacity = 0f;
+    /** Fuerza de la luz del canto del buscador (icehome_drawer_bar_light; 1 = la de siempre). */
+    static volatile float barLight = 1f;
     /** Tamaño del escritorio con el cajón del todo abierto. */
     private static final float BACK_SCALE = 0.92f;
     /** Radio con fuerza 1 (Xiaomi usa 92-128 en carpetas y menús): ligero-mediano. */
@@ -370,7 +372,7 @@ final class DrawerFx {
         /** Luz del cristal del centro de control (canto, Fresnel, cáustica) para el buscador. */
         private final Paint light = new Paint(Paint.ANTI_ALIAS_FLAG);
         private android.graphics.RuntimeShader lightShader;
-        private float lw, lh;
+        private float lw, lh, ll = -1f;
         private boolean noLight;
 
         @Override
@@ -393,13 +395,18 @@ final class DrawerFx {
                 com.icehome.up.cc.GlassLook.Params p = new com.icehome.up.cc.GlassLook.Params();
                 p.fresnel = 0.9f;                                   // hilo blanco fino, como iOS
                 p.rimGain = 1.15f;
-                if (lightShader == null || w != lw || h != lh) {
+                float g = barLight;
+                if (g <= 0f) return true;                           // sin luz: ni degradado ni filo
+                p.fresnel *= g;
+                p.rimGain *= g;
+                if (lightShader == null || w != lw || h != lh || g != ll) {
                     lightShader = com.icehome.up.cc.GlassLook.lens(p, w, h, rad, dp);
                     // Más luz que en el centro de control: aquí no hay un fondo de colores que doble.
-                    lightShader.setFloatUniform("light", 0.22f);
+                    lightShader.setFloatUniform("light", 0.22f * g);
                     light.setShader(lightShader);
                     lw = w;
                     lh = h;
+                    ll = g;
                 }
                 int save = c.save();
                 c.translate(r.left, r.top);

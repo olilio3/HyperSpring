@@ -394,12 +394,13 @@ final class DrawerEdge {
     }
 
     /** Grosor del canto que dobla, cuánto dobla y desenfoque del interior del buscador (dp). */
-    private static final float LENS_BEVEL_DP = 12f, LENS_REFR_DP = 20f, LENS_BLUR_DP = 3f;
+    // Ajustes (Tune: icehome_drawer_bar_*). Valores por defecto = los de Tune.ITEMS.
+    static volatile float lensRefr = 20f, lensBevel = 12f, lensChroma = 0.12f, lensBlur = 3f;
 
     /** El cristal del buscador: la parte del compuesto que tiene debajo, desenfocada y doblada en el canto. */
     private static void lens(Canvas c, Nodes n, android.graphics.RectF bar, float rad, int w, int h, float dp) {
         // El nodo abarca la cápsula y un margen, para que el canto doble lo que hay justo fuera.
-        float m = (LENS_REFR_DP + (LENS_BLUR_DP + 9f) * 3f) * dp;
+        float m = (lensRefr + (lensBlur + 9f) * 3f) * dp;
         int l = Math.max(0, (int) Math.floor(bar.left - m)), t = Math.max(0, (int) Math.floor(bar.top - m));
         int r = Math.min(w, (int) Math.ceil(bar.right + m)), bo = Math.min(h, (int) Math.ceil(bar.bottom + m));
         if (r - l < 2 || bo - t < 2) return;
@@ -414,13 +415,13 @@ final class DrawerEdge {
         RuntimeShader s = n.lensShader;
         s.setFloatUniform("rect", bar.left - l, bar.top - t, bar.right - l, bar.bottom - t);
         s.setFloatUniform("radius", rad);
-        s.setFloatUniform("bevel", Math.min(LENS_BEVEL_DP * dp, rad));
-        s.setFloatUniform("refr", LENS_REFR_DP * dp);
-        s.setFloatUniform("chroma", 0.12f);
+        s.setFloatUniform("bevel", Math.min(Math.max(1f, lensBevel) * dp, rad));
+        s.setFloatUniform("refr", lensRefr * dp);
+        s.setFloatUniform("chroma", lensChroma);
         s.setFloatUniform("sat", 1.3f);
         s.setFloatUniform("alpha", n.alpha[0]);
         // Más opaca la cápsula, más esmerilado el cristal de debajo (como el material blanco de iOS).
-        float bl = (LENS_BLUR_DP + 9f * DrawerFx.barOpacity) * dp;
+        float bl = Math.max(0.01f, (lensBlur + 9f * DrawerFx.barOpacity) * dp);
         n.lens.setRenderEffect(RenderEffect.createChainEffect(
                 RenderEffect.createRuntimeShaderEffect(s, "content"),
                 RenderEffect.createBlurEffect(bl, bl, android.graphics.Shader.TileMode.CLAMP)));

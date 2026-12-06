@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.9
+
+**New**
+- **Search bar glass settings** (Drawer section): refraction (0–40 dp, default 20), edge width (4–30 dp, default 12), color split (0–0.5, default 0.12), blur (0–15 dp, default 3) and edge light (0–2, default 1).
+
 ## 3.10.8
 
 **Changes**
