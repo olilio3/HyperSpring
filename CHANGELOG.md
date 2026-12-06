@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.8.7
+
+**Improvements**
+- **Glass sheet is now transparent**: through the card you see the real, still wallpaper; only its edge bends what is behind it, more and more as you lift it (full at a quarter of the screen), with chromatic aberration (stronger: ±2 dp) and a light line. The strip blends into the real background inward, with no step. Below the edge, the PIN pad background (dimmed or blurred) is drawn only outside the card, including around its rounded corners.
+- **PIN keys**: more bounce (damping 0.5, overshoots ~16%) and the right column arrives ~60 ms before the left one, besides the wave from the centre.
+
 ## 3.8.6
 
 **Improvements**

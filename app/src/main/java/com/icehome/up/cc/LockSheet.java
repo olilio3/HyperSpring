@@ -15,7 +15,9 @@ import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.RectF;
 import android.graphics.RecordingCanvas;
 import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
@@ -41,10 +43,10 @@ import java.util.WeakHashMap;
  * Ficha de cristal al deslizar hacia arriba en la pantalla de bloqueo (estilo iOS 26).
  *
  * <h3>Qué se ve</h3>
- * La pantalla de bloqueo entera (fondo de pantalla, reloj, notificaciones) es una tarjeta que sube
- * pegada al dedo. Su canto es cristal líquido: el contenido de la propia tarjeta se dobla en el
- * borde, con los colores separados (aberración cromática) y un filo de luz. Debajo queda a la
- * vista el fondo tal como lo dejará el teclado PIN.
+ * Una tarjeta de cristal transparente del tamaño de la pantalla sube pegada al dedo, llevándose
+ * el reloj y las notificaciones. A través de ella se ve el fondo de pantalla real, quieto; solo su
+ * canto lo dobla (cada vez más al subir), con los colores separados (aberración cromática) y un
+ * filo de luz. Debajo de su borde queda el fondo tal como lo dejará el teclado PIN.
  *
  * <h3>Cómo está hecho</h3>
  * <ul>
@@ -52,9 +54,10 @@ import java.util.WeakHashMap;
  *       ({@code NotificationShadeWindowView}). El fondo de una vista se pinta antes que sus hijas:
  *       queda por encima del fondo de pantalla real (que es otra ventana) y por debajo del reloj,
  *       las notificaciones y el teclado. No se añade ninguna vista al árbol de SystemUI.</li>
- *   <li><b>Contenido.</b> El fondo de pantalla de la tarjeta es una foto nítida de lo que hay
- *       detrás de la ventana de SystemUI, hecha al tocar ({@link Wall}). El reloj y lo que va con
- *       él son las vistas de verdad, que suben 1:1 con su translación ({@link #moveContent}).</li>
+ *   <li><b>Contenido.</b> Para doblar el fondo en el canto hace falta tenerlo: es una foto nítida
+ *       de lo que hay detrás de la ventana de SystemUI, hecha al tocar ({@link Wall}). El reloj y
+ *       lo que va con él son las vistas de verdad, que suben 1:1 con su translación
+ *       ({@link #moveContent}).</li>
  *   <li><b>Estados.</b> REPOSO → ARRASTRE (el dedo manda) → MUELLE (arriba o abajo, con la
  *       velocidad del dedo) → ESPERA (arriba del todo, hasta que HyperOS enseña el PIN) →
  *       FUNDIDO → REPOSO. Quien decide el final es el sistema: si HyperOS no llega a abrir el
@@ -640,13 +643,15 @@ public final class LockSheet {
     // ---------------------------------------------------------------- el dibujo
 
     /**
-     * La tarjeta con su canto de cristal, en AGSL. Para cada píxel de la pantalla:
+     * El canto de la tarjeta de cristal, en AGSL. La tarjeta es transparente: la forma (un
+     * rectángulo redondeado del tamaño de la pantalla) sube {@code lift} px, pero lo que se ve a
+     * través es el fondo real, quieto. Para cada píxel de la pantalla:
      * <ul>
-     *   <li>fuera de la tarjeta (debajo de su borde), transparente: se ve lo descubierto;</li>
-     *   <li>dentro, el fondo de la tarjeta subido {@code lift} px;</li>
-     *   <li>en la franja del canto ({@code bevel} px desde el borde), el fondo se toma desplazado
-     *       hacia dentro {@code refr·x²} (x = 0 al empezar la franja, 1 en el filo): el contenido se
-     *       comprime y se curva hacia el borde, como en el canto de un cristal grueso. Con
+     *   <li>fuera de la tarjeta y en su interior, transparente (se ve lo de debajo);</li>
+     *   <li>en la franja del canto ({@code bevel} px desde el borde), el fondo de detrás se toma
+     *       desplazado hacia dentro {@code refr·x²} (x = 0 al empezar la franja, 1 en el filo): se
+     *       comprime y se curva hacia el borde, como a través del canto de un cristal grueso. La
+     *       franja se funde con el fondo real hacia dentro, sin escalón. Con
      *       refr < bevel/2 la imagen nunca se da la vuelta (con un bisel circular, pegado al filo
      *       se veía como en un espejo). Rojo y azul se desplazan distinto ({@code chroma}): la
      *       aberración cromática de un prisma;</li>
@@ -673,33 +678,31 @@ public final class LockSheet {
             + "  float2 p = q - hs;\n"
             + "  float sd = sdRR(p, hs, radius);\n"
             + "  if (sd > 0.5) return half4(0.0);\n"
-            + "  float cov = clamp(0.5 - sd, 0.0, 1.0);\n"
             + "  float d = -sd;\n"
+            + "  if (d >= bevel) return half4(0.0);\n"
+            + "  float cov = clamp(0.5 - sd, 0.0, 1.0);\n"
+            + "  float2 qn = abs(p) - hs + radius;\n"
+            + "  float2 n = (qn.x > 0.0 && qn.y > 0.0) ? sign(p) * normalize(qn)\n"
+            + "      : (qn.x > qn.y ? float2(sign(p.x), 0.0) : float2(0.0, sign(p.y)));\n"
+            + "  float x = 1.0 - max(d, 0.0) / bevel;\n"
+            + "  float k = x * x;\n"
+            + "  float2 off = -n * refr * k;\n"
             + "  half3 col;\n"
-            + "  if (d >= bevel) {\n"
-            + "    col = img.eval(q).rgb;\n"
-            + "  } else {\n"
-            + "    float2 qn = abs(p) - hs + radius;\n"
-            + "    float2 n = (qn.x > 0.0 && qn.y > 0.0) ? sign(p) * normalize(qn)\n"
-            + "        : (qn.x > qn.y ? float2(sign(p.x), 0.0) : float2(0.0, sign(p.y)));\n"
-            + "    float x = 1.0 - max(d, 0.0) / bevel;\n"
-            + "    float k = x * x;\n"
-            + "    float2 off = -n * refr * k;\n"
-            + "    col.r = img.eval(q + off * (1.0 + chroma)).r;\n"
-            + "    col.g = img.eval(q + off).g;\n"
-            + "    col.b = img.eval(q + off * (1.0 - chroma)).b;\n"
-            + "    col = mix(col, half3(1.0), half(0.08 * k));\n"
-            + "    float line = 1.0 - smoothstep(0.75, 2.25, d);\n"
-            + "    float lit = 0.45 + 0.55 * max(n.y, 0.0);\n"
-            + "    col = mix(col, half3(1.0), half(clamp(line * rim * lit, 0.0, 1.0)));\n"
-            + "  }\n"
-            + "  return half4(col * half(alpha), half(alpha)) * half(cov);\n"
+            + "  col.r = img.eval(xy + off * (1.0 + chroma)).r;\n"
+            + "  col.g = img.eval(xy + off).g;\n"
+            + "  col.b = img.eval(xy + off * (1.0 - chroma)).b;\n"
+            + "  col = mix(col, half3(1.0), half(0.06 * k));\n"
+            + "  float line = 1.0 - smoothstep(0.75, 2.25, d);\n"
+            + "  float lit = 0.45 + 0.55 * max(n.y, 0.0);\n"
+            + "  col = mix(col, half3(1.0), half(clamp(line * rim * lit, 0.0, 1.0)));\n"
+            + "  float a = alpha * cov * smoothstep(0.0, 0.35, x);\n"
+            + "  return half4(col * half(a), half(a));\n"
             + "}\n";
 
     /** Ancho del canto de cristal (dp) y cuánto dobla el contenido justo en el filo (dp, < la mitad del canto). */
-    private static final float BEVEL_DP = 30f, REFR_DP = 14f;
-    /** Separación de colores del canto (0 = ninguna): en el filo, rojo y azul ±1,4 dp. */
-    private static final float CHROMA = 0.10f;
+    private static final float BEVEL_DP = 36f, REFR_DP = 17f;
+    /** Separación de colores del canto (0 = ninguna): en el filo, rojo y azul ±2 dp. */
+    private static final float CHROMA = 0.12f;
     /** Alto de la sombra bajo el borde (dp). */
     private static final float SHADOW_DP = 28f;
 
@@ -717,6 +720,8 @@ public final class LockSheet {
         private final Paint dimPaint = new Paint();
         private final Paint shadowPaint = new Paint();
         private final Matrix plainM = new Matrix();
+        private final Path cardPath = new Path();
+        private final RectF cardRect = new RectF();
         private Bitmap shaderWall, plainWall, blurWall;
         private RenderNode blurNode;                                    // el fondo desenfocado, en la GPU
         private int blurW, blurH;
@@ -794,6 +799,12 @@ public final class LockSheet {
                 if (edge < h) {
                     float top = Math.max(0f, edge - rad);               // también detrás de las esquinas redondeadas
                     float prog = Math.min(1f, l / (0.6f * h));          // 0 abajo, 1 a 3/5 de la pantalla
+                    // Solo fuera de la tarjeta: dentro de ella, por sus esquinas, se ve el fondo real.
+                    cardRect.set(0f, edge - h, w, edge);
+                    cardPath.rewind();
+                    cardPath.addRoundRect(cardRect, rad, rad, Path.Direction.CW);
+                    int clip = c.save();
+                    c.clipOutPath(cardPath);
                     drawPlain(c, wall, bs, top, w, h, a255);
                     if (!PinGlass.clear) drawBlur(c, wall, bs, top, w, h, (int) (a255 * prog));
                     // Velo: crece al subir y deja paso al oscurecimiento del propio teclado a
@@ -810,6 +821,7 @@ public final class LockSheet {
                     c.translate(0f, edge);
                     c.drawRect(0f, 0f, w, SHADOW_DP * dp, shadowPaint);
                     c.restoreToCount(s);
+                    c.restoreToCount(clip);
                 }
 
                 // 2. La tarjeta con su canto de cristal.
@@ -830,7 +842,8 @@ public final class LockSheet {
                     shader.setFloatUniform("radius", rad);
                     shader.setFloatUniform("lift", l);
                     shader.setFloatUniform("bevel", BEVEL_DP * dp);
-                    shader.setFloatUniform("refr", REFR_DP * dp);
+                    // El canto dobla más cuanto más sube (lleno a 1/4 de la pantalla).
+                    shader.setFloatUniform("refr", REFR_DP * dp * Math.min(1f, l / (0.25f * h)));
                     shader.setFloatUniform("chroma", CHROMA);
                     shader.setFloatUniform("rim", 0.9f);
                     shader.setFloatUniform("alpha", fadeAlpha);

@@ -23,18 +23,21 @@ import java.util.List;
  *
  * <h3>El movimiento</h3>
  * Cada tecla sigue un muelle amortiguado (fórmula cerrada) de 0 a 1: escala de {@link #FROM} a 1 y
- * desplazamiento desde el centro del teclado hasta su sitio. Con amortiguación 0,6 se pasa ~10 % y
- * vuelve: el rebote. Las posiciones se miden en cada fotograma (la rejilla puede colocarse después
- * de empezar). Solo hilo principal; nunca lanza.
+ * desplazamiento desde el centro del teclado hasta su sitio. Con amortiguación 0,5 se pasa ~16 % y
+ * vuelve: el rebote. Salen en onda desde el centro y, además, la columna de la derecha unos 60 ms
+ * antes que la de la izquierda. Las posiciones se miden en cada fotograma (la rejilla puede
+ * colocarse después de empezar). Solo hilo principal; nunca lanza.
  */
 final class PinIntro {
 
-    /** Segundos de respuesta del muelle y su amortiguación (< 1: rebota). */
-    private static final float RESPONSE = 0.5f, ZETA = 0.6f;
+    /** Segundos de respuesta del muelle y su amortiguación (< 1: rebota; 0,5 se pasa ~16 %). */
+    private static final float RESPONSE = 0.5f, ZETA = 0.5f;
     /** Escala de partida. */
     private static final float FROM = 0.3f;
     /** Retraso máximo de las teclas de fuera respecto a la del centro (s). */
-    private static final float SPREAD = 0.09f;
+    private static final float SPREAD = 0.06f;
+    /** Barrido de derecha a izquierda: la columna de la izquierda sale este tiempo después (s). */
+    private static final float SWEEP = 0.06f;
 
     private static final ValueAnimator ANIM = ValueAnimator.ofFloat(0f, 1f);
     private static boolean init;
@@ -85,8 +88,8 @@ final class PinIntro {
                     k.setScaleY(1f);
                 }
             }
-            // Retraso por distancia al centro: la onda.
-            float mx = 0f, my = 0f, maxD = 1f;
+            // Retraso: por distancia al centro (la onda) y de derecha a izquierda (el barrido).
+            float mx = 0f, my = 0f, maxD = 1f, minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE;
             measure();
             for (int i = 0; i < n; i++) {
                 mx += cx[i];
@@ -94,8 +97,16 @@ final class PinIntro {
             }
             mx /= n;
             my /= n;
-            for (int i = 0; i < n; i++) maxD = Math.max(maxD, (float) Math.hypot(cx[i] - mx, cy[i] - my));
-            for (int i = 0; i < n; i++) delay[i] = SPREAD * (float) Math.hypot(cx[i] - mx, cy[i] - my) / maxD;
+            for (int i = 0; i < n; i++) {
+                maxD = Math.max(maxD, (float) Math.hypot(cx[i] - mx, cy[i] - my));
+                minX = Math.min(minX, cx[i]);
+                maxX = Math.max(maxX, cx[i]);
+            }
+            float spanX = Math.max(1f, maxX - minX);
+            for (int i = 0; i < n; i++) {
+                delay[i] = SPREAD * (float) Math.hypot(cx[i] - mx, cy[i] - my) / maxD
+                        + SWEEP * (maxX - cx[i]) / spanX;
+            }
             if (!init) {
                 init = true;
                 ANIM.setDuration(1600);                                 // de sobra: termina al asentarse
