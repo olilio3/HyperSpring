@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.14
+
+**Fixes**
+- **Glass clock taking about a second to appear after unlocking with the fingerprint and locking again**: while HyperOS fades and moves the clock during the unlock animation, the phone still counts as locked, so a new glass was made from a half-faded clock. It came out empty or distorted and replaced the good one. The glass is no longer made while the stock clock is almost transparent (it is made when it shows again), and an empty result never replaces the glass that was there.
+
 ## 3.10.13
 
 **Fixes**

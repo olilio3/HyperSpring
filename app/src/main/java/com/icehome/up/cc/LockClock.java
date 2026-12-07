@@ -264,6 +264,12 @@ public final class LockClock {
 
         private void follow() {
                 syncStock();
+                // Se saltó un cristal porque el reloj de serie estaba medio transparente (animación
+                // del desbloqueo): cuando vuelve a verse entero, se hace.
+                if (fadedSkip && isShown() && keyguardLocked() && stockAlpha() >= 0.5f) {
+                    fadedSkip = false;
+                    requestBake(0);
+                }
                 if (staleHidden && isShown() && keyguardLocked()) {
                     staleHidden = false;
                     requestBake(0);                         // cambió algo mientras no se veía
@@ -576,6 +582,15 @@ public final class LockClock {
         // así que el de serie seguía a la vista segundos (3.10.12). Si la hora no ha cambiado, el
         // cristal viejo sigue diciendo lo mismo y se puede enseñar.
         private long bakedMin = -1;
+        /** Un cristal se dejó sin hacer porque el reloj de serie se estaba desvaneciendo. */
+        private boolean fadedSkip;
+
+        /** La transparencia del reloj de serie (la pieza más opaca, contando la de sus padres). */
+        private float stockAlpha() {
+            float a = 0f;
+            for (View ch : stock()) if (ch.getVisibility() != GONE) a = Math.max(a, effectiveAlpha(ch));
+            return a;
+        }
 
         private boolean isStale() {
             return outdated && System.currentTimeMillis() / 60000L != bakedMin;
@@ -621,6 +636,15 @@ public final class LockClock {
                 rb = Math.max(rb, y0 + Math.round(ch.getHeight() * Math.max(1f, Math.abs(ch.getScaleY()))));
             }
             if (rl == Integer.MAX_VALUE) return;
+            // Al desbloquear con la huella, HyperOS desvanece y mueve el reloj mientras el móvil aún
+            // cuenta como bloqueado. Un molde hecho entonces salía vacío o deformado, y el cristal
+            // bueno se cambiaba por nada: al volver a bloquear no había reloj hasta rehacerlo
+            // (~1 s). Con el reloj casi transparente no se hace; se hace al volver a verse.
+            if (stockAlpha() < 0.5f) {
+                if (!fadedSkip) com.icehome.up.telon.Log.i("reloj de cristal: el de serie se está desvaneciendo, se espera");
+                fadedSkip = true;
+                return;
+            }
             final int cx = Math.max(0, rl - m), cy = Math.max(0, rt - m);
             int cw = Math.min(getWidth(), rr + m) - cx, chh = Math.min(getHeight(), rb + m) - cy;
             if (cw <= 0 || chh <= 0) return;
@@ -681,6 +705,11 @@ public final class LockClock {
                                 // cristal terminado se tiraba esperando al siguiente, que también se
                                 // tiraba. Mejor uno casi bueno ya que el perfecto dentro de segundos.
                                 if (gen != bakeGen && baked != null && !isStale()) return;
+                                // Molde vacío (el reloj no se veía): mejor el cristal que había que ninguno.
+                                if (out == null && baked != null) {
+                                    com.icehome.up.telon.Log.i("reloj de cristal: molde vacío, se queda el anterior");
+                                    return;
+                                }
                                 baked = out;
                                 outdated = false;
                                 bakedMin = min;
