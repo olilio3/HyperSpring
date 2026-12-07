@@ -50,12 +50,43 @@ final class IconGlass {
      */
     private static View iconImage(View icon) throws Exception {
         Class<?> k = icon.getClass();
-        Method m = IMAGE_GETTER.get(k);
-        if (m == null) {
-            m = k.getMethod("getIconImageView");
-            IMAGE_GETTER.put(k, m);
+        Method m;
+        if (IMAGE_GETTER.containsKey(k)) {
+            m = IMAGE_GETTER.get(k);
+        } else {
+            // Puede no ser público o estar en una clase madre: se busca entre los declarados.
+            m = null;
+            for (Class<?> c = k; c != null && m == null && !c.getName().startsWith("android."); c = c.getSuperclass()) {
+                for (Method x : XposedHelpers.declaredMethods(c)) {
+                    if (x.getName().equals("getIconImageView") && x.getParameterCount() == 0) {
+                        x.setAccessible(true);
+                        m = x;
+                        break;
+                    }
+                }
+            }
+            IMAGE_GETTER.put(k, m);                     // null también se guarda: no se busca otra vez
+            Log.i("cristal en iconos: imagen de " + simple(k) + (m != null ? " con getIconImageView"
+                    : " buscando la ImageView más grande (no hay getIconImageView)"));
         }
-        return (View) m.invoke(icon);
+        if (m != null) {
+            Object v = m.invoke(icon);
+            if (v instanceof View) return (View) v;
+        }
+        return biggestImage(icon, 0);
+    }
+
+    /** La ImageView más grande dentro del icono (la del dibujo; las pequeñas son avisos o marcas). */
+    private static View biggestImage(View v, int depth) {
+        if (v instanceof ImageView && depth > 0) return v;
+        if (!(v instanceof android.view.ViewGroup) || depth > 3) return null;
+        android.view.ViewGroup g = (android.view.ViewGroup) v;
+        View best = null;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = biggestImage(g.getChildAt(i), depth + 1);
+            if (c != null && (best == null || c.getWidth() * c.getHeight() > best.getWidth() * best.getHeight())) best = c;
+        }
+        return best;
     }
     private static Class<?> shortcutIcon;
     private static boolean installed;
@@ -150,12 +181,7 @@ final class IconGlass {
         String pkg = Launchers.HYPEROS;
         shortcutIcon = XposedHelpers.findClassIfExists(pkg + ".launcher.ShortcutIcon", cl);
         if (shortcutIcon == null) throw new IllegalStateException("no se encuentra ShortcutIcon");
-        try {
-            // Del propio ShortcutIcon: en el launcher de Kashi no hereda de ItemIcon (ver iconImage).
-            IMAGE_GETTER.put(shortcutIcon, shortcutIcon.getMethod("getIconImageView"));
-        } catch (Throwable t) {
-            throw new IllegalStateException("ShortcutIcon.getIconImageView ha cambiado", t);
-        }
+        // La imagen del icono se busca en cada clase de icono al verla (ver iconImage).
         // Como en GlassFolder: el fondo de pantalla se desplaza al cambiar de página y hay que saberlo.
         GlassFolder.trackOffsets();
 

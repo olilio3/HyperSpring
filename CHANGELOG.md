@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.23
+
+**Fixes**
+- **Glass on transparent icons did not install on Kashi's launcher** (3.10.22): its app icons do not have a public `getIconImageView`. The method is now looked up among the declared ones of the icon's classes, and if there is none, the largest image inside the icon is used. The log says which way was used.
+
 ## 3.10.22
 
 **Fixes**
