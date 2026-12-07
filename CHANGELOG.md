@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.21
+
+**Log**
+- **Glass on transparent icons**: the log now says at which step it stops (icons seen, on the home screen or not, backgrounds set, draws, icons analysed and how transparent they are), and describes the first icons (their parents, image and drawable). With the Super26 theme on Kashi's launcher the glass still did not appear and the log did not say why.
+
 ## 3.10.20
 
 **Fixes**

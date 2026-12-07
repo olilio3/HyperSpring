@@ -53,6 +53,53 @@ final class IconGlass {
 
     // Contadores para una sola línea de registro, la primera vez que hay muestra suficiente.
     private static int seen, glassy;
+
+    // ---- Diagnóstico (3.10.21): en el launcher de Kashi con el tema Super26 no salía el cristal y
+    // el registro no decía en qué paso se quedaba. Se cuentan los pasos y, a los 8 s del primer
+    // icono, se anota un resumen una sola vez; además, los primeros iconos se describen.
+    private static int nApply, nDesk, nNotDesk, nUnmeasured, nNoImage, nCreated, nDraw, nNoDrawable;
+    private static boolean summaryPosted;
+    private static int described;
+
+    private static void summaryLater(View v) {
+        if (summaryPosted) return;
+        summaryPosted = true;
+        v.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                Log.i("cristal en iconos (resumen): iconos vistos " + nApply + ", escritorio sí/no/sin medir "
+                        + nDesk + "/" + nNotDesk + "/" + nUnmeasured + ", sin ImageView " + nNoImage
+                        + ", fondos puestos " + nCreated + ", dibujos del fondo " + nDraw + " (sin imagen "
+                        + nNoDrawable + "), analizados " + seen + " (transparentes " + glassy + ")");
+            }
+        }, 8000);
+    }
+
+    /** Describe un icono (sus padres, su imagen y su fondo) para los primeros, en el registro. */
+    private static void describe(View icon, int verdict) {
+        if (described >= 3) return;
+        described++;
+        StringBuilder b = new StringBuilder("cristal en iconos: icono ").append(simple(icon.getClass()))
+                .append(" escritorio=").append(verdict).append(", padres ");
+        Object p = icon.getParent();
+        for (int i = 0; i < 8 && p instanceof View; i++) {
+            b.append(simple(p.getClass())).append(i < 7 ? " < " : "");
+            p = ((View) p).getParent();
+        }
+        try {
+            View bg = (View) mIconImageView.invoke(icon);
+            b.append("; imagen ").append(bg == null ? "null" : simple(bg.getClass()));
+            if (bg instanceof ImageView) {
+                Drawable d = ((ImageView) bg).getDrawable();
+                b.append(", dibujo ").append(d == null ? "null" : simple(d.getClass()))
+                        .append(", fondo ").append(bg.getBackground() == null ? "null" : simple(bg.getBackground().getClass()))
+                        .append(", ").append(bg.getWidth()).append('x').append(bg.getHeight());
+            }
+        } catch (Throwable t) {
+            b.append("; imagen: ").append(t);
+        }
+        Log.i(b.toString());
+    }
     private static boolean logged;
 
     // Imagen pequeña reutilizada para analizar los iconos (solo se usa en el hilo principal).
@@ -173,16 +220,26 @@ final class IconGlass {
     /** Decide si el icono está en el escritorio y, si sí, le pone (una vez) el fondo de cristal. */
     private static void apply(final View icon, boolean attached) {
         try {
+            nApply++;
+            summaryLater(icon);
             Boolean d = DESKTOP.get(icon);
             // Se vuelve a decidir al entrar en la ventana (puede haber cambiado de sitio).
             if (d == null || attached) {
                 int v = onDesktop(icon);
-                if (v == 2) return;              // todavía sin medir: se reintenta en el próximo onLayout
+                if (v == 2) {                    // todavía sin medir: se reintenta en el próximo onLayout
+                    nUnmeasured++;
+                    return;
+                }
                 d = v == 1;
+                if (d) nDesk++; else nNotDesk++;
+                describe(icon, v);
                 DESKTOP.put(icon, d);
             }
             View bg = (View) mIconImageView.invoke(icon);
-            if (!(bg instanceof ImageView)) return;
+            if (!(bg instanceof ImageView)) {
+                nNoImage++;
+                return;
+            }
             Drawable cur = bg.getBackground();
             if (cur instanceof Bg) {
                 ((Bg) cur).active = d;
@@ -218,6 +275,7 @@ final class IconGlass {
             if (!(bg instanceof ImageView) || bg.getBackground() instanceof Bg) return;
             Bg w = new Bg((ImageView) bg, bg.getBackground());
             bg.setBackground(w);
+            nCreated++;
             // Después de setBackground: la vista le quita el callback al fondo anterior al cambiarlo.
             w.adopt();
         } catch (Throwable t) {
@@ -307,6 +365,10 @@ final class IconGlass {
                 }
             }
             float frac = (float) thin / (bw * bh);
+            if (seen < 3) {
+                Log.i("cristal en iconos: análisis de " + simple(d.getClass()) + ": caja " + minX + "," + minY + "-"
+                        + maxX + "," + maxY + " de " + N + ", semitransparente " + Math.round(frac * 100) + " %");
+            }
             if (frac < 0.45f) return OPAQUE;
             int side = Math.min(bw, bh);
             int t = side / 2;
@@ -396,11 +458,15 @@ final class IconGlass {
         public void draw(Canvas canvas) {
             try {
                 if (orig != null) orig.draw(canvas);
+                nDraw++;
                 if (!active) return;
                 ImageView iv = viewRef.get();
                 if (iv == null) return;
                 Drawable d = iv.getDrawable();
-                if (d == null) return;
+                if (d == null) {
+                    nNoDrawable++;
+                    return;
+                }
                 if (lastD.get() != d) {
                     // Drawable nuevo: se mira la caché; si no está, se analiza fuera del dibujo.
                     Info c = INFOS.get(d);
