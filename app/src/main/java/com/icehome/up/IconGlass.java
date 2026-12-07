@@ -100,7 +100,7 @@ final class IconGlass {
         final Class<?> si = shortcutIcon;
         // Un solo hook por método. El hook va en el método de la clase más baja que lo declare
         // (puede estar en ItemIcon y no en ShortcutIcon), y se filtra por instanceof.
-        hookDeclared(si, "onAttachedToWindow", 0, new XC_MethodHook() {
+        XC_MethodHook attach = new XC_MethodHook() {
             @Override
             protected boolean skip(Object thisObject) {
                 return !si.isInstance(thisObject);
@@ -121,8 +121,15 @@ final class IconGlass {
                     XposedBridge.log(t);
                 }
             }
-        });
-        hookDeclared(si, "onLayout", 5, new XC_MethodHook() {
+        };
+        // El launcher de Kashi no redefine onAttachedToWindow en sus iconos (3.10.19 no se instalaba
+        // por eso): entonces se engancha el de View, que es el que corre. skip() lo deja en una
+        // comprobación de tipo para todas las demás vistas, y entrar en la ventana no es por fotograma.
+        if (!hookDeclared(si, "onAttachedToWindow", 0, attach)) {
+            XposedBridge.hookMethod(View.class.getDeclaredMethod("onAttachedToWindow"), attach);
+            Log.i("cristal en iconos: onAttachedToWindow enganchado en View (el launcher no lo declara)");
+        }
+        boolean layout = hookDeclared(si, "onLayout", 5, new XC_MethodHook() {
             @Override
             protected boolean skip(Object thisObject) {
                 return !si.isInstance(thisObject);
@@ -137,6 +144,9 @@ final class IconGlass {
                 }
             }
         });
+        // Sin onLayout propio basta con entrar en la ventana (lo que cambia es que no se reintenta
+        // si el icono aún no estaba medido): se anota para saberlo.
+        if (!layout) Log.i("cristal en iconos: sin onLayout en el icono, solo al entrar en la ventana");
         installed = true;
         Log.i("cristal en iconos transparentes activo");
     }
@@ -144,18 +154,18 @@ final class IconGlass {
     /**
      * Engancha el método (nombre y número de parámetros) en la primera clase, subiendo desde
      * {@code start}, que lo declare. Se listan con declaredMethods (ver CLAUDE.md) y se para al
-     * llegar a las clases de Android: engancharlo en View sería demasiado.
+     * llegar a las clases de Android. Devuelve false si ninguna del launcher lo declara.
      */
-    private static void hookDeclared(Class<?> start, String name, int params, XC_MethodHook hook) {
+    private static boolean hookDeclared(Class<?> start, String name, int params, XC_MethodHook hook) {
         for (Class<?> c = start; c != null && !c.getName().startsWith("android."); c = c.getSuperclass()) {
             for (Method m : XposedHelpers.declaredMethods(c)) {
                 if (m.getName().equals(name) && m.getParameterCount() == params) {
                     XposedBridge.hookMethod(m, hook);
-                    return;
+                    return true;
                 }
             }
         }
-        throw new IllegalStateException("no se encuentra " + name + " en ShortcutIcon");
+        return false;
     }
 
     // ------------------------------------------------------------------ aplicar

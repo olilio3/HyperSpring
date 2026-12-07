@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.20
+
+**Fixes**
+- **Glass on transparent icons did not install** on launchers whose icon classes do not override `onAttachedToWindow` (Kashi's launcher): it now hooks the one in `View`, filtered to app icons.
+
 ## 3.10.19
 
 **New**
