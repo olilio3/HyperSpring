@@ -303,6 +303,9 @@ final class IntroLogo extends View {
         r.set(0, 0, 512, 512);
         c.drawRoundRect(r, corner, corner, body);
 
+        // La H, con el mismo tamaño que en el icono (LogoDrawable.GLYPH).
+        c.save();
+        c.scale(LogoDrawable.GLYPH, LogoDrawable.GLYPH, 256, 256);
         if (legs > 0.001f) {
             white.setAlpha(Math.round(255 * Math.min(1f, legs * 2.2f)));
             float up = (256 - 132) * legs, down = (380 - 256) * legs;
@@ -316,6 +319,7 @@ final class IntroLogo extends View {
             coilMeasure.getSegment(0, coilLen * coilP, coilPart, true);
             c.drawPath(coilPart, coil);
         }
+        c.restore();
 
         // 4b. Brillo que cruza el icono en diagonal, recortado a su forma.
         float sh = Motion.seg(t, 1250, 1900);

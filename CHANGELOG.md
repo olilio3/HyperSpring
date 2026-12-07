@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.27
+
+**Changes**
+- **Bigger "H" in the app icon**: the H and its spring are 28 % bigger (they used to fill less than half of the icon), so the icon is easier to recognise at small sizes. The round icon grows a little less (20 %) to keep a margin inside the circle. The logo in the app (About, intro and update sheet) uses the same size.
+
 ## 3.10.26
 
 **Fixes**
