@@ -75,15 +75,42 @@ public final class Telon {
         return v + v / 4;
     }
     private static final long WATCHDOG_MS = 300;
+    /**
+     * Cuánto se espera el primer fotograma de HyperOS tras empezar la transición. Con 250 ms, al
+     * abrir y cerrar muy rápido (el sistema ocupado arrancando la app) a veces llegaba más tarde y
+     * el telón se cancelaba antes de empezar.
+     */
+    private static final long FIRST_FRAME_MS = 600;
 
     private static Field fLeash, fTransaction, fAnim, fTransformation, fRadius, fDimAlpha, fDimLayer;
     /** TransitionUtil.rootIndexFor(change, info): la raíz de la pantalla de una ventana. */
     private static java.lang.reflect.Method rootIndexFor;
-    /** Motivos ya anotados en el registro (cada uno una vez, para no llenarlo). */
-    private static final java.util.Set<String> SEEN = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+    /**
+     * Cuándo se anotó por última vez cada motivo. Antes solo se anotaba una vez por arranque de
+     * SystemUI, y así no se podía saber por qué faltaba el telón en una apertura concreta (al abrir
+     * y cerrar muy rápido). Ahora, cada motivo como mucho una vez cada 10 s, con las veces que pasó.
+     */
+    private static final java.util.Map<String, long[]> SEEN = new java.util.HashMap<>();
+    private static final long SKIP_LOG_MS = 10_000;
 
     private static void skip(String why) {
-        if (SEEN.add(why)) Log.i("sin telón: " + why);
+        long now = SystemClock.uptimeMillis();
+        int n;
+        synchronized (SEEN) {
+            long[] e = SEEN.get(why);                               // [última vez anotado, veces desde entonces]
+            if (e == null) {
+                if (SEEN.size() > 64) SEEN.clear();                 // motivos con números: que no crezca sin fin
+                SEEN.put(why, new long[]{now, 0});
+                n = 1;
+            } else {
+                e[1]++;
+                if (now - e[0] < SKIP_LOG_MS) return;
+                n = (int) e[1];
+                e[0] = now;
+                e[1] = 0;
+            }
+        }
+        Log.i("sin telón: " + why + (n > 1 ? " (" + n + " veces)" : ""));
     }
     private static Handler renderThread, captureThread;
     private static volatile Session session;
@@ -201,7 +228,7 @@ public final class Telon {
                     session = null;
                 }
             }
-        }, 250);
+        }, FIRST_FRAME_MS);
     }
 
     /** La de debajo (segunda de la transición), si también ocupa la pantalla en la misma raíz. */

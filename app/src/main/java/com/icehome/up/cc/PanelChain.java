@@ -176,6 +176,7 @@ public final class PanelChain {
     private static volatile boolean sliderTouch;
     private static long sliderUpNs;
     private static float sliderP = -1f;                 // progreso al tocar el deslizador
+    private static float sliderLow = 2f;                // lo más bajo desde que se soltó
     private static boolean sliderLogged;
     private static final android.graphics.Rect HIT = new android.graphics.Rect();
 
@@ -207,6 +208,7 @@ public final class PanelChain {
                         } else if (sliderTouch && (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL)) {
                             sliderTouch = false;
                             sliderUpNs = System.nanoTime();
+                            sliderLow = 2f;
                         }
                     } catch (Throwable t) {
                         sliderTouch = false;
@@ -251,7 +253,12 @@ public final class PanelChain {
     private static boolean sliderHold(float now) {
         if (sliderTouch) return true;
         if (sliderP < 0f) return false;
-        if (now >= sliderP - 0.01f || System.nanoTime() - sliderUpNs > 1_000_000_000L) {
+        // Tras soltar, el desenfoque vuelve a subir. Si en vez de eso sigue bajando claramente, es
+        // que se está cerrando el centro de control: se deja pasar ya. Si no, la ola se quedaba con
+        // el progreso viejo y la siguiente apertura no empezaba de cero.
+        boolean closing = now < sliderLow - 0.03f || now <= 0.001f;
+        sliderLow = Math.min(sliderLow, now);
+        if (closing || now >= sliderP - 0.01f || System.nanoTime() - sliderUpNs > 1_000_000_000L) {
             sliderP = -1f;
             return false;
         }

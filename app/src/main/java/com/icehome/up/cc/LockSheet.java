@@ -164,7 +164,11 @@ public final class LockSheet {
         if (!enabled || !PinGlass.enabled) return true;
         if (!fallbackHook) return false;
         WeakReference<View> r = rootRef;
-        return r == null || r.get() != self;
+        if (r != null && r.get() == self) return false;
+        // rootRef solo se pone en down(), que llega por aquí: sin esto, en modo reserva no se
+        // aceptaba nunca el primer toque y la ficha no salía. La raíz del panel se reconoce por su
+        // clase (getName() no crea objetos: vale en un método tan frecuente).
+        return self == null || !self.getClass().getName().endsWith("NotificationShadeWindowView");
     }
 
     /**

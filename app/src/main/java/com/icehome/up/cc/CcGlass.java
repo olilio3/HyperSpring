@@ -1004,7 +1004,14 @@ public final class CcGlass {
                         captureDone();
                         return;
                     }
-                    Tune.load(cc.getContext());         // ajustes al día para el desenfoque
+                    // Ajustes al día para el desenfoque, pero como mucho cada 2 s: con el PIN de
+                    // cristal a la vista hay hasta 30 capturas por segundo, y cada lectura es una
+                    // consulta a la app (IPC). Los cambios de ajustes ya llegan aparte (reload).
+                    long tl = android.os.SystemClock.uptimeMillis();
+                    if (tl - lastTuneLoad > 2000) {
+                        lastTuneLoad = tl;
+                        Tune.load(cc.getContext());
+                    }
                     lastShot = shot;
                     lastDensity = dm.density;
                     lastFrame = frame;
@@ -1183,6 +1190,9 @@ public final class CcGlass {
     }
 
     /** Solo los ajustes («settings put global» no avisa), pasada la apertura para no frenarla. */
+    /** Última lectura de ajustes desde el hilo de captura (ver capture). */
+    private static volatile long lastTuneLoad;
+
     private static void reload(final android.content.Context ctx) {
         if (worker == null) {
             worker = com.icehome.up.Threads.start("HyperSpring-ccglass", android.os.Process.THREAD_PRIORITY_DEFAULT);

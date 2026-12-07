@@ -238,7 +238,8 @@ final class DrawerFx {
         bar.setClipToOutline(true);
         // Cajón inmersivo (Android 13+): el cristal lo pinta la lista debajo (lente de DrawerEdge);
         // el desenfoque de Xiaomi lo taparía.
-        if (DrawerImmersive.enabled && android.os.Build.VERSION.SDK_INT >= 33) return;
+        // Si DrawerEdge no llegó a engancharse (o falló), nadie pinta ese cristal: entonces sí el de Xiaomi.
+        if (DrawerImmersive.enabled && DrawerEdge.active()) return;
         try {
             miBlur();
             blurMode.invoke(bar, 1);
@@ -285,21 +286,33 @@ final class DrawerFx {
      */
     private static void barInk(View v, float op) {
         boolean dark = op >= 0.5f;
-        if (v instanceof TextView) {
-            TextView tv = (TextView) v;
-            if (!INK.containsKey(tv)) INK.put(tv, new android.content.res.ColorStateList[]{tv.getTextColors(), tv.getHintTextColors()});
-            android.content.res.ColorStateList[] o = (android.content.res.ColorStateList[]) INK.get(tv);
-            if (dark) {
-                tv.setTextColor(0xE6000000);
-                tv.setHintTextColor(0x993C3C43);
+        if (v instanceof TextView || v instanceof android.widget.ImageView) {
+            // Solo al cruzar la mitad: se guarda lo del launcher justo antes de oscurecer y se
+            // devuelve al volver. Con la opacidad baja no se toca nada (antes se borraba el tinte
+            // del launcher de los iconos y se volvía a colores de texto ya viejos).
+            boolean was = INK.containsKey(v);
+            if (dark == was) return;
+            if (v instanceof TextView) {
+                TextView tv = (TextView) v;
+                if (dark) {
+                    INK.put(tv, new android.content.res.ColorStateList[]{tv.getTextColors(), tv.getHintTextColors()});
+                    tv.setTextColor(0xE6000000);
+                    tv.setHintTextColor(0x993C3C43);
+                } else {
+                    android.content.res.ColorStateList[] o = (android.content.res.ColorStateList[]) INK.remove(tv);
+                    if (o[0] != null) tv.setTextColor(o[0]);
+                    if (o[1] != null) tv.setHintTextColor(o[1]);
+                }
             } else {
-                if (o[0] != null) tv.setTextColor(o[0]);
-                if (o[1] != null) tv.setHintTextColor(o[1]);
+                android.widget.ImageView iv = (android.widget.ImageView) v;
+                if (dark) {
+                    // Un array: así también se guarda «sin filtro» (null).
+                    INK.put(iv, new ColorFilter[]{iv.getColorFilter()});
+                    iv.setColorFilter(0x993C3C43);
+                } else {
+                    iv.setColorFilter(((ColorFilter[]) INK.remove(iv))[0]);
+                }
             }
-        } else if (v instanceof android.widget.ImageView) {
-            android.widget.ImageView iv = (android.widget.ImageView) v;
-            if (dark) iv.setColorFilter(0x993C3C43);
-            else iv.clearColorFilter();
         } else if (v instanceof android.view.ViewGroup) {
             android.view.ViewGroup g = (android.view.ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) barInk(g.getChildAt(i), op);

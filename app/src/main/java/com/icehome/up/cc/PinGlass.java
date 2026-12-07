@@ -1332,6 +1332,13 @@ public final class PinGlass {
         main().post(TICK);
     }
 
+    /** El alfa con el que se ve de verdad la vista: el suyo por el de todos sus padres. */
+    private static float seenAlpha(View v) {
+        float a = 1f;
+        for (Object o = v; o instanceof View && a > 0f; o = ((View) o).getParent()) a *= ((View) o).getAlpha();
+        return a;
+    }
+
     /** Una vuelta del bucle: pide captura si hace falta y se vuelve a programar, o se para. */
     private static void tick() {
         try {
@@ -1343,7 +1350,11 @@ public final class PinGlass {
                 }
             }
             PowerManager pm = host == null ? null : host.getContext().getSystemService(PowerManager.class);
-            if (!enabled || host == null || (pm != null && !pm.isInteractive())) {
+            android.app.KeyguardManager km = host == null ? null : host.getContext().getSystemService(android.app.KeyguardManager.class);
+            // También se para si ya no está bloqueado o si HyperOS ha ocultado el teclado solo con
+            // transparencia (isShown no mira el alfa): si no, seguía capturando la pantalla.
+            if (!enabled || host == null || (pm != null && !pm.isInteractive())
+                    || (km != null && !km.isKeyguardLocked()) || seenAlpha(host) < 0.01f) {
                 looping = false;                                        // el próximo dibujo lo reactiva
                 return;
             }

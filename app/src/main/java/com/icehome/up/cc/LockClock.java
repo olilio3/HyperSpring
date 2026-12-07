@@ -386,7 +386,38 @@ public final class LockClock {
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("reloj de cristal: receptor", t);
             }
+            // Al bloquearse (aunque sea con retraso tras apagar la pantalla, por la opción de
+            // bloqueo diferido): si la hora cambió mientras estaba desbloqueado, cristal nuevo ya,
+            // para que esté listo al encender.
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                try {
+                    android.app.KeyguardManager km = getContext().getSystemService(android.app.KeyguardManager.class);
+                    if (km != null) km.addKeyguardLockedStateListener(getContext().getMainExecutor(), lockListener());
+                } catch (Throwable t) {
+                    com.icehome.up.telon.Log.e("reloj de cristal: aviso de bloqueo", t);
+                }
+            }
             requestBake(0);
+        }
+
+        private Object lockListener;
+
+        /** El oyente del bloqueo (como Object: la interfaz solo existe en Android 13+). */
+        private android.app.KeyguardManager.KeyguardLockedStateListener lockListener() {
+            if (lockListener == null) lockListener = new android.app.KeyguardManager.KeyguardLockedStateListener() {
+                @Override
+                public void onKeyguardLockedStateChanged(boolean locked) {
+                    try {
+                        if (locked && staleHidden) {
+                            staleHidden = false;
+                            requestBake(0);
+                        }
+                    } catch (Throwable t) {
+                        com.icehome.up.telon.Log.e("reloj de cristal: bloqueo", t);
+                    }
+                }
+            };
+            return (android.app.KeyguardManager.KeyguardLockedStateListener) lockListener;
         }
 
         @Override
@@ -395,6 +426,13 @@ public final class LockClock {
             try {
                 getContext().unregisterReceiver(ticks);
             } catch (Throwable ignored) {
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 33 && lockListener != null) {
+                try {
+                    android.app.KeyguardManager km = getContext().getSystemService(android.app.KeyguardManager.class);
+                    if (km != null) km.removeKeyguardLockedStateListener(lockListener());
+                } catch (Throwable ignored) {
+                }
             }
             super.onDetachedFromWindow();
         }
@@ -427,7 +465,9 @@ public final class LockClock {
          * lo devuelve al apagar la función o al ir al AOD.
          */
         private void syncStock() {
-            boolean hide = active() && baked != null;
+            // Con un cristal viejo (la hora cambió con el móvil desbloqueado), mejor el reloj de
+            // serie hasta que esté el nuevo que una hora equivocada.
+            boolean hide = active() && baked != null && !outdated;
             for (ViewGroup g : groups()) {
                 for (int i = 0; i < g.getChildCount(); i++) {
                     View ch = g.getChildAt(i);
@@ -504,7 +544,7 @@ public final class LockClock {
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("reloj de cristal: captura", t);
             }
-            if (baked == null) return;
+            if (baked == null || outdated) return;
             if (followA > 0) watchSeen();
             bmpPaint.setAlpha(followA);
             c.drawBitmap(baked, bakedX + followX, bakedY + followY, bmpPaint);
@@ -529,6 +569,8 @@ public final class LockClock {
         /** Pinta el reloj de serie en una imagen (hilo principal) y hace el cristal en el hilo del reloj. */
         /** Algo cambió (la hora, el reloj) mientras el móvil estaba desbloqueado: rehacer al volver. */
         private boolean staleHidden;
+        /** El cristal que hay es de antes de ese cambio: no se enseña hasta tener uno nuevo. */
+        private boolean outdated;
 
         private boolean keyguardLocked() {
             try {
@@ -545,6 +587,7 @@ public final class LockClock {
             // y gastaba de 0,4 a 1,5 s de CPU para nada. Se apunta y se hace al bloquear o al verse.
             if (!keyguardLocked()) {
                 staleHidden = true;
+                outdated = true;
                 return;
             }
             final Bitmap bd = backdrop;
@@ -629,6 +672,7 @@ public final class LockClock {
                                 // tiraba. Mejor uno casi bueno ya que el perfecto dentro de segundos.
                                 if (gen != bakeGen && baked != null) return;
                                 baked = out;
+                                outdated = false;
                                 bakedX = at[0] + cx;                // del molde recortado a esta vista
                                 bakedY = at[1] + cy;
                                 anchor = anchorNow != null ? new java.lang.ref.WeakReference<>(anchorNow) : null;

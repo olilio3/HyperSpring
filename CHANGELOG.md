@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.10.12
+
+**Fixes** (from a code review of everything since 3.6.0)
+- **Window curtain sometimes missing when opening and closing an app very fast**: the curtain was cancelled if HyperOS's first animation frame came more than 250 ms after the transition started, which can happen while the system is busy launching the app. It now waits up to 600 ms. Each reason for skipping the curtain is now logged every time it happens (at most once every 10 s per reason, with a count); before, each reason was logged only once per System UI start, so a missing curtain could not be traced.
+- **Control center after closing it right after the brightness slider** (3.10.11 regression): closing it less than 1 s after letting go of a slider was ignored, so the next opening did not start from scratch. A clear drop of the blur after letting go now counts as closing.
+- **Lock screen glass sheet never starting** on System UI builds where the touch hook falls back to `ViewGroup`: the first touch was always filtered out, because the shade root was only remembered after a touch had been accepted.
+- **Glass clock showing an old time** when the phone locks some time after the screen turns off (delayed lock): the glass was not remade until the screen turned on again. It is now remade as soon as the keyguard locks (Android 13+), and an outdated glass is never shown: the stock clock stays until the new one is ready.
+- **PIN pad glass**: the background capture loop also stops when the phone is no longer locked or the keypad is hidden only by transparency, and the capture thread reads the settings at most every 2 s instead of on every capture (up to 30 queries per second to the app).
+- **Drawer search bar**: the launcher's tint on the search icons is no longer removed, and the text colors are only changed and restored when the opacity crosses one half. If the drawer edge hook is not active, the search bar gets Xiaomi's blur back instead of being left without glass.
+
 ## 3.10.11
 
 **Fixes**

@@ -142,6 +142,13 @@ final class DrawerEdge {
 
     /** Mientras se graba el contenido: la llamada de dentro va directa al dibujo original. */
     private static boolean inside, broken;
+    /** El hook de dibujo está puesto (ver {@link #active()}). */
+    private static volatile boolean hooked;
+
+    /** ¿Pinta la lista los bordes y el cristal del buscador? Si no, el buscador necesita otro cristal. */
+    static boolean active() {
+        return hooked && !broken && Build.VERSION.SDK_INT >= 33;
+    }
     private static boolean logged, lensLogged;
     private static Method offsetM, rangeM, extentM;
     private static boolean noScrollMethods;
@@ -204,6 +211,7 @@ final class DrawerEdge {
             return;
         }
         final Class<?> listClass = list;
+        hooked = true;
         XposedBridge.hookMethod(draw, new XC_MethodHook() {
             @Override
             protected boolean skip(Object self) {
