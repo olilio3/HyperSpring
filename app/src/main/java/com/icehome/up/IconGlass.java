@@ -80,7 +80,7 @@ final class IconGlass {
 
     private static final Info OPAQUE = new Info(false, 0f, 0f, 1f, 1f, 0f);
 
-    static void install(ClassLoader cl) {
+    static void install(ClassLoader cl) throws NoSuchMethodException {
         if (installed) return;
         // Son clases del launcher: POCO Launcher las tiene con el mismo paquete que HyperOS.
         String pkg = Launchers.HYPEROS;
