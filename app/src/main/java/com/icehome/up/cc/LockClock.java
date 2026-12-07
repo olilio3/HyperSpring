@@ -277,28 +277,44 @@ public final class LockClock {
                         sigChangedAt = now;
                     } else {
                         introAt = fadeAt = 0;
+                        stockFade(1f);
                     }
                     invalidate();
                 }
-                // Al encender, HyperOS estira el reloj de serie y lo devuelve a su sitio. El cristal es
-                // una imagen fija y no puede estirarse igual (rehacerlo cuesta medio segundo), así que
-                // mientras el reloj de serie se mueve se deja verlo a él, y al parar (200 ms sin
-                // cambios, o 1,5 s como mucho) el cristal aparece encima en 250 ms y lo sustituye.
+                // Al encender, HyperOS estira el reloj de serie y lo devuelve a su sitio. El cristal no
+                // se puede rehacer a cada fotograma (medio segundo cada uno), pero sí moverse y
+                // estirarse con cada pieza del reloj (ver drawPieces). Así que se deja empezar la
+                // animación, y a los 150 ms el cristal aparece encima, ya estirado igual, mientras el
+                // de serie se desvanece: el cambio a cristal se hace a media animación, en las dos
+                // piezas a la vez.
                 if (introAt != 0) {
-                    if (now - introAt > 1500 || now - sigChangedAt > 200) {
-                        if (!introNoted) {
-                            introNoted = true;
-                            com.icehome.up.telon.Log.i("reloj de cristal: la animación de HyperOS al encender duró "
-                                    + (sigChangedAt - introAt) + " ms");
-                        }
+                    if (now - introAt >= INTRO_MS) {
                         introAt = 0;
                         fadeAt = now;
+                        animFrom = now;                     // para anotar cuánto sigue la animación
                     }
                     postInvalidateOnAnimation();            // fotogramas aunque HyperOS no anime nada
                 }
                 if (fadeAt != 0) {
-                    if (now - fadeAt >= FADE_MS) fadeAt = 0;
+                    float f = Math.min(1f, (now - fadeAt) / (float) FADE_MS);
+                    if (baked == null || isStale() || !on) {
+                        // Sin cristal que enseñar: el de serie no se puede quedar medio borrado.
+                        fadeAt = 0;
+                        stockFade(1f);
+                    } else if (f >= 1f) {
+                        fadeAt = 0;
+                        syncStock();                        // primero se esconde del todo…
+                        stockFade(1f);                      // …y luego se le devuelve su transparencia
+                    } else {
+                        stockFade(1f - f);
+                    }
                     invalidate();
+                }
+                if (animFrom != 0 && !introNoted && now - sigChangedAt > 300) {
+                    introNoted = true;
+                    com.icehome.up.telon.Log.i("reloj de cristal: el de serie siguió moviéndose "
+                            + Math.max(0, sigChangedAt - animFrom) + " ms después de empezar a aparecer el cristal; piezas seguidas "
+                            + pieces.size());
                 }
                 // Se saltó un cristal porque el reloj de serie estaba medio transparente (animación
                 // del desbloqueo): cuando vuelve a verse entero, se hace.
@@ -319,6 +335,12 @@ public final class LockClock {
                         // Al encender y al desbloquear HyperOS anima el reloj y la firma cambia en
                         // cada fotograma: con 60 ms salían ráfagas de cristales. Se espera a que pare.
                         requestBake(250);
+                    }
+                    // Las piezas se mueven o se estiran: el cristal las sigue sin rehacerse.
+                    float ps = piecesState();
+                    if (ps != lastPieces) {
+                        lastPieces = ps;
+                        invalidate();
                     }
                     // Solo se ha movido (desbloqueo, notificaciones): el cristal lo sigue sin rehacerse.
                     View a = anchor != null ? anchor.get() : null;
@@ -466,6 +488,13 @@ public final class LockClock {
         @Override
         protected void onDetachedFromWindow() {
             getViewTreeObserver().removeOnPreDrawListener(preDraw);
+            if (fadeAt != 0) {                              // que el de serie no se quede medio borrado
+                fadeAt = 0;
+                try {
+                    stockFade(1f);
+                } catch (Throwable ignored) {
+                }
+            }
             try {
                 getContext().unregisterReceiver(ticks);
             } catch (Throwable ignored) {
@@ -589,9 +618,15 @@ public final class LockClock {
             }
             if (baked == null || isStale()) return;
             if (followA > 0) watchSeen();
-            if (introAt != 0) return;                       // aún se ve la animación del reloj de serie
+            if (introAt != 0) return;                       // aún se ve el principio de la animación
             float fade = fadeAt == 0 ? 1f
                     : Math.min(1f, (android.os.SystemClock.uptimeMillis() - fadeAt) / (float) FADE_MS);
+            try {
+                if (drawPieces(c, fade)) return;
+            } catch (Throwable t) {                         // nunca un fallo desde onDraw de SystemUI
+                pieces.clear();
+                com.icehome.up.telon.Log.e("reloj de cristal: seguir las piezas", t);
+            }
             bmpPaint.setAlpha(Math.round(followA * fade));
             c.drawBitmap(baked, bakedX + followX, bakedY + followY, bmpPaint);
         }
@@ -630,8 +665,142 @@ public final class LockClock {
         private long introAt, sigChangedAt;
         /** Desde cuándo aparece el cristal encima del de serie (0: no). */
         private long fadeAt;
-        private static final long FADE_MS = 250;
+        private static final long FADE_MS = 300, INTRO_MS = 150;
         private static boolean introNoted;
+        private long animFrom;
+
+        // ---- Seguir cada pieza del reloj de serie (horas, minutos, la capa de delante…).
+        // Al hacer el cristal se apunta dónde estaba la tinta de cada pieza; al dibujar, cada trozo
+        // del cristal se lleva y se estira hasta donde está ahora esa tinta.
+        private final ArrayList<java.lang.ref.WeakReference<View>> pieces = new ArrayList<>();
+        private final ArrayList<android.graphics.RectF> pieceAt = new ArrayList<>();
+        private final android.graphics.RectF selfR = new android.graphics.RectF(),
+                curR = new android.graphics.RectF(), inkTmp = new android.graphics.RectF();
+        private float lastPieces = Float.NaN;
+        private float pieceMargin;
+
+        /** Rectángulo (l,t,r,b en px locales de v) llevado a px de la ventana con escalas y desplazamientos. */
+        private static void toWindow(View v, android.graphics.RectF r) {
+            for (View p = v; p != null; ) {
+                android.graphics.Matrix m = p.getMatrix();
+                if (!m.isIdentity()) m.mapRect(r);
+                r.offset(p.getLeft(), p.getTop());
+                if (!(p.getParent() instanceof View)) break;
+                View pp = (View) p.getParent();
+                r.offset(-pp.getScrollX(), -pp.getScrollY());
+                p = pp;
+            }
+        }
+
+        /**
+         * Dónde está la tinta de una pieza: la unión de sus hojas visibles (en un texto, solo las
+         * letras), en px de la ventana. Sin objetos nuevos. Devuelve false si no hay nada.
+         */
+        private boolean ink(View v, android.graphics.RectF out, int depth) {
+            boolean any = false;
+            if (v instanceof ViewGroup && depth < 4) {
+                ViewGroup g = (ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) {
+                    View c = g.getChildAt(i);
+                    if (c.getVisibility() != VISIBLE || c.getWidth() == 0 || c.getHeight() == 0) continue;
+                    if (ink(c, out, depth + 1)) any = true;
+                }
+            }
+            if (any || v.getWidth() == 0 || v.getHeight() == 0) return any;
+            android.text.Layout l = v instanceof android.widget.TextView ? ((android.widget.TextView) v).getLayout() : null;
+            if (l != null && l.getLineCount() > 0) {
+                // Un texto ocupa a veces todo el ancho: lo que se estira son las letras.
+                android.widget.TextView tv = (android.widget.TextView) v;
+                float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+                for (int i = 0; i < l.getLineCount(); i++) {
+                    lo = Math.min(lo, l.getLineLeft(i));
+                    hi = Math.max(hi, l.getLineRight(i));
+                }
+                float x0 = tv.getCompoundPaddingLeft(), y0 = tv.getExtendedPaddingTop();
+                inkTmp.set(x0 + lo, y0 + l.getLineTop(0), x0 + hi, y0 + l.getLineBottom(l.getLineCount() - 1));
+            } else {
+                inkTmp.set(0, 0, v.getWidth(), v.getHeight());
+            }
+            if (inkTmp.width() <= 0 || inkTmp.height() <= 0) return false;
+            toWindow(v, inkTmp);
+            out.union(inkTmp);
+            return true;
+        }
+
+        /** La tinta de una pieza relativa a esta vista (en curR). */
+        private boolean pieceNow(View v) {
+            curR.setEmpty();
+            if (!ink(v, curR, 0)) return false;
+            selfR.set(0, 0, getWidth(), getHeight());
+            toWindow(this, selfR);
+            curR.offset(-selfR.left, -selfR.top);
+            return true;
+        }
+
+        /** Apunta las piezas y su tinta al hacer el cristal; si se solapan, no se siguen por separado. */
+        private void notePieces(List<View> views, List<android.graphics.RectF> rects) {
+            pieceMargin = 24 * getResources().getDisplayMetrics().density;
+            for (View ch : stock()) {
+                if (!pieceNow(ch)) continue;
+                views.add(ch);
+                rects.add(new android.graphics.RectF(curR));
+            }
+            for (int i = 0; i < rects.size(); i++) {
+                for (int j = i + 1; j < rects.size(); j++) {
+                    android.graphics.RectF a = new android.graphics.RectF(rects.get(i));
+                    a.inset(-pieceMargin, -pieceMargin);
+                    android.graphics.RectF b = new android.graphics.RectF(rects.get(j));
+                    b.inset(-pieceMargin, -pieceMargin);
+                    if (android.graphics.RectF.intersects(a, b)) {      // un trozo se pintaría dos veces
+                        views.clear();
+                        rects.clear();
+                        return;
+                    }
+                }
+            }
+        }
+
+        /** Un número que cambia si alguna pieza se mueve, se estira o cambia de transparencia. */
+        private float piecesState() {
+            float sum = 0f;
+            for (int i = 0; i < pieces.size(); i++) {
+                View v = pieces.get(i).get();
+                if (v == null || !pieceNow(v)) continue;
+                sum += curR.left * 3f + curR.top * 5f + curR.right * 7f + curR.bottom * 11f + effectiveAlpha(v) * 13f;
+            }
+            return sum;
+        }
+
+        /**
+         * Dibuja cada trozo del cristal sobre su pieza, movido y estirado como ella. Devuelve false
+         * si no hay piezas que seguir (entonces se dibuja entero, como antes).
+         */
+        private boolean drawPieces(Canvas c, float fade) {
+            if (pieces.isEmpty()) return false;
+            for (int i = 0; i < pieces.size(); i++) {
+                View v = pieces.get(i).get();
+                android.graphics.RectF b = pieceAt.get(i);
+                if (v == null || !pieceNow(v) || b.width() <= 0 || b.height() <= 0) continue;
+                float sx = curR.width() / b.width(), sy = curR.height() / b.height();
+                int save = c.save();
+                c.translate(curR.left, curR.top);
+                c.scale(sx, sy);
+                c.translate(-b.left, -b.top);
+                c.clipRect(b.left - pieceMargin, b.top - pieceMargin, b.right + pieceMargin, b.bottom + pieceMargin);
+                bmpPaint.setAlpha(Math.round(255 * effectiveAlpha(v) * fade));
+                c.drawBitmap(baked, bakedX, bakedY, bmpPaint);
+                c.restoreToCount(save);
+            }
+            return true;
+        }
+
+        /**
+         * Desvanece el reloj de serie mientras aparece el cristal. Con la «transparencia de
+         * transición», que se multiplica aparte: la transparencia normal es de HyperOS y la anima él.
+         */
+        private void stockFade(float a) {
+            for (View ch : stock()) if (ch.getTransitionAlpha() != a) ch.setTransitionAlpha(a);
+        }
 
         /** La transparencia del reloj de serie (la pieza más opaca, contando la de sus padres). */
         private float stockAlpha() {
@@ -730,6 +899,9 @@ public final class LockClock {
                 ax = ay = 0;
             }
             final int sx = loc[0] + cx, sy = loc[1] + cy;      // esquina del molde en la pantalla
+            final List<View> pv = new ArrayList<>();
+            final List<android.graphics.RectF> pr = new ArrayList<>();
+            notePieces(pv, pr);
             final float density = getResources().getDisplayMetrics().density;
             final float g = glass;
             final int gen = ++bakeGen;
@@ -764,6 +936,11 @@ public final class LockClock {
                                 bakedX = at[0] + cx;                // del molde recortado a esta vista
                                 bakedY = at[1] + cy;
                                 anchor = anchorNow != null ? new java.lang.ref.WeakReference<>(anchorNow) : null;
+                                pieces.clear();
+                                for (View v : pv) pieces.add(new java.lang.ref.WeakReference<>(v));
+                                pieceAt.clear();
+                                pieceAt.addAll(pr);
+                                lastPieces = Float.NaN;
                                 anchorX = ax;
                                 anchorY = ay;
                                 followX = followY = 0;

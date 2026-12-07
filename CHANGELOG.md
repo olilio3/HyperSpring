@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.17
+
+**Changes**
+- **Glass clock turns into glass in the middle of HyperOS's screen-on animation**, and on both pieces of the clock at the same time. Each piece of the glass (hours, minutes, the front layer…) now moves and stretches with its stock piece, so the glass can appear 150 ms after the screen turns on while the stock clock fades out (300 ms) instead of waiting for the animation to end. If the pieces overlap, the glass follows them as a whole.
+
 ## 3.10.16
 
 **Changes**
