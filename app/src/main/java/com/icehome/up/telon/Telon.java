@@ -214,10 +214,19 @@ public final class Telon {
             return;
         }
         Session old = session;
+        boolean cut = old != null && !old.done;                 // interrumpe a otra que aún iba
         if (old != null) end(old, "otra transición");
         // Por si algo falla: al terminar, la ventana siempre visible.
         finishT.setAlpha(leash, 1f);
         final Session s = new Session(leash, rootLeash, b.width(), b.height(), closing);
+        // Para el registro: con qué transición HyperOS elige un fundido en vez de deslizar (pasa al
+        // abrir y cerrar muy rápido). Sin saber eso no se puede decidir si se puede hacer algo.
+        String type = "?";
+        try {
+            type = String.valueOf(XposedHelpers.callMethod(info, "getType"));
+        } catch (Throwable ignored) {
+        }
+        s.diag = (closing ? "cerrar" : "abrir") + ", tipo " + type + (cut ? ", cortó otra" : "");
         if (belowBlur > 0f && changes.size() >= 2) below(s, changes.get(1), info, ri, dw, dh, finishT);
         session = s;
         renderHandler().postDelayed(new Runnable() {
@@ -312,7 +321,7 @@ public final class Telon {
         if (!s.checked) {
             s.checked = true;
             if (!slides(anim)) {                                // sin deslizamiento: nada que doblar
-                skip("animación sin deslizamiento (" + anim.getClass().getSimpleName() + ")");
+                skip("animación sin deslizamiento (" + anim.getClass().getSimpleName() + "; " + s.diag + ")");
                 session = null;
                 return;
             }
@@ -438,6 +447,8 @@ public final class Telon {
         volatile boolean hasBelow, belowDrawn, belowHidden, belowFailed;
         private volatile long shownNs, belowDrawnNs;
         final boolean closing;
+        /** Datos de la transición para el registro (tipo, si cortó otra). */
+        String diag = "";
         volatile boolean checked, done, begun, hasContent;
         volatile long lastFrameMs;
         final long startMs = SystemClock.uptimeMillis();

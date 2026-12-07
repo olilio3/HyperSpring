@@ -467,7 +467,7 @@ public final class LockClock {
         private void syncStock() {
             // Con un cristal viejo (la hora cambió con el móvil desbloqueado), mejor el reloj de
             // serie hasta que esté el nuevo que una hora equivocada.
-            boolean hide = active() && baked != null && !outdated;
+            boolean hide = active() && baked != null && !isStale();
             for (ViewGroup g : groups()) {
                 for (int i = 0; i < g.getChildCount(); i++) {
                     View ch = g.getChildAt(i);
@@ -544,7 +544,7 @@ public final class LockClock {
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("reloj de cristal: captura", t);
             }
-            if (baked == null || outdated) return;
+            if (baked == null || isStale()) return;
             if (followA > 0) watchSeen();
             bmpPaint.setAlpha(followA);
             c.drawBitmap(baked, bakedX + followX, bakedY + followY, bmpPaint);
@@ -571,6 +571,15 @@ public final class LockClock {
         private boolean staleHidden;
         /** El cristal que hay es de antes de ese cambio: no se enseña hasta tener uno nuevo. */
         private boolean outdated;
+        // Minuto de reloj de la imagen de cristal que se ve. Con «outdated» solo no bastaba: al
+        // encender, HyperOS mueve el reloj y cada cristal nuevo se tiraba porque venía otro detrás,
+        // así que el de serie seguía a la vista segundos (3.10.12). Si la hora no ha cambiado, el
+        // cristal viejo sigue diciendo lo mismo y se puede enseñar.
+        private long bakedMin = -1;
+
+        private boolean isStale() {
+            return outdated && System.currentTimeMillis() / 60000L != bakedMin;
+        }
 
         private boolean keyguardLocked() {
             try {
@@ -652,6 +661,7 @@ public final class LockClock {
             final float density = getResources().getDisplayMetrics().density;
             final float g = glass;
             final int gen = ++bakeGen;
+            final long min = System.currentTimeMillis() / 60000L;
             worker().post(new Runnable() {
                 @Override
                 public void run() {
@@ -670,9 +680,10 @@ public final class LockClock {
                                 // ningún cristal: al arrancar, HyperOS mueve el reloj sin parar y cada
                                 // cristal terminado se tiraba esperando al siguiente, que también se
                                 // tiraba. Mejor uno casi bueno ya que el perfecto dentro de segundos.
-                                if (gen != bakeGen && baked != null) return;
+                                if (gen != bakeGen && baked != null && !isStale()) return;
                                 baked = out;
                                 outdated = false;
+                                bakedMin = min;
                                 bakedX = at[0] + cx;                // del molde recortado a esta vista
                                 bakedY = at[1] + cy;
                                 anchor = anchorNow != null ? new java.lang.ref.WeakReference<>(anchorNow) : null;

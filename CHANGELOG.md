@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.10.13
+
+**Fixes**
+- **Glass clock not showing for seconds after turning the screen on** (3.10.12 regression): while HyperOS animates the clock, each new glass was thrown away because another one was already on its way, and the stock clock stayed visible. A glass that still shows the right minute is now kept on screen until the new one is ready.
+
+**Log**
+- When the window curtain is skipped because HyperOS uses a fade instead of a slide (opening and closing an app very fast), the log now says whether it was an open or a close, the transition type and whether it interrupted another transition.
+
 ## 3.10.12
 
 **Fixes** (from a code review of everything since 3.6.0)
