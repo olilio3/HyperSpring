@@ -497,6 +497,12 @@ final class GlassFolder {
          * puesto se verían dos bordes). Las carpetas lo dejan en false.
          */
         boolean bodyOnly;
+        /**
+         * Escala de la lente (anchura y desplazamiento) y de la separación de colores respecto a
+         * los ajustes de las carpetas. Los ajustes van en dp: en un icono de 60 dp la misma lente
+         * que en una carpeta grande se come medio icono. Los iconos la bajan (ver IconGlass).
+         */
+        float lensScale = 1f, chromaScale = 1f;
         // Brillo al tocar: posición del dedo, intensidad actual (0..1) y a la que va.
         private final Paint glowFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glowRim = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -842,17 +848,17 @@ final class GlassFolder {
             rs.setFloatUniform("size", w, h);
             rs.setFloatUniform("radius", r);
             rs.setFloatUniform("band", Math.min(BAND_DP * density, Math.min(w, h) * BAND_MAX_FRACTION));
-            float want = liquidH * density;
+            float want = liquidH * density * lensScale;
             float lensH = Math.min(want, Math.min(w, h) / 3f);
             rs.setFloatUniform("refrH", lensH);
-            rs.setFloatUniform("refrAmt", want > 0f ? liquidAmt * density * lensH / want : 0f);
+            rs.setFloatUniform("refrAmt", want > 0f ? liquidAmt * density * lensScale * lensH / want : 0f);
         }
 
         /** Los uniforms de los ajustes (no cambian de un fotograma a otro). */
         private void setConfigUniforms(android.graphics.RuntimeShader rs) {
             {
                 rs.setFloatUniform("disp", STRENGTH_DP * density);
-                rs.setFloatUniform("dispersion", DISPERSION);
+                rs.setFloatUniform("dispersion", DISPERSION * chromaScale);
                 rs.setFloatUniform("hasWall", 1f);
                 rs.setFloatUniform("fill", blur ? 1f : 0f);       // sin texturas avanzadas: solo el canto
                 rs.setFloatUniform("bandAlpha", REFRACT_ALPHA);
@@ -868,7 +874,7 @@ final class GlassFolder {
                 rs.setFloatUniform("glow", GLOW_DP * density);
                 rs.setFloatUniform("sat", GLASS_SAT);
                 rs.setFloatUniform("rimGain", TINT_RIM_GAIN);
-                rs.setFloatUniform("chroma", liquidChroma);
+                rs.setFloatUniform("chroma", liquidChroma * chromaScale);
                 rs.setFloatUniform("light", liquidLight);
                 rs.setFloatUniform("active", 0f);
             }

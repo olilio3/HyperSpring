@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.25
+
+**Changes**
+- **Softer glass on transparent icons**: the lens is narrower and bends less (45 % of the folders' lens, which is set in dp and was too big for a small icon), and the colour separation is very light (20 %). Folders are unchanged.
+- **Smaller APK**: the photo used behind the glass previews in the app is now 720×1280 instead of 1125×2000 (337 KB → 107 KB, and about 5 MB less memory when a preview is open).
+
 ## 3.10.24
 
 **Fixes**
