@@ -601,6 +601,14 @@ final class Genie {
         session = null;
         s.finishing = true;
         s.why = why;
+        // Diagnóstico del icono que se queda pequeño tras cerrar (3.10.28).
+        if (!s.open) {
+            try {
+                CloseDiag.closed(s.targetView, s.shown, why);
+            } catch (Throwable t) {
+                Log.e("cierre: diagnóstico", t);
+            }
+        }
         TapCatcher.want(null);
         ending = s;
         renderHandler().post(s.endTask);

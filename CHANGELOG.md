@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.28
+
+**Diagnostics**
+- **Icon that stays small after closing an app**: with some icons (Settings, Calendar…), after the genie the icon is shown at about 60 % of its size for almost a second and then jumps back. This version only measures what happens in that moment (nothing changes): the real icon's size, scale and visibility when the genie ends and 0.15, 0.5 and 1 s later, whether MIUI still shows its floating icon after the genie, and when it shows the real icon again. It goes to the log as "cierre: …" (first 8 closes after a restart).
+
 ## 3.10.27
 
 **Changes**
