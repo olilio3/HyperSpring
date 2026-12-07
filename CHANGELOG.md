@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.10.15
+
+**Fixes**
+- **Glass clock taking about a second to appear when the screen turns on**: when the phone went to and came back from the always-on display, the clock view was not redrawn, so Android kept its last (empty) picture until the next glass was ready. It is now redrawn as soon as it switches on or off. This was the real cause behind the "not visible 1.5 s after turning on" log lines.
+- **Mixed clock when turning the screen off from the lock screen** (some digits white, others glass): same cause. The glass is now removed at once and the stock clock animates to the always-on display on its own.
+- **PIN pad without glass until a key was touched** (3.10.12 regression): HyperOS fades the keypad in through a parent view, which does not redraw the keys, and the background capture loop stopped while the keypad was still transparent. It now waits up to 3 s for the keypad to show.
+
 ## 3.10.14
 
 **Fixes**

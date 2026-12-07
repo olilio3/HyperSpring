@@ -264,6 +264,15 @@ public final class LockClock {
 
         private void follow() {
                 syncStock();
+                // De camino al AOD (o de vuelta), active() cambia sin que nadie repinte esta vista:
+                // Android reutilizaba su último dibujo. Al apagar se veía el cristal encima del reloj
+                // de serie (unos números blancos y otros transparentes) y al encender no se veía
+                // nada hasta el siguiente cristal (~1 s, «a los 1,5 s aún no se ve… molde true»).
+                boolean on = active();
+                if (on != drawnActive) {
+                    drawnActive = on;
+                    invalidate();
+                }
                 // Se saltó un cristal porque el reloj de serie estaba medio transparente (animación
                 // del desbloqueo): cuando vuelve a verse entero, se hace.
                 if (fadedSkip && isShown() && keyguardLocked() && stockAlpha() >= 0.5f) {
@@ -584,6 +593,8 @@ public final class LockClock {
         private long bakedMin = -1;
         /** Un cristal se dejó sin hacer porque el reloj de serie se estaba desvaneciendo. */
         private boolean fadedSkip;
+        /** El valor de active() la última vez que se pidió repintar por él. */
+        private boolean drawnActive;
 
         /** La transparencia del reloj de serie (la pieza más opaca, contando la de sus padres). */
         private float stockAlpha() {

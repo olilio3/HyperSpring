@@ -1312,6 +1312,7 @@ public final class PinGlass {
     /** Desde cuándo se quiere el fondo: una captura anterior puede ser de otra pantalla. */
     static volatile long wantSince;
     private static boolean looping, shotDone;                           // solo hilo principal
+    private static long hiddenSince;                                    // desde cuándo está transparente (0: no)
     private static final Runnable TICK = new Runnable() {
         @Override
         public void run() {
@@ -1328,6 +1329,7 @@ public final class PinGlass {
         if (looping) return;
         looping = true;
         shotDone = false;
+        hiddenSince = 0;
         wantSince = SystemClock.uptimeMillis();
         main().post(TICK);
     }
@@ -1354,10 +1356,26 @@ public final class PinGlass {
             // También se para si ya no está bloqueado o si HyperOS ha ocultado el teclado solo con
             // transparencia (isShown no mira el alfa): si no, seguía capturando la pantalla.
             if (!enabled || host == null || (pm != null && !pm.isInteractive())
-                    || (km != null && !km.isKeyguardLocked()) || seenAlpha(host) < 0.01f) {
+                    || (km != null && !km.isKeyguardLocked())) {
                 looping = false;                                        // el próximo dibujo lo reactiva
                 return;
             }
+            // Transparente: al abrir el teclado, HyperOS lo hace aparecer subiendo la opacidad de
+            // un padre, y eso NO vuelve a dibujar las teclas. Si el bucle se paraba aquí, nadie lo
+            // reactivaba y las teclas no tenían cristal hasta tocar una (3.10.12). Se espera sin
+            // capturar, y solo se para si sigue invisible más de 3 s.
+            long now = SystemClock.uptimeMillis();
+            if (seenAlpha(host) < 0.01f) {
+                if (hiddenSince == 0) hiddenSince = now;
+                if (now - hiddenSince > 3000) {
+                    hiddenSince = 0;
+                    looping = false;
+                    return;
+                }
+                main().postDelayed(TICK, 100);
+                return;
+            }
+            hiddenSince = 0;
             long delay = 500;
             if (CcGlass.canCapture()) {
                 float f = Math.max(0f, Math.min(60f, fps));
