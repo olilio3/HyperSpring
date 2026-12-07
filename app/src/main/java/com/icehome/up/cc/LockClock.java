@@ -269,8 +269,35 @@ public final class LockClock {
                 // de serie (unos números blancos y otros transparentes) y al encender no se veía
                 // nada hasta el siguiente cristal (~1 s, «a los 1,5 s aún no se ve… molde true»).
                 boolean on = active();
+                long now = android.os.SystemClock.uptimeMillis();
                 if (on != drawnActive) {
                     drawnActive = on;
+                    if (on) {                               // vuelve del AOD: que se vea la animación de HyperOS
+                        introAt = now;
+                        sigChangedAt = now;
+                    } else {
+                        introAt = fadeAt = 0;
+                    }
+                    invalidate();
+                }
+                // Al encender, HyperOS estira el reloj de serie y lo devuelve a su sitio. El cristal es
+                // una imagen fija y no puede estirarse igual (rehacerlo cuesta medio segundo), así que
+                // mientras el reloj de serie se mueve se deja verlo a él, y al parar (200 ms sin
+                // cambios, o 1,5 s como mucho) el cristal aparece encima en 250 ms y lo sustituye.
+                if (introAt != 0) {
+                    if (now - introAt > 1500 || now - sigChangedAt > 200) {
+                        if (!introNoted) {
+                            introNoted = true;
+                            com.icehome.up.telon.Log.i("reloj de cristal: la animación de HyperOS al encender duró "
+                                    + (sigChangedAt - introAt) + " ms");
+                        }
+                        introAt = 0;
+                        fadeAt = now;
+                    }
+                    postInvalidateOnAnimation();            // fotogramas aunque HyperOS no anime nada
+                }
+                if (fadeAt != 0) {
+                    if (now - fadeAt >= FADE_MS) fadeAt = 0;
                     invalidate();
                 }
                 // Se saltó un cristal porque el reloj de serie estaba medio transparente (animación
@@ -288,6 +315,7 @@ public final class LockClock {
                     String s = signature();
                     if (!s.equals(lastSig)) {
                         lastSig = s;
+                        sigChangedAt = now;
                         // Al encender y al desbloquear HyperOS anima el reloj y la firma cambia en
                         // cada fotograma: con 60 ms salían ráfagas de cristales. Se espera a que pare.
                         requestBake(250);
@@ -482,7 +510,7 @@ public final class LockClock {
         private void syncStock() {
             // Con un cristal viejo (la hora cambió con el móvil desbloqueado), mejor el reloj de
             // serie hasta que esté el nuevo que una hora equivocada.
-            boolean hide = active() && baked != null && !isStale();
+            boolean hide = active() && baked != null && !isStale() && introAt == 0 && fadeAt == 0;
             for (ViewGroup g : groups()) {
                 for (int i = 0; i < g.getChildCount(); i++) {
                     View ch = g.getChildAt(i);
@@ -561,7 +589,10 @@ public final class LockClock {
             }
             if (baked == null || isStale()) return;
             if (followA > 0) watchSeen();
-            bmpPaint.setAlpha(followA);
+            if (introAt != 0) return;                       // aún se ve la animación del reloj de serie
+            float fade = fadeAt == 0 ? 1f
+                    : Math.min(1f, (android.os.SystemClock.uptimeMillis() - fadeAt) / (float) FADE_MS);
+            bmpPaint.setAlpha(Math.round(followA * fade));
             c.drawBitmap(baked, bakedX + followX, bakedY + followY, bmpPaint);
         }
 
@@ -595,6 +626,12 @@ public final class LockClock {
         private boolean fadedSkip;
         /** El valor de active() la última vez que se pidió repintar por él. */
         private boolean drawnActive;
+        /** Encendido: desde cuándo se deja ver la animación del reloj de serie (0: no). */
+        private long introAt, sigChangedAt;
+        /** Desde cuándo aparece el cristal encima del de serie (0: no). */
+        private long fadeAt;
+        private static final long FADE_MS = 250;
+        private static boolean introNoted;
 
         /** La transparencia del reloj de serie (la pieza más opaca, contando la de sus padres). */
         private float stockAlpha() {

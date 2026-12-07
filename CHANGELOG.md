@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.16
+
+**Changes**
+- **Glass clock keeps HyperOS's screen-on animation**: when the screen turns on, the stock clock plays its stretch animation as usual, and the glass clock fades in over it (250 ms) once it stops moving (at most 1.5 s). Before 3.10.15 this happened only by accident, because the glass was not redrawn in time.
+
 ## 3.10.15
 
 **Fixes**
