@@ -263,7 +263,12 @@ public final class LockClock {
         };
 
         private void follow() {
-                syncStock();
+                // Fuera de pantalla (pantalla apagada, otra app encima) no hay nada que seguir: esto
+                // corre en cada fotograma de SystemUI y así no gasta. El bloque de drawnActive de
+                // abajo se pone al día en el primer fotograma en que vuelva a verse (compara con active()).
+                if (!isShown() && introAt == 0 && fadeAt == 0) return;
+                // El texto del reloj de serie, una sola vez por fotograma: de él depende isStale().
+                textHashNow = textHash();
                 // De camino al AOD (o de vuelta), active() cambia sin que nadie repinte esta vista:
                 // Android reutilizaba su último dibujo. Al apagar se veía el cristal encima del reloj
                 // de serie (unos números blancos y otros transparentes) y al encender no se veía
@@ -273,7 +278,8 @@ public final class LockClock {
                 if (on != drawnActive) {
                     drawnActive = on;
                     if (on) {                               // vuelve del AOD: que se vea la animación de HyperOS
-                        introAt = now;
+                        // Sin piezas que seguir no hay cristal estirable: sin intro ni fundido, como antes.
+                        if (!pieces.isEmpty()) introAt = now;
                         sigChangedAt = now;
                     } else {
                         introAt = fadeAt = 0;
@@ -310,6 +316,20 @@ public final class LockClock {
                     }
                     invalidate();
                 }
+                // syncStock va DESPUÉS del intro y el fundido: si fuera antes, al volver del AOD
+                // escondía el reloj de serie y enseguida introAt hacía que onDraw no dibujara nada
+                // (un fotograma sin reloj).
+                syncStock();
+                // Que la hora de serie cambie (minuto nuevo) deja el cristal viejo: se repinta para que
+                // se vea el reloj de serie hasta que llegue el molde nuevo.
+                boolean st = isStale();
+                if (st != lastStale) {
+                    lastStale = st;
+                    invalidate();
+                    // Cambió un texto del reloj que no avisa con el minuto (la fecha, otro texto del
+                    // contenedor): sin esto, el de serie se quedaba a la vista hasta el siguiente minuto.
+                    if (st && on) requestBake(250);
+                }
                 if (animFrom != 0 && !introNoted && now - sigChangedAt > 300) {
                     introNoted = true;
                     com.icehome.up.telon.Log.i("reloj de cristal: el de serie siguió moviéndose "
@@ -318,7 +338,8 @@ public final class LockClock {
                 }
                 // Se saltó un cristal porque el reloj de serie estaba medio transparente (animación
                 // del desbloqueo): cuando vuelve a verse entero, se hace.
-                if (fadedSkip && isShown() && keyguardLocked() && stockAlpha() >= 0.5f) {
+                // keyguardLocked() es una llamada binder: va la última, tras las comprobaciones baratas.
+                if (fadedSkip && isShown() && stockAlpha() >= 0.5f && keyguardLocked()) {
                     fadedSkip = false;
                     requestBake(0);
                 }
@@ -617,8 +638,8 @@ public final class LockClock {
                 com.icehome.up.telon.Log.e("reloj de cristal: captura", t);
             }
             if (baked == null || isStale()) return;
-            if (followA > 0) watchSeen();
             if (introAt != 0) return;                       // aún se ve el principio de la animación
+            if (followA > 0) watchSeen();                   // solo cuenta cuando el cristal de verdad se pinta
             float fade = fadeAt == 0 ? 1f
                     : Math.min(1f, (android.os.SystemClock.uptimeMillis() - fadeAt) / (float) FADE_MS);
             try {
@@ -631,20 +652,23 @@ public final class LockClock {
             c.drawBitmap(baked, bakedX + followX, bakedY + followY, bmpPaint);
         }
 
+        /**
+         * Pide un cristal nuevo dentro de {@code delay} ms. Es una espera de verdad: cada aviso
+         * nuevo retrasa el pendiente, así que una ráfaga (HyperOS animando el reloj) acaba en una
+         * sola imagen cuando para. Pasados 1,5 s desde el primer aviso ya no se aplaza más, para que
+         * una animación larga no lo deje esperando para siempre.
+         */
         void requestBake(long delay) {
-            if (bakePending || !isAttachedToWindow()) return;
-            bakePending = true;
-            postDelayed(new Runnable() {                    // varios avisos seguidos: una sola imagen
-                @Override
-                public void run() {
-                    bakePending = false;
-                    try {
-                        bake();
-                    } catch (Throwable t) {                 // p. ej. sin memoria para el molde
-                        com.icehome.up.telon.Log.e("reloj de cristal: molde", t);
-                    }
-                }
-            }, Math.max(delay, 16));
+            if (!isAttachedToWindow()) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            if (bakePending) {
+                if (now - bakeFirstAt >= 1500) return;
+                removeCallbacks(bakeRun);
+            } else {
+                bakePending = true;
+                bakeFirstAt = now;
+            }
+            postDelayed(bakeRun, Math.max(delay, 16));
         }
 
         /** Pinta el reloj de serie en una imagen (hilo principal) y hace el cristal en el hilo del reloj. */
@@ -657,6 +681,23 @@ public final class LockClock {
         // así que el de serie seguía a la vista segundos (3.10.12). Si la hora no ha cambiado, el
         // cristal viejo sigue diciendo lo mismo y se puede enseñar.
         private long bakedMin = -1;
+        // Hash del texto del reloj de serie al hacer el cristal que se ve, y el de ahora (se
+        // actualiza una vez por fotograma en follow). Si difieren, el cristal dice otra hora.
+        private long bakedText, textHashNow;
+        private boolean lastStale;
+        private boolean hashSeen;
+        private long bakeFirstAt;
+        private final Runnable bakeRun = new Runnable() {
+            @Override
+            public void run() {
+                bakePending = false;
+                try {
+                    bake();
+                } catch (Throwable t) {                     // p. ej. sin memoria para el molde
+                    com.icehome.up.telon.Log.e("reloj de cristal: molde", t);
+                }
+            }
+        };
         /** Un cristal se dejó sin hacer porque el reloj de serie se estaba desvaneciendo. */
         private boolean fadedSkip;
         /** El valor de active() la última vez que se pidió repintar por él. */
@@ -777,10 +818,23 @@ public final class LockClock {
          */
         private boolean drawPieces(Canvas c, float fade) {
             if (pieces.isEmpty()) return false;
+            List<ViewGroup> gs = groups();                  // una vez por dibujo
+            boolean drew = false;
             for (int i = 0; i < pieces.size(); i++) {
                 View v = pieces.get(i).get();
+                if (v == null || !v.isAttachedToWindow()) continue;
+                // Si HyperOS recreó el reloj, la pieza viva ya no cuelga de ningún contenedor: las
+                // piezas apuntadas no valen y se dibuja entero hasta el próximo molde.
+                boolean child = false;
+                for (int k = 0; k < gs.size() && !child; k++) child = v.getParent() == gs.get(k);
+                if (!child) {
+                    pieces.clear();
+                    pieceAt.clear();
+                    lastPieces = Float.NaN;
+                    return false;
+                }
                 android.graphics.RectF b = pieceAt.get(i);
-                if (v == null || !pieceNow(v) || b.width() <= 0 || b.height() <= 0) continue;
+                if (!pieceNow(v) || b.width() <= 0 || b.height() <= 0) continue;
                 float sx = curR.width() / b.width(), sy = curR.height() / b.height();
                 int save = c.save();
                 c.translate(curR.left, curR.top);
@@ -790,8 +844,9 @@ public final class LockClock {
                 bmpPaint.setAlpha(Math.round(255 * effectiveAlpha(v) * fade));
                 c.drawBitmap(baked, bakedX, bakedY, bmpPaint);
                 c.restoreToCount(save);
+                drew = true;
             }
-            return true;
+            return drew;
         }
 
         /**
@@ -810,7 +865,52 @@ public final class LockClock {
         }
 
         private boolean isStale() {
-            return outdated && System.currentTimeMillis() / 60000L != bakedMin;
+            // Primero el texto de serie (lo que de verdad dice el reloj: al volver del AOD puede ser
+            // una hora vieja); después el minuto, para cuando se sabe que cambió algo sin texto que mirar.
+            return (bakedText != 0 && textHashNow != bakedText) || (outdated && localMinute() != bakedMin);
+        }
+
+        /** Minuto de reloj LOCAL (el UTC solo cambia a la vez en zonas de hora entera; con +5:30 no). */
+        private long localMinute() {
+            long t = System.currentTimeMillis();
+            return (t + java.util.TimeZone.getDefault().getOffset(t)) / 60000L;
+        }
+
+        /**
+         * Un número que resume el texto que enseña el reloj de serie (carácter a carácter, sin crear
+         * Strings). 0 si no hay ningún texto. Se llama como mucho una vez por fotograma.
+         */
+        private long textHash() {
+            hashSeen = false;
+            long h = 7;
+            List<ViewGroup> gs = groups();
+            for (int k = 0; k < gs.size(); k++) {
+                ViewGroup g = gs.get(k);
+                for (int i = 0; i < g.getChildCount(); i++) {
+                    View ch = g.getChildAt(i);
+                    // Igual que stock(): el que hemos escondido nosotros también cuenta.
+                    if (ch != this && (ch.getVisibility() == VISIBLE || hidden.contains(ch))) h = hashText(ch, 0, h);
+                }
+            }
+            return hashSeen ? h : 0;
+        }
+
+        private long hashText(View v, int depth, long h) {
+            if (v instanceof android.widget.TextView) {
+                CharSequence t = ((android.widget.TextView) v).getText();
+                if (t != null) {
+                    hashSeen = true;
+                    for (int i = 0; i < t.length(); i++) h = h * 31 + t.charAt(i);
+                    h = h * 31 + 1;                         // separa un texto del siguiente
+                }
+            } else if (v instanceof ViewGroup && depth < 4) {
+                ViewGroup vg = (ViewGroup) v;
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    View c = vg.getChildAt(i);
+                    if (c.getVisibility() == VISIBLE) h = hashText(c, depth + 1, h);
+                }
+            }
+            return h;
         }
 
         private boolean keyguardLocked() {
@@ -823,7 +923,13 @@ public final class LockClock {
         }
 
         private void bake() {
-            if (!active() || getWidth() == 0 || getHeight() == 0) return;
+            if (!active()) {
+                // Vamos al AOD (o se apagó la función): no se hace molde, y el cristal que hay
+                // quedará viejo cuando cambie la hora.
+                outdated = true;
+                return;
+            }
+            if (getWidth() == 0 || getHeight() == 0) return;
             // Con el móvil desbloqueado no se ve: antes se hacía igual cada minuto (cambio de hora)
             // y gastaba de 0,4 a 1,5 s de CPU para nada. Se apunta y se hace al bloquear o al verse.
             if (!keyguardLocked()) {
@@ -905,7 +1011,9 @@ public final class LockClock {
             final float density = getResources().getDisplayMetrics().density;
             final float g = glass;
             final int gen = ++bakeGen;
-            final long min = System.currentTimeMillis() / 60000L;
+            final long min = localMinute();
+            final long txt = textHash();                   // el texto de serie con el que se pinta este molde
+            textHashNow = txt;
             worker().post(new Runnable() {
                 @Override
                 public void run() {
@@ -933,6 +1041,7 @@ public final class LockClock {
                                 baked = out;
                                 outdated = false;
                                 bakedMin = min;
+                                bakedText = txt;
                                 bakedX = at[0] + cx;                // del molde recortado a esta vista
                                 bakedY = at[1] + cy;
                                 anchor = anchorNow != null ? new java.lang.ref.WeakReference<>(anchorNow) : null;

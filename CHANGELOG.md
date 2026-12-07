@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.10.18
+
+**Fixes** (from a review of 3.10.12 to 3.10.17 and two reports from a tester)
+- **PIN pad: the bottom half of the 0 key could not be pressed with a Key Size above 1.0**: the grid grew downwards past the edge of the keypad, and Android does not deliver touches outside a view's parent. The grid now fits inside the area that receives touches (first it moves up less, then the rows get closer, and only if needed the keys get smaller). This is noted once in the log.
+- **Sharp background not working on some phones**: the glass sheet that rises when swiping up blurred the background again behind the keypad (with Xiaomi's blur on phones with advanced textures). With Sharp background on, the sheet's blur now goes away as the keypad appears, and its darkening follows the Darken background setting.
+- **Glass clock showing the time from before the screen turned off** for a moment after the always-on display, and stretching the old glass to the width of the new time when the minute changed: the glass is now considered outdated as soon as the text of the stock clock changes, and the stock clock is shown until the new glass is ready. Time zone changes are also covered.
+- **Glass clock**: no frame without a clock when coming back from the always-on display; no screen without a clock if HyperOS recreates the clock (for example when changing the clock style); no screen-on fade when the clock pieces cannot be followed; much less work on every System UI frame while the clock is not visible; the glass is now made once the clock stops moving instead of in the middle of the animation.
+- **PIN pad without glass if the keypad took more than 3 s to appear** (the 3.10.15 fix had a time limit).
+
 ## 3.10.17
 
 **Changes**

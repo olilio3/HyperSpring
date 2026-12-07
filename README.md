@@ -6,7 +6,7 @@
 
 <p align="center">
   Animations and liquid glass for HyperOS · LSPosed module<br>
-  <b>v3.10.17</b> · <a href="README.es.md">Español</a>
+  <b>v3.10.18</b> · <a href="README.es.md">Español</a>
 </p>
 
 <p align="center">

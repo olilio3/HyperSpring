@@ -494,11 +494,25 @@ public final class LockSheet {
             float prog = state == SHOWN || state == FADE ? 1f : Math.min(1f, l / (0.6f * h));
             b.setTranslationY(h - l);
             if (b.getVisibility() != View.VISIBLE) b.setVisibility(View.VISIBLE);
-            miR = com.icehome.up.MiBlur.set(b, Math.round(MI_RADIUS * prog * fadeAlpha), miR);
+            miR = com.icehome.up.MiBlur.set(b, Math.round(MI_RADIUS * prog * fadeAlpha * blurKeep()), miR);
         } catch (Throwable t) {
             miFailed = true;                                            // la ficha vuelve a su desenfoque propio
             com.icehome.up.telon.Log.e("ficha de cristal (desenfoque de Xiaomi)", t);
         }
+    }
+
+    /**
+     * Cuánto desenfoque deja la ficha (0 a 1). Con «Fondo nítido» (PinGlass.clear) el ajuste promete
+     * quitar el desenfoque detrás del teclado, pero en móviles con texturas avanzadas el MiBlur de
+     * la ficha lo volvía a poner mientras el PIN estaba a la vista. Así que, con el ajuste, el
+     * desenfoque se va a 0 a medida que aparece el teclado (HOLD, con su avance) y es 0 en SHOWN y
+     * FADE. Durante el arrastre sigue como siempre. Sin el ajuste, siempre 1.
+     */
+    private static float blurKeep() {
+        if (!PinGlass.enabled || !PinGlass.clear) return 1f;
+        if (state == SHOWN || state == FADE) return 0f;
+        if (state == HOLD) return 1f - Math.max(0f, Math.min(1f, lastFrac));
+        return 1f;
     }
 
     /** ¿Está puesto el desenfoque de Xiaomi debajo de la ficha? */
@@ -926,10 +940,13 @@ public final class LockSheet {
                     drawPlain(c, wall, bs, top, w, h, a255);
                     // Con el desenfoque de Xiaomi debajo (desde el borde), el nuestro solo hace
                     // falta junto a las esquinas redondeadas, donde no llega su vista recta.
-                    drawBlur(c, (int) top, w, miOn() ? (int) Math.ceil(edge) : h, (int) (a255 * prog));
+                    drawBlur(c, (int) top, w, miOn() ? (int) Math.ceil(edge) : h, (int) (a255 * prog * blurKeep()));
                     // Velo: crece al subir y deja paso al oscurecimiento del propio teclado a
                     // medida que este aparece (si no, se oscurecería dos veces).
-                    float dimMax = 0.25f;
+                    // Con «Fondo nítido» el oscurecimiento es el del ajuste del teclado (PinGlass.dim),
+                    // el mismo que lleva el fondo nítido detrás de las teclas.
+                    float dimMax = PinGlass.enabled && PinGlass.clear
+                            ? Math.max(0f, Math.min(0.9f, PinGlass.dim)) : 0.25f;
                     float dim = dimMax * prog * (1f - Math.max(0f, Math.min(1f, lastFrac)));
                     if (dim > 0.002f) {
                         dimPaint.setColor(((int) (dim * a255)) << 24);

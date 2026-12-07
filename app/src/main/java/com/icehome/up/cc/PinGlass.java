@@ -1052,7 +1052,9 @@ public final class PinGlass {
 
     // ---- Distribución como iOS ----
 
-    private static boolean iosNoted;
+    private static boolean iosNoted, fitNoted;
+    private static final int[] LIM_LOC = new int[2];
+    private static final float[] LIM_S = new float[2];
     private static final float[] IOS_S = new float[2];                 // solo hilo principal
     private static final float[] IOS_P = new float[2];
 
@@ -1065,6 +1067,32 @@ public final class PinGlass {
         }
         out[0] = sx > 0.01f ? sx : 1f;
         out[1] = sy > 0.01f ? sy : 1f;
+    }
+
+    /**
+     * Hasta dónde llegan los toques por abajo, en px LOCALES del bloque: el mínimo entre su propio
+     * alto y el borde de abajo de cada antecesor (cada padre solo entrega toques dentro de sus
+     * límites), menos 4 dp de margen. Se cuenta con la posición FINAL del bloque (con el centrado
+     * ya aplicado), porque se calcula sin la translationY actual. Sin objetos nuevos.
+     */
+    private static float touchLimit(View block, int bh, float sby) {
+        float cur = block.getTranslationY();
+        float want = centerWant(block);                                 // deja la ubicación del bloque en LOC
+        if (Float.isNaN(want)) {
+            block.getLocationOnScreen(LOC);
+            want = cur;
+        }
+        float topScreen = LOC[1] - cur + want;
+        float limit = bh;
+        for (Object p = block.getParent(); p instanceof View; p = ((View) p).getParent()) {
+            View a = (View) p;
+            if (a.getHeight() <= 0) continue;
+            a.getLocationOnScreen(LIM_LOC);
+            chainScale(a, LIM_S);
+            float sy = LIM_S[1] > 0.01f ? LIM_S[1] : 1f;
+            limit = Math.min(limit, (LIM_LOC[1] + a.getHeight() * sy - topScreen) / sby);
+        }
+        return limit - 4f * block.getResources().getDisplayMetrics().density / sby;
     }
 
     /** Columna (0 a 2) de la tecla {@code q} de una fila de {@code n} teclas ya ordenadas por X. */
@@ -1139,10 +1167,47 @@ public final class PinGlass {
             int nRows = rows.size();
             // Toda la rejilla baja 0,35·D: la fila de arriba quedaba justo bajo los puntos de la
             // contraseña y estos se comían los toques de la parte alta de esas teclas.
-            float down = 0.35f * dScreen / sby;
-            float y0 = bh / 2f - (nRows - 1) / 2f * stepY + down;       // centro de la primera fila
-            // Y si aun así los círculos de la primera fila se meten bajo los puntos, baja lo que falte.
-            down += dotsExtra(block, y0, sby, dScreen);
+            float down0 = 0.35f * dScreen / sby;
+            // Centro de la primera fila SIN bajar nada: dotsExtra devuelve entonces lo mínimo que hay
+            // que bajar para que los círculos no se metan bajo los puntos. Bajar 0,35·D o eso, lo
+            // que sea mayor (igual que antes, pero sabiendo el mínimo para poder recortar luego).
+            float y0nd = bh / 2f - (nRows - 1) / 2f * stepY;
+            float minDown = dotsExtra(block, y0nd, sby, dScreen);
+            float down = Math.max(down0, minDown);
+            // Con «Key Size» grande la rejilla crece hacia abajo y el 0 se sale de los límites del
+            // bloque (o de un antecesor): Android no entrega toques fuera de los límites del padre y
+            // esa parte del 0 no se podía pulsar. Se recorta lo justo para que quepa.
+            float limit = touchLimit(block, bh, sby);
+            float dLoc = dScreen / sby;
+            float bottom = bh / 2f + (nRows - 1) / 2f * stepY + down + dLoc / 2f;   // borde de abajo del círculo del 0
+            if (limit >= bh / 2f && bottom > limit) {
+                float before = down, beforeStep = stepY, beforeD = dScreen;
+                // 1) bajar menos la rejilla (sin pisar los puntos de la contraseña).
+                float cut = Math.min(bottom - limit, Math.max(0f, down - minDown));
+                down -= cut;
+                bottom -= cut;
+                // 2) separar menos las filas, hasta 1,05·D.
+                if (bottom > limit && nRows > 1) {
+                    float minStep = 1.05f * dLoc;
+                    float newStep = Math.max(minStep, stepY - (bottom - limit) / ((nRows - 1) / 2f));
+                    if (newStep < stepY) {
+                        bottom -= (stepY - newStep) * (nRows - 1) / 2f;
+                        stepY = newStep;
+                    }
+                }
+                // 3) círculos más pequeños, lo justo (como mucho a la mitad).
+                if (bottom > limit) {
+                    float newD = Math.max(0.5f * dLoc, dLoc - 2f * (bottom - limit));
+                    dScreen = newD * sby;
+                }
+                if (!fitNoted) {
+                    fitNoted = true;
+                    com.icehome.up.telon.Log.i("teclado PIN: rejilla ajustada para que el 0 se pueda pulsar (bajada "
+                            + Math.round(before) + "->" + Math.round(down) + ", filas " + Math.round(beforeStep) + "->"
+                            + Math.round(stepY) + ", D " + Math.round(beforeD) + "->" + Math.round(dScreen)
+                            + " px, límite " + Math.round(limit) + " de " + bh + ")");
+                }
+            }
             for (int r = 0; r < nRows; r++) {
                 List<Integer> row = rows.get(r);
                 java.util.Collections.sort(row, new java.util.Comparator<Integer>() {
@@ -1312,7 +1377,6 @@ public final class PinGlass {
     /** Desde cuándo se quiere el fondo: una captura anterior puede ser de otra pantalla. */
     static volatile long wantSince;
     private static boolean looping, shotDone;                           // solo hilo principal
-    private static long hiddenSince;                                    // desde cuándo está transparente (0: no)
     private static final Runnable TICK = new Runnable() {
         @Override
         public void run() {
@@ -1329,7 +1393,6 @@ public final class PinGlass {
         if (looping) return;
         looping = true;
         shotDone = false;
-        hiddenSince = 0;
         wantSince = SystemClock.uptimeMillis();
         main().post(TICK);
     }
@@ -1363,19 +1426,13 @@ public final class PinGlass {
             // Transparente: al abrir el teclado, HyperOS lo hace aparecer subiendo la opacidad de
             // un padre, y eso NO vuelve a dibujar las teclas. Si el bucle se paraba aquí, nadie lo
             // reactivaba y las teclas no tenían cristal hasta tocar una (3.10.12). Se espera sin
-            // capturar, y solo se para si sigue invisible más de 3 s.
-            long now = SystemClock.uptimeMillis();
+            // capturar. Sin tope de tiempo: con 3 s, si el usuario tardaba en deslizar el fallo
+            // volvía. No hay riesgo de bucle eterno: arriba ya se para solo al apagar la pantalla,
+            // desbloquear o quitarse el teclado (host == null).
             if (seenAlpha(host) < 0.01f) {
-                if (hiddenSince == 0) hiddenSince = now;
-                if (now - hiddenSince > 3000) {
-                    hiddenSince = 0;
-                    looping = false;
-                    return;
-                }
-                main().postDelayed(TICK, 100);
+                main().postDelayed(TICK, 300);
                 return;
             }
-            hiddenSince = 0;
             long delay = 500;
             if (CcGlass.canCapture()) {
                 float f = Math.max(0f, Math.min(60f, fps));
