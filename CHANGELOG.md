@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.11
+
+**Fixes**
+- **Control center shrinking while you drag the brightness slider** (#71, ColorOS opening on): while a slider is dragged, HyperOS removes the background blur so you can see the real screen brightness. The ColorOS opening reads its progress from that blur, so it took it as a close and shrank and hid the rows, the brightness slider included. While a finger is on a slider, and until the blur comes back (or 1 s after lifting it), the opening now stays still. The first touch on a slider is written to the log with its class.
+
 ## 3.10.10
 
 **Changes**

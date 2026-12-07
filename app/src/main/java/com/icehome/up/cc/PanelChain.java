@@ -137,6 +137,7 @@ public final class PanelChain {
         }
         Deopt.all(c);
         installDrag(cl);
+        installSlider();
         // El mod iOS de Kashi encoge el panel entero desde la esquina de arriba a la derecha en
         // cada fotograma (IosFx.apply: escala 0,86→1, pivote arriba a la derecha) y se notaba por
         // encima de la ola. Con la apertura ColorOS manda solo la ola.
@@ -163,6 +164,98 @@ public final class PanelChain {
         // Siempre al registro: así se sabe si el zoom de la esquina sigue activo.
         CcGlass.note("HyperSpring CC: apertura ColorOS " + (hooked > 0 ? "sin el zoom del mod iOS"
                 : fx != null ? "con el zoom del mod iOS (sin su método)" : "sin mod iOS (IosFx no está)"));
+    }
+
+    // ------------------------------------------------------------------ deslizadores (#71)
+    /**
+     * Al mover el brillo (o el volumen) en el centro de control, HyperOS quita el desenfoque del
+     * fondo para que se vea cómo queda la pantalla: baja setBlurRatio con el panel abierto. La ola
+     * lo tomaba por un cierre y encogía y ocultaba las filas, también la del brillo (#71). Mientras
+     * el dedo está en un deslizador, y hasta que el desenfoque vuelve, la ola no se mueve.
+     */
+    private static volatile boolean sliderTouch;
+    private static long sliderUpNs;
+    private static float sliderP = -1f;                 // progreso al tocar el deslizador
+    private static boolean sliderLogged;
+    private static final android.graphics.Rect HIT = new android.graphics.Rect();
+
+    private static void installSlider() {
+        try {
+            Method m = ViewGroup.class.getDeclaredMethod("dispatchTouchEvent", android.view.MotionEvent.class);
+            XposedBridge.hookMethod(m, new XC_MethodHook() {
+                @Override
+                protected boolean skip(Object self) {
+                    // Solo la raíz del centro de control: el resto de la interfaz no paga nada.
+                    return CC.rootRef == null || CC.rootRef.get() != self;
+                }
+
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    try {
+                        android.view.MotionEvent e = (android.view.MotionEvent) param.args[0];
+                        int a = e.getActionMasked();
+                        if (a == android.view.MotionEvent.ACTION_DOWN) {
+                            String hit = sliderAt((ViewGroup) param.thisObject, (int) e.getRawX(), (int) e.getRawY(), 0);
+                            sliderTouch = hit != null;
+                            if (sliderTouch) {
+                                sliderP = CC.p;
+                                if (!sliderLogged) {
+                                    sliderLogged = true;
+                                    CcGlass.note("HyperSpring CC: deslizador tocado (" + hit + "): la apertura ColorOS se queda quieta mientras se mueve");
+                                }
+                            }
+                        } else if (sliderTouch && (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL)) {
+                            sliderTouch = false;
+                            sliderUpNs = System.nanoTime();
+                        }
+                    } catch (Throwable t) {
+                        sliderTouch = false;
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            CcGlass.note("HyperSpring CC: sin detectar los deslizadores " + t);
+        }
+    }
+
+    /**
+     * El nombre de la clase del deslizador que hay bajo el dedo (en coordenadas de pantalla), o null.
+     * Baja por la vista visible más alta que contiene el punto y mira sus clases y las de sus padres.
+     */
+    private static String sliderAt(ViewGroup g, int x, int y, int depth) {
+        if (depth > 40) return null;
+        for (int i = g.getChildCount() - 1; i >= 0; i--) {
+            View ch = g.getChildAt(i);
+            if (ch == null || ch.getVisibility() != View.VISIBLE || ch.getAlpha() <= 0f) continue;
+            if (!ch.getGlobalVisibleRect(HIT) || !HIT.contains(x, y)) continue;
+            if (isSlider(ch)) return ch.getClass().getName();
+            if (ch instanceof ViewGroup) return sliderAt((ViewGroup) ch, x, y, depth + 1);
+            return null;
+        }
+        return null;
+    }
+
+    private static boolean isSlider(View v) {
+        if (v instanceof android.widget.AbsSeekBar) return true;
+        for (Class<?> c = v.getClass(); c != null && c != View.class; c = c.getSuperclass()) {
+            String n = c.getSimpleName().toLowerCase(java.util.Locale.ROOT);
+            if (n.contains("slider") || n.contains("seekbar") || n.contains("brightness") || n.contains("volume")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * ¿Hay que ignorar este progreso porque viene de un deslizador? Mientras el dedo está encima, y
+     * después hasta que el desenfoque vuelve a donde estaba (o pasa 1 s).
+     */
+    private static boolean sliderHold(float now) {
+        if (sliderTouch) return true;
+        if (sliderP < 0f) return false;
+        if (now >= sliderP - 0.01f || System.nanoTime() - sliderUpNs > 1_000_000_000L) {
+            sliderP = -1f;
+            return false;
+        }
+        return true;
     }
 
     /** El dedo: la proporción del desenfoque se para en 1 a los 100 dp y no dice si se ha soltado. */
@@ -740,6 +833,7 @@ public final class PanelChain {
     /** @param list la lista de filas si ya se conoce (notificaciones); null = buscarla en root. */
     private void onProgress(float now, View root, ViewGroup list) {
         now = Math.max(0f, Math.min(1f, now));
+        if (!shade && sliderHold(now)) return;              // brillo o volumen: no es un cierre (#71)
         if (p <= closed() && now > closed()) {
             // Empieza una apertura: la cadena sale de cero y se buscan de nuevo las listas.
             dim(Tune.coloros ? Tune.colorosDim : 0f);
