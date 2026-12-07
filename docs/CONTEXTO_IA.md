@@ -5,7 +5,7 @@ junto con `CLAUDE.md` y `docs/DISENO.md`. La más reciente va primero.
 
 ---
 
-# Sesión hasta el 6-12-2026 (3.8.7 → 3.10.10)
+# Sesión hasta el 7-12-2026 (3.8.7 → 3.10.12)
 
 Rama `ccr-0d54cec2-5vgdho`, todo subido. Sin releases: el usuario instala el APK de depuración
 que se le manda en el chat (tiene omisión de firmas). Compilado siempre con
@@ -64,6 +64,14 @@ que se le manda en el chat (tiene omisión de firmas). Compilado siempre con
    4 tirones (máx. 138 ms), justo al salir del ahorro de batería. Mirar solo si se repite sin él.
 5. Primer telón tras arrancar: «no se pudo capturar la de debajo» (una vez por arranque, sin arreglar).
 6. Más adelante: notificaciones apiladas como iOS (evaluado: más adelante y como opción).
+7. **Publicar:** la última versión publicada es la 3.6.0; de la 3.7.0 a la 3.10.12 hay arreglos de
+   issues abiertos (#58, #59, #66, #71) sin publicar. Antes, la lista de `docs/PRUEBAS.md`.
+8. **Telón que falta al abrir y cerrar muy rápido:** la 3.10.12 espera 600 ms al primer fotograma y
+   anota cada motivo de «sin telón». Pedir «Copiar sistema» tras reproducirlo.
+9. **Revisión de código de la 3.6.0 a la 3.10.11** (hecha el 7/12): 6 de 8 hallazgos arreglados en la
+   3.10.12. Quedan: la refracción propia del PIN (`telon_pin_refr`, decidir si es excepción) y las
+   30 capturas por segundo del PIN con fondo estático. La ficha que sube al cerrar las
+   notificaciones bloqueadas no pasa en el móvil del usuario.
 
 ---
 

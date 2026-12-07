@@ -16,6 +16,7 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
 - **Launchers:** usa siempre `Launchers` (`is`, `current`, `kashiFeatures`) en vez de escribir `"com.miui.home"`. POCO Launcher tiene las mismas clases `com.miui.home.*`, pero no la pila de widgets ni el redimensionado de carpetas de Kashi.
 - **Móvil de pruebas:** Redmi 14C (Helio G81 Ultra, Mali-G52), HyperOS 3, Android 16, Vector 2.2 (API 102), con los mods de Kashi (HyperOS Launcher Mod 7.5 e iOS Control Center). Si está conectado por adb se puede instalar y leer el registro (`adb logcat -s HyperSpring` con la 102, `VectorLegacyBridge` con la 93); lo visual lo valida el usuario.
 - **Versión:** cambia a la vez `Version.java` (`NAME`, `CODE`) y `app/build.gradle.kts` (`versionName`, `versionCode`). Añade la entrada en `CHANGELOG.md` y la versión en los dos README.
+- **Antes de publicar una versión:** que el usuario haga la lista de `docs/PRUEBAS.md` en su móvil con el APK que se va a publicar.
 
 ## Estructura (`app/src/main/java/com/icehome/up/`)
 

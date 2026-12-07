@@ -1,0 +1,51 @@
+# Pruebas antes de publicar una versión
+
+Lista corta para hacer en el móvil con el APK que se va a publicar. Unos 10 minutos. Lo visual
+solo se puede comprobar a mano; el registro (**Acerca de → Registro**) dice el resto.
+
+**Antes de empezar:** sin ahorro de batería (la pausa automática apaga los efectos y el registro
+no sirve), y con **Borrar** en la página del registro para empezar limpio.
+
+## 1. Arranque
+
+- [ ] Reiniciar el móvil. Al primer encendido, el **reloj de cristal** aparece (puede tardar ~2 s
+      la primera vez; nunca una hora equivocada).
+- [ ] Desbloquear con el PIN: la **ficha de cristal** sube con el dedo, las **teclas de cristal**
+      salen del centro, y al fallar el PIN hay sacudida y vibración.
+- [ ] Los ajustes siguen como estaban (no han vuelto los de serie).
+
+## 2. Launcher
+
+- [ ] Abrir y cerrar 5 apps desde el escritorio y desde el dock: **genio** fluido, sale y vuelve a su icono.
+- [ ] Abrir una app y cerrarla enseguida, varias veces: sin parpadeos ni iconos borrosos.
+- [ ] **Recientes**: las tarjetas se doblan al moverlas con el dedo.
+- [ ] **Cajón**: se abre con el desenfoque; la lista llega a los bordes, se desenfoca al pasar
+      bajo las categorías y bajo el buscador; el buscador es de cristal.
+- [ ] **Carpetas**: abrir y cerrar; cristal y animación bien.
+- [ ] Mantener pulsado un icono: el **menú de atajos** sale con rebote.
+
+## 3. Interfaz del sistema
+
+- [ ] **Centro de control**: abrir y cerrar varias veces (con la ola ColorOS si está activada).
+- [ ] Mover el **brillo** y el **volumen** dentro del centro de control, y cerrarlo justo después
+      de soltar: el panel no se encoge y la siguiente apertura empieza bien.
+- [ ] **Notificaciones**: bajarlas y subirlas; con la pantalla bloqueada, bajarlas y cerrarlas.
+- [ ] **Telón** al cambiar de ventana: entrar y salir de una app que abra otra pantalla
+      (Ajustes → cualquier apartado), también muy rápido.
+- [ ] **Panel de volumen** con los botones: esquinas redondas, sin cuadrados.
+- [ ] **Captura de pantalla**: la animación sale bien.
+
+## 4. Registro
+
+Con todo lo anterior hecho, en **Acerca de → Registro**:
+
+- [ ] **Copiar inicio** y **Copiar sistema**: buscar líneas con «falló», «error», «Excepción» o
+      «modo seguro». No debería haber ninguna.
+- [ ] Los «sin telón: …» y «sin genio en …» con su motivo son normales si fueron casos raros; si
+      se repiten mucho («(N veces)»), mirar por qué.
+
+## Si algo falla
+
+Apunta qué hiciste justo antes, copia la parte del registro (inicio o sistema) y, si es visual,
+haz una captura o un vídeo corto. **No se publica** con un fallo de los puntos 1 o 3: en SystemUI,
+un fallo repetido activa el modo seguro en los móviles de todos.
