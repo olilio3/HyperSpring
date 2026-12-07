@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.24
+
+**Fixes**
+- **Glass on transparent icons on Kashi's launcher**: there the app icon has no image view inside; it draws its picture itself. The glass now goes in the icon's own background, in the square the launcher gives for the picture (`getIconBounds`), and transparency is measured by drawing the icon into a small image.
+
 ## 3.10.23
 
 **Fixes**
