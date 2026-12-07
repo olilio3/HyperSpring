@@ -1,0 +1,543 @@
+package com.icehome.up;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Matrix;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+import android.view.View;
+import android.widget.ImageView;
+
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+import com.icehome.up.xp.XC_MethodHook;
+import com.icehome.up.xp.XposedBridge;
+import com.icehome.up.xp.XposedHelpers;
+
+/**
+ * Cristal líquido detrás de los iconos transparentes del escritorio.
+ *
+ * Los packs de iconos "de cristal" traen iconos con fondo transparente (esmerilado, con su propio
+ * canto y brillo): sobre el fondo de pantalla se ven vacíos. Aquí se les pone detrás el mismo
+ * cristal que llevan las carpetas ({@link GlassFolder.Glass}), pero en modo {@code bodyOnly}: solo
+ * el cuerpo (el fondo de pantalla doblado por la lente), sin velo, brillo ni canto de luz, porque
+ * el icono ya trae los suyos y saldrían dos bordes.
+ *
+ * Cómo funciona:
+ *  - Solo iconos de app ({@code ShortcutIcon}) que estén en el escritorio: se descartan el dock,
+ *    las carpetas, el cajón de apps y cualquier ventana que no sea la principal.
+ *  - Se decide una vez por Drawable si el icono es "transparente de verdad" (ver {@link #analyze}).
+ *    Un icono opaco no cuesta nada: ni cristal ni seguimiento.
+ *  - El cristal no va en el overlay de la vista (taparía el icono) sino como FONDO de la vista de
+ *    imagen del icono: se dibuja antes que el icono.
+ */
+final class IconGlass {
+
+    private static Method mIconImageView;
+    private static Class<?> shortcutIcon;
+    private static boolean installed;
+
+    /**
+     * Veredicto "está en el escritorio" de cada icono. Clave: la vista (débil); valor: un Boolean,
+     * que no retiene nada.
+     */
+    private static final Map<View, Boolean> DESKTOP = new WeakHashMap<>();
+    /** Resultado del análisis por Drawable (identidad). El valor no guarda el Drawable. */
+    private static final Map<Drawable, Info> INFOS = new WeakHashMap<>();
+
+    // Contadores para una sola línea de registro, la primera vez que hay muestra suficiente.
+    private static int seen, glassy;
+    private static boolean logged;
+
+    // Imagen pequeña reutilizada para analizar los iconos (solo se usa en el hilo principal).
+    private static final int N = 64;
+    private static Bitmap probe;
+    private static Canvas probeCanvas;
+    private static final int[] px = new int[N * N];
+
+    /** Qué tiene un icono: si es transparente y dónde está su contenido (relativo al Drawable, 0..1). */
+    private static final class Info {
+        final boolean transparent;
+        final float x0, y0, x1, y1;
+        /** Radio de las esquinas como fracción del lado corto de la caja. */
+        final float radiusRel;
+
+        Info(boolean transparent, float x0, float y0, float x1, float y1, float radiusRel) {
+            this.transparent = transparent;
+            this.x0 = x0;
+            this.y0 = y0;
+            this.x1 = x1;
+            this.y1 = y1;
+            this.radiusRel = radiusRel;
+        }
+    }
+
+    private static final Info OPAQUE = new Info(false, 0f, 0f, 1f, 1f, 0f);
+
+    static void install(ClassLoader cl) {
+        if (installed) return;
+        // Son clases del launcher: POCO Launcher las tiene con el mismo paquete que HyperOS.
+        String pkg = Launchers.HYPEROS;
+        shortcutIcon = XposedHelpers.findClassIfExists(pkg + ".launcher.ShortcutIcon", cl);
+        Class<?> itemIcon = XposedHelpers.findClassIfExists(pkg + ".ItemIcon", cl);
+        if (shortcutIcon == null || itemIcon == null) {
+            throw new IllegalStateException("no se encuentra ShortcutIcon");
+        }
+        try {
+            mIconImageView = itemIcon.getMethod("getIconImageView");
+        } catch (Throwable t) {
+            throw new IllegalStateException("ItemIcon.getIconImageView ha cambiado", t);
+        }
+        // Como en GlassFolder: el fondo de pantalla se desplaza al cambiar de página y hay que saberlo.
+        GlassFolder.trackOffsets();
+
+        final Class<?> si = shortcutIcon;
+        // Un solo hook por método. El hook va en el método de la clase más baja que lo declare
+        // (puede estar en ItemIcon y no en ShortcutIcon), y se filtra por instanceof.
+        hookDeclared(si, "onAttachedToWindow", 0, new XC_MethodHook() {
+            @Override
+            protected boolean skip(Object thisObject) {
+                return !si.isInstance(thisObject);
+            }
+
+            @Override
+            protected void afterHookedMethod(MethodHookParam p) {
+                try {
+                    final View icon = (View) p.thisObject;
+                    // Con el árbol ya montado, igual que las carpetas: se aplica en el siguiente turno.
+                    icon.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            apply(icon, true);
+                        }
+                    });
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        });
+        hookDeclared(si, "onLayout", 5, new XC_MethodHook() {
+            @Override
+            protected boolean skip(Object thisObject) {
+                return !si.isInstance(thisObject);
+            }
+
+            @Override
+            protected void afterHookedMethod(MethodHookParam p) {
+                try {
+                    apply((View) p.thisObject, false);
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        });
+        installed = true;
+        Log.i("cristal en iconos transparentes activo");
+    }
+
+    /**
+     * Engancha el método (nombre y número de parámetros) en la primera clase, subiendo desde
+     * {@code start}, que lo declare. Se listan con declaredMethods (ver CLAUDE.md) y se para al
+     * llegar a las clases de Android: engancharlo en View sería demasiado.
+     */
+    private static void hookDeclared(Class<?> start, String name, int params, XC_MethodHook hook) {
+        for (Class<?> c = start; c != null && !c.getName().startsWith("android."); c = c.getSuperclass()) {
+            for (Method m : XposedHelpers.declaredMethods(c)) {
+                if (m.getName().equals(name) && m.getParameterCount() == params) {
+                    XposedBridge.hookMethod(m, hook);
+                    return;
+                }
+            }
+        }
+        throw new IllegalStateException("no se encuentra " + name + " en ShortcutIcon");
+    }
+
+    // ------------------------------------------------------------------ aplicar
+
+    /** Decide si el icono está en el escritorio y, si sí, le pone (una vez) el fondo de cristal. */
+    private static void apply(final View icon, boolean attached) {
+        try {
+            Boolean d = DESKTOP.get(icon);
+            // Se vuelve a decidir al entrar en la ventana (puede haber cambiado de sitio).
+            if (d == null || attached) {
+                int v = onDesktop(icon);
+                if (v == 2) return;              // todavía sin medir: se reintenta en el próximo onLayout
+                d = v == 1;
+                DESKTOP.put(icon, d);
+            }
+            View bg = (View) mIconImageView.invoke(icon);
+            if (!(bg instanceof ImageView)) return;
+            Drawable cur = bg.getBackground();
+            if (cur instanceof Bg) {
+                ((Bg) cur).active = d;
+                return;
+            }
+            if (!d) return;
+            if (attached) {
+                create(icon);
+            } else if (!PENDING.containsKey(icon)) {
+                // En onLayout poner un fondo pide otro layout: se hace después, no en mitad del layout.
+                // PENDING evita encolar uno por cada onLayout mientras llega el turno.
+                PENDING.put(icon, Boolean.TRUE);
+                icon.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        PENDING.remove(icon);
+                        create(icon);
+                    }
+                });
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
+    /** Iconos con la creación del fondo ya encolada (clave débil, valor sin referencias). */
+    private static final Map<View, Boolean> PENDING = new WeakHashMap<>();
+
+    /** Pone el fondo de cristal en la vista de imagen del icono (si todavía no lo tiene). */
+    private static void create(View icon) {
+        try {
+            View bg = (View) mIconImageView.invoke(icon);
+            if (!(bg instanceof ImageView) || bg.getBackground() instanceof Bg) return;
+            Bg w = new Bg((ImageView) bg, bg.getBackground());
+            bg.setBackground(w);
+            // Después de setBackground: la vista le quita el callback al fondo anterior al cambiarlo.
+            w.adopt();
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
+    /**
+     * 1 = icono del escritorio, 0 = no, 2 = aún no se sabe (la ventana no está medida).
+     * Se recorren los antecesores: cualquiera de dock, carpeta o cajón lo descarta; hace falta
+     * además uno de Workspace o CellLayout. Se mira el nombre simple de la clase, sin paquete,
+     * porque el paquete del launcher ("...home.folder...") confundiría con "Folder".
+     */
+    private static int onDesktop(View icon) {
+        View root = icon.getRootView();
+        int w = root.getWidth();
+        if (w <= 0) return 2;
+        // Solo la ventana principal (pantalla completa): el menú de atajos y los arrastres van en otras.
+        if (w < icon.getResources().getDisplayMetrics().widthPixels * 0.9f) return 0;
+        boolean ok = false;
+        Object p = icon.getParent();
+        for (int i = 0; i < 40 && p instanceof View; i++) {
+            Class<?> k = p.getClass();
+            String n = simple(k);
+            if (n.endsWith("Hotseat") || n.contains("Folder") || n.contains("AllApps")
+                    || n.contains("Drawer") || n.contains("AppsView")) return 0;
+            for (Class<?> s = k; s != null && !s.getName().startsWith("android."); s = s.getSuperclass()) {
+                if (simple(s).contains("RecyclerView")) return 0;
+            }
+            if (n.contains("Workspace") || n.contains("CellLayout")) ok = true;
+            p = ((View) p).getParent();
+        }
+        return ok ? 1 : 0;
+    }
+
+    private static String simple(Class<?> k) {
+        String n = k.getName();
+        return n.substring(n.lastIndexOf('.') + 1);
+    }
+
+    // ------------------------------------------------------------------ análisis
+
+    /**
+     * Decide si el icono es transparente de verdad. Se dibuja el Drawable en una imagen de 64x64 y:
+     *  1. Caja del contenido: la de los píxeles con alfa mayor que 16.
+     *  2. Dentro de la caja, fracción de píxeles con alfa menor que 230. Si es 0,45 o más, es
+     *     transparente (un icono opaco tiene casi todo con alfa 255; solo las esquinas redondeadas
+     *     quedan fuera, y eso es poco).
+     *  3. Radio de esquina, de la propia transparencia: en la diagonal desde la esquina superior
+     *     izquierda de la caja, t es lo que se avanza por eje hasta el primer píxel con alfa mayor
+     *     que 64. En una esquina redondeada de radio r, ese punto está a r(1 - 1/raíz2) por eje,
+     *     así que r = t / (1 - 1/raíz2), unas 3,41 t. Limitado a la mitad del lado.
+     * El Drawable se deja con los límites que tenía.
+     */
+    private static Info analyze(Drawable d) {
+        try {
+            if (probe == null) {
+                probe = Bitmap.createBitmap(N, N, Bitmap.Config.ARGB_8888);
+                probeCanvas = new Canvas(probe);
+            }
+            probe.eraseColor(0);
+            Rect old = d.copyBounds();
+            try {
+                d.setBounds(0, 0, N, N);
+                d.draw(probeCanvas);
+            } finally {
+                d.setBounds(old);
+            }
+            probe.getPixels(px, 0, N, 0, 0, N, N);
+            int minX = N, minY = N, maxX = -1, maxY = -1;
+            for (int y = 0; y < N; y++) {
+                for (int x = 0; x < N; x++) {
+                    if ((px[y * N + x] >>> 24) > 16) {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+            if (maxX < 0) return OPAQUE;                 // dibujo vacío: nada que poner
+            int bw = maxX - minX + 1, bh = maxY - minY + 1;
+            int thin = 0;
+            for (int y = minY; y <= maxY; y++) {
+                for (int x = minX; x <= maxX; x++) {
+                    if ((px[y * N + x] >>> 24) < 230) thin++;
+                }
+            }
+            float frac = (float) thin / (bw * bh);
+            if (frac < 0.45f) return OPAQUE;
+            int side = Math.min(bw, bh);
+            int t = side / 2;
+            for (int k = 0; k < side; k++) {
+                if ((px[(minY + k) * N + minX + k] >>> 24) > 64) {
+                    t = k;
+                    break;
+                }
+            }
+            float r = Math.min(t * 3.41f, side / 2f);
+            return new Info(true, (float) minX / N, (float) minY / N, (float) (maxX + 1) / N,
+                    (float) (maxY + 1) / N, r / side);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+            return OPAQUE;
+        }
+    }
+
+    // ------------------------------------------------------------------ fondo
+
+    /**
+     * Fondo de la vista de imagen del icono: dibuja primero el fondo que ya tuviera (si tenía) y
+     * después el cristal, y el icono se pinta encima. Si el Drawable del icono no es transparente
+     * no dibuja nada ni se engancha a ningún seguimiento.
+     *
+     * Referencia débil a la vista: la vista lleva este Drawable como fondo, y que él la retuviera
+     * a ella no hace falta.
+     */
+    private static final class Bg extends Drawable implements Drawable.Callback {
+        private final WeakReference<ImageView> viewRef;
+        private final Drawable orig;
+        boolean active = true;
+        private GlassFolder.Glass glass;
+        private WeakReference<Drawable> lastD = new WeakReference<>(null);
+        private Info info;
+        private boolean pending;
+        // Con qué medidas se calculó la posición del cristal: solo se recalcula si algo cambia.
+        private int kw = -1, kh = -1, kl, kt, kr, kb;
+        private boolean boxValid;
+        private final Matrix m = new Matrix();
+        private final RectF box = new RectF();
+        private final Runnable analyzeLater = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    pending = false;
+                    ImageView iv = viewRef.get();
+                    if (iv == null) return;
+                    Drawable d = iv.getDrawable();
+                    if (d == null) return;
+                    Info i = INFOS.get(d);
+                    if (i == null) {
+                        i = analyze(d);
+                        INFOS.put(d, i);
+                        seen++;
+                        if (i.transparent) glassy++;
+                        if (!logged && seen >= 8) {
+                            logged = true;
+                            Log.i("cristal en iconos: " + glassy + " transparentes de " + seen);
+                        }
+                    }
+                    if (i.transparent) {
+                        // Solo ahora hace falta el fondo de pantalla (con iconos opacos no se lee).
+                        GlassFolder.loadWallpaper(iv.getContext());
+                    }
+                    info = i;
+                    lastD = new WeakReference<>(d);
+                    boxValid = false;
+                    iv.invalidate();
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        };
+
+        Bg(ImageView host, Drawable orig) {
+            this.viewRef = new WeakReference<>(host);
+            this.orig = orig;
+        }
+
+        /** Engancha el fondo original a este Drawable para que sus avisos de redibujo lleguen. */
+        void adopt() {
+            if (orig != null) orig.setCallback(this);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            try {
+                if (orig != null) orig.draw(canvas);
+                if (!active) return;
+                ImageView iv = viewRef.get();
+                if (iv == null) return;
+                Drawable d = iv.getDrawable();
+                if (d == null) return;
+                if (lastD.get() != d) {
+                    // Drawable nuevo: se mira la caché; si no está, se analiza fuera del dibujo.
+                    Info c = INFOS.get(d);
+                    if (c == null) {
+                        info = null;
+                        if (!pending) {
+                            pending = true;
+                            iv.post(analyzeLater);
+                        }
+                        return;
+                    }
+                    info = c;
+                    lastD = new WeakReference<>(d);
+                    boxValid = false;
+                }
+                Info i = info;
+                if (i == null || !i.transparent) return;
+                if (glass == null) {
+                    glass = new GlassFolder.Glass(iv);
+                    glass.bodyOnly = true;
+                    glass.setCallback(this);
+                    glass.track();          // solo aquí: un icono opaco nunca se engancha al seguimiento
+                }
+                place(iv, d, i);
+                if (box.isEmpty()) return;
+                glass.configure(true, radiusPx);       // no hace nada si no cambió
+                glass.setBounds(Math.round(box.left), Math.round(box.top),
+                        Math.round(box.right), Math.round(box.bottom));
+                if (!GlassFolder.opaque(glass)) return;    // sin fondo estático o sin AGSL: nada
+                glass.draw(canvas);
+            } catch (Throwable t) {
+                XposedBridge.log(t);
+            }
+        }
+
+        private float radiusPx;
+
+        /**
+         * Caja del contenido del icono en coordenadas de la vista: la caja relativa del Drawable
+         * se lleva a sus límites, se pasa por la matriz de la imagen y se suma el relleno (el
+         * ImageView dibuja con translate(relleno) y luego la matriz). Solo se rehace si cambia algo.
+         */
+        private void place(ImageView iv, Drawable d, Info i) {
+            Rect b = d.getBounds();
+            if (boxValid && kw == iv.getWidth() && kh == iv.getHeight() && kl == b.left && kt == b.top
+                    && kr == b.right && kb == b.bottom) return;
+            kw = iv.getWidth();
+            kh = iv.getHeight();
+            kl = b.left;
+            kt = b.top;
+            kr = b.right;
+            kb = b.bottom;
+            boxValid = true;
+            float bw = b.width(), bh = b.height();
+            box.set(b.left + i.x0 * bw, b.top + i.y0 * bh, b.left + i.x1 * bw, b.top + i.y1 * bh);
+            m.set(iv.getImageMatrix());
+            m.mapRect(box);
+            box.offset(iv.getPaddingLeft(), iv.getPaddingTop());
+            radiusPx = Math.min(i.radiusRel * Math.min(box.width(), box.height()),
+                    Math.min(box.width(), box.height()) / 2f);
+        }
+
+        @Override
+        protected void onBoundsChange(Rect b) {
+            boxValid = false;
+            if (orig != null) orig.setBounds(b);
+        }
+
+        @Override
+        protected boolean onStateChange(int[] s) {
+            return orig != null && orig.setState(s);
+        }
+
+        @Override
+        public boolean isStateful() {
+            return orig != null && orig.isStateful();
+        }
+
+        @Override
+        public void jumpToCurrentState() {
+            if (orig != null) orig.jumpToCurrentState();
+        }
+
+        @Override
+        public void setHotspot(float x, float y) {
+            if (orig != null) orig.setHotspot(x, y);
+        }
+
+        @Override
+        public void setHotspotBounds(int l, int t, int r, int b) {
+            if (orig != null) orig.setHotspotBounds(l, t, r, b);
+        }
+
+        @Override
+        public boolean setVisible(boolean visible, boolean restart) {
+            boolean r = super.setVisible(visible, restart);
+            if (orig != null) orig.setVisible(visible, restart);
+            return r;
+        }
+
+        @Override
+        public boolean getPadding(Rect padding) {
+            return orig != null && orig.getPadding(padding);
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return orig != null ? orig.getIntrinsicWidth() : -1;
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return orig != null ? orig.getIntrinsicHeight() : -1;
+        }
+
+        @Override
+        public void setAlpha(int a) {
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter cf) {
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+
+        // Los avisos del fondo original y del cristal suben a la vista a través de este Drawable.
+        @Override
+        public void invalidateDrawable(Drawable who) {
+            invalidateSelf();
+        }
+
+        @Override
+        public void scheduleDrawable(Drawable who, Runnable what, long when) {
+            Drawable.Callback cb = getCallback();
+            if (cb != null) cb.scheduleDrawable(this, what, when);
+        }
+
+        @Override
+        public void unscheduleDrawable(Drawable who, Runnable what) {
+            Drawable.Callback cb = getCallback();
+            if (cb != null) cb.unscheduleDrawable(this, what);
+        }
+    }
+
+    private IconGlass() {
+    }
+}

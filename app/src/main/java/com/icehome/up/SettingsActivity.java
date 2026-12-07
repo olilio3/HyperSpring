@@ -1031,6 +1031,7 @@ public class SettingsActivity extends Activity {
                 spec(Icons.WIDGETS, item(Tune.ITEMS, "icehome_stack_on")),
                 spec(Icons.DROP, item(Tune.ITEMS, "icehome_folder_glass_on")),
                 spec(Icons.DROP, item(Tune.ITEMS, "icehome_dock_glass_on")),
+                spec(Icons.DROP, item(Tune.ITEMS, "icehome_icon_glass_on")),
                 spec(Icons.CURTAIN, item(com.icehome.up.telon.Tune.ITEMS, "telon_on")),
                 spec(Icons.PHONE, item(com.icehome.up.telon.Tune.ITEMS, "telon_squeeze_on")),
                 spec(Icons.SLIDERS, item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_on")),
@@ -1400,6 +1401,7 @@ public class SettingsActivity extends Activity {
         f.addView(toggleRow(Icons.WIDGETS, item(Tune.ITEMS, "icehome_stack_on")));
         f.addView(toggleRow(Icons.DROP, item(Tune.ITEMS, "icehome_folder_glass_on")));
         f.addView(toggleRow(Icons.DROP, item(Tune.ITEMS, "icehome_dock_glass_on")));
+        f.addView(toggleRow(Icons.DROP, item(Tune.ITEMS, "icehome_icon_glass_on")));
         f.addView(toggleRow(Icons.CURTAIN, item(com.icehome.up.telon.Tune.ITEMS, "telon_on")));
         f.addView(toggleRow(Icons.PHONE, item(com.icehome.up.telon.Tune.ITEMS, "telon_squeeze_on")));
         f.addView(toggleRow(Icons.SLIDERS, item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_on")));
@@ -1655,6 +1657,7 @@ public class SettingsActivity extends Activity {
         on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_notif_tint")));
         on.addView(settingRow(item(Tune.ITEMS, "icehome_folder_glass_on")));
         on.addView(settingRow(item(Tune.ITEMS, "icehome_dock_glass_on")));
+        on.addView(settingRow(item(Tune.ITEMS, "icehome_icon_glass_on")));
         on.addView(settingRow(item(Tune.ITEMS, "icehome_menu_glass")));
         c.addView(on);
         TextView hint = text(I18n.t("El centro de control y la notificación cambian al momento. Las carpetas y el dock, al reiniciar el launcher.",

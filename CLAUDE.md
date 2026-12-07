@@ -28,6 +28,7 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
   - `FolderMorph.java`: redimensionado de carpetas como HyperOS 4 (solo launcher de Kashi; se quitó por error en la 3.2.0 y volvió en la 3.8.1).
   - `GlassFolder`, `StackSwipe`, `IconPress`, `WallpaperZoom`, `Springs`: el resto de efectos.
   - `GlassDock.java` (en pruebas).
+  - `IconGlass.java`: cristal líquido detrás de los iconos transparentes del escritorio (packs de iconos de cristal). Detecta la transparencia por Drawable y pinta un `GlassFolder.Glass` en modo `bodyOnly` como fondo de la vista del icono.
   - **Cajón:** `DrawerFx.java` (estilo HyperOS 4, cápsulas de las categorías y del buscador, `Pill`), `DrawerEdge.java` (desenfoque progresivo de los bordes y cuerpo del cristal del buscador, AGSL en `RecyclerView.draw`), `DrawerImmersive.java` (lista hasta los bordes de la pantalla).
   - `MiBlur.java`: el desenfoque de vista de Xiaomi («texturas avanzadas») por reflexión; `ok()` da false en otras ROM.
   - `Exclude.java`: apps sin genio (y sin telón). Un ajuste de texto (`icehome_exclude`, paquetes separados por comas) fuera de `Tune.ITEMS`; `WindowAnim.onFrame` lo mira al empezar cada animación.

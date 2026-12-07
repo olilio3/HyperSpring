@@ -490,6 +490,13 @@ final class GlassFolder {
         float veilScale = 1f;
         /** Carpeta sin texturas avanzadas: no se dibuja nada, queda el fondo gris de MIUI tal cual. */
         boolean plain;
+        /**
+         * Solo el cuerpo del cristal (fondo refractado por la lente, con su canto de color): sin
+         * velo blanco, brillo, canto de luz, sombra interior ni brillo al tocar. Lo usa IconGlass
+         * para los iconos transparentes, cuyo pack ya trae su propio canto y brillo (con todo
+         * puesto se verían dos bordes). Las carpetas lo dejan en false.
+         */
+        boolean bodyOnly;
         // Brillo al tocar: posición del dedo, intensidad actual (0..1) y a la que va.
         private final Paint glowFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glowRim = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -543,6 +550,7 @@ final class GlassFolder {
          * enciende cerca del dedo. Formas con antialias propio, sin clipPath (que dentaría).
          */
         private void drawGlow(Canvas canvas, float r) {
+            if (bodyOnly) return;
             float k = glow * Math.min(1.5f, touchGlow);
             if (k <= 0.01f) return;
             float w = box.width(), h = box.height();
@@ -712,6 +720,8 @@ final class GlassFolder {
             float w = box.width(), h = box.height();
             float r = Math.min(radius, Math.min(w, h) / 2f);
             boolean lens = REFRACTION && drawRefraction(canvas, w, h, r);
+            // Solo cuerpo: sin lente (sin fondo o sin AGSL) no se dibuja nada, ni siquiera el velo.
+            if (bodyOnly) return;
             int save = canvas.save();
             if (!lens) canvas.clipPath(clip);       // con lente, sin recorte: el clipPath no tiene antialias
             int veilAlpha = Math.round(alpha * veilScale);

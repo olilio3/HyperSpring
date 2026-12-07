@@ -105,6 +105,8 @@ final class I18n {
                 "When you stretch a folder by its handle, it resizes with a spring that follows your finger and its icons fly to their new place, without flicker. Kashi's launcher only. Applies after restarting the launcher.");
         i("icehome_folder_glass_on", "Glass folders",
                 "Open folders get a blurred glass background instead of a flat colour. Applies after restarting the launcher.");
+        i("icehome_icon_glass_on", "Glass on transparent icons",
+                "Puts liquid glass behind the transparent icons on the home screen (glass icon packs), with the same values as the folders. Home screen only, not the dock. Applies after restarting the launcher.");
         i("icehome_curtain_on", "Bending recents",
                 "In recents, cards bend the other way depending on how hard you swipe them. Applies after restarting the launcher.");
         i("icehome_genie_style", "Animation style",

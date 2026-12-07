@@ -95,6 +95,7 @@ public class MainHook {
                 + ", pila " + onOff(Tune.on(c, "icehome_stack_on"))
                 + ", redimensionar carpetas " + onOff(Tune.on(c, "icehome_folder_morph_on"))
                 + ", cristal carpetas " + onOff(Tune.on(c, "icehome_folder_glass_on"))
+                + ", cristal iconos " + onOff(Tune.on(c, "icehome_icon_glass_on"))
                 + ", menú de atajos " + onOff(Tune.on(c, "icehome_menu_on")));
         if (Tune.on(c, "icehome_genie_on")) {
             fxTotal++;
@@ -167,6 +168,16 @@ public class MainHook {
             } catch (Throwable t) {
                 fxFailed.append(fxFailed.length() > 0 ? ", " : "").append("icehome_folder_morph_on");
                 Log.e("no se pudo instalar el redimensionado de carpetas (¿otra versión del launcher?)", t);
+            }
+        }
+        if (Tune.on(c, "icehome_icon_glass_on")) {
+            fxTotal++;
+            try {
+                IconGlass.install(cl);
+                fxOk++;
+            } catch (Throwable t) {
+                fxFailed.append(fxFailed.length() > 0 ? ", " : "").append("icehome_icon_glass_on");
+                Log.e("no se pudo instalar el cristal en iconos (¿otra versión del launcher?)", t);
             }
         }
         if (Tune.on(c, "icehome_dock_glass_on")) {

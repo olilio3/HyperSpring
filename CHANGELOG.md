@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.19
+
+**New**
+- **Liquid glass behind transparent icons** (off by default: Launcher → *Glass on transparent icons*). With a transparent icon pack (frosted glass icons), each transparent app icon on the home screen gets liquid glass behind it, with the same values as the folders. Only the glass body is drawn (the bent wallpaper), without an extra rim or shine, because the icon pack already has its own. Its shape comes from the icon itself. Opaque icons are left alone and cost nothing. Only on the home screen: not in the dock, the app drawer or inside folders. Applies after restarting the launcher.
+
 ## 3.10.18
 
 **Fixes** (from a review of 3.10.12 to 3.10.17 and two reports from a tester)
