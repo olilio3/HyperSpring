@@ -176,6 +176,10 @@ final class IconGlass {
     }
 
     private static final Info OPAQUE = new Info(false, 0f, 0f, 1f, 1f, 0f);
+    /** El dibujo salió vacío (el icono aún no estaba cargado): se vuelve a mirar más tarde. */
+    private static final Info EMPTY = new Info(false, 0f, 0f, 1f, 1f, 0f);
+    /** Iconos rechazados ya anotados en el registro (los primeros, para ajustar el umbral). */
+    private static int rejectNoted;
 
     static void install(ClassLoader cl) throws NoSuchMethodException {
         if (installed) return;
@@ -492,7 +496,7 @@ final class IconGlass {
                     }
                 }
             }
-            if (maxX < 0) return OPAQUE;                 // dibujo vacío: nada que poner
+            if (maxX < 0) return EMPTY;                  // dibujo vacío: aún sin cargar
             int bw = maxX - minX + 1, bh = maxY - minY + 1;
             int thin = 0;
             for (int y = minY; y <= maxY; y++) {
@@ -505,7 +509,14 @@ final class IconGlass {
                 Log.i("cristal en iconos: análisis de " + what + ": caja " + minX + "," + minY + "-"
                         + maxX + "," + maxY + " de " + N + ", semitransparente " + Math.round(frac * 100) + " %");
             }
-            if (frac < 0.45f) return OPAQUE;
+            if (frac < 0.45f) {
+                if (rejectNoted < 6) {
+                    rejectNoted++;
+                    Log.i("cristal en iconos: sin cristal " + what + ": caja " + minX + "," + minY + "-" + maxX + ","
+                            + maxY + " de " + N + ", semitransparente " + Math.round(frac * 100) + " % (hace falta 45 %)");
+                }
+                return OPAQUE;
+            }
             int side = Math.min(bw, bh);
             int t = side / 2;
             for (int k = 0; k < side; k++) {
@@ -541,6 +552,8 @@ final class IconGlass {
         private WeakReference<Drawable> lastD = new WeakReference<>(null);
         private Info info;
         private boolean pending;
+        /** Reintentos del análisis (modo entero); vuelve a 0 al volver a la ventana. */
+        private int tries;
         // Con qué medidas se calculó la posición del cristal: solo se recalcula si algo cambia.
         private int kw = -1, kh = -1, kl, kt, kr, kb;
         private boolean boxValid;
@@ -558,7 +571,16 @@ final class IconGlass {
                     if (whole) {
                         if (!iconBounds(v, ib)) return;
                         i = analyzeView(v, ib);
-                        count(i);
+                        // Con temas, el launcher pinta algunos iconos un poco más tarde: si se miraba
+                        // antes salía vacío (o con el dibujo provisional) y se quedaba sin cristal
+                        // para siempre. Se vuelve a mirar hasta 3 veces, cada vez más tarde.
+                        if (!i.transparent && tries < 3) {
+                            tries++;
+                            pending = true;
+                            v.postDelayed(this, 700L * tries);
+                        } else if (i != EMPTY) {
+                            count(i);
+                        }
                     } else {
                         Drawable d = ((ImageView) v).getDrawable();
                         if (d == null) return;
@@ -593,6 +615,7 @@ final class IconGlass {
         void reanalyze() {
             if (whole) {
                 info = null;
+                tries = 0;
                 boxValid = false;
             }
         }

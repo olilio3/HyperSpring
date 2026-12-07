@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.26
+
+**Fixes**
+- **Some transparent icons had no glass**: with a theme, the launcher draws some icons a little later. If an icon was checked before it was drawn, it came out empty (or with a placeholder) and stayed without glass. Icons that do not look transparent are now checked again up to 3 times (after 0.7, 1.4 and 2.1 s). The first rejected icons are noted in the log with how transparent they are.
+
 ## 3.10.25
 
 **Changes**
