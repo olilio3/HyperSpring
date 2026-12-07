@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.22
+
+**Fixes**
+- **Glass on transparent icons never appeared on Kashi's launcher**: there, app icons do not inherit from `ItemIcon` (folders do), so asking for the icon image failed on every icon. The method is now looked up on the icon's own class.
+
 ## 3.10.21
 
 **Log**

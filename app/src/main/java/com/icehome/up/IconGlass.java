@@ -39,7 +39,24 @@ import com.icehome.up.xp.XposedHelpers;
  */
 final class IconGlass {
 
-    private static Method mIconImageView;
+    /** El getIconImageView de la clase de cada icono (caché por clase). */
+    private static final Map<Class<?>, Method> IMAGE_GETTER = new java.util.HashMap<>();
+
+    /**
+     * La vista de la imagen del icono. En el launcher de Kashi, ShortcutIcon NO hereda de
+     * com.miui.home.ItemIcon (las carpetas sí): llamar al método de ItemIcon con un ShortcutIcon
+     * fallaba («Expected receiver of type ItemIcon») y el cristal nunca se ponía (3.10.19-21).
+     * Se busca el método en la clase del propio icono.
+     */
+    private static View iconImage(View icon) throws Exception {
+        Class<?> k = icon.getClass();
+        Method m = IMAGE_GETTER.get(k);
+        if (m == null) {
+            m = k.getMethod("getIconImageView");
+            IMAGE_GETTER.put(k, m);
+        }
+        return (View) m.invoke(icon);
+    }
     private static Class<?> shortcutIcon;
     private static boolean installed;
 
@@ -87,7 +104,7 @@ final class IconGlass {
             p = ((View) p).getParent();
         }
         try {
-            View bg = (View) mIconImageView.invoke(icon);
+            View bg = iconImage(icon);
             b.append("; imagen ").append(bg == null ? "null" : simple(bg.getClass()));
             if (bg instanceof ImageView) {
                 Drawable d = ((ImageView) bg).getDrawable();
@@ -132,14 +149,12 @@ final class IconGlass {
         // Son clases del launcher: POCO Launcher las tiene con el mismo paquete que HyperOS.
         String pkg = Launchers.HYPEROS;
         shortcutIcon = XposedHelpers.findClassIfExists(pkg + ".launcher.ShortcutIcon", cl);
-        Class<?> itemIcon = XposedHelpers.findClassIfExists(pkg + ".ItemIcon", cl);
-        if (shortcutIcon == null || itemIcon == null) {
-            throw new IllegalStateException("no se encuentra ShortcutIcon");
-        }
+        if (shortcutIcon == null) throw new IllegalStateException("no se encuentra ShortcutIcon");
         try {
-            mIconImageView = itemIcon.getMethod("getIconImageView");
+            // Del propio ShortcutIcon: en el launcher de Kashi no hereda de ItemIcon (ver iconImage).
+            IMAGE_GETTER.put(shortcutIcon, shortcutIcon.getMethod("getIconImageView"));
         } catch (Throwable t) {
-            throw new IllegalStateException("ItemIcon.getIconImageView ha cambiado", t);
+            throw new IllegalStateException("ShortcutIcon.getIconImageView ha cambiado", t);
         }
         // Como en GlassFolder: el fondo de pantalla se desplaza al cambiar de página y hay que saberlo.
         GlassFolder.trackOffsets();
@@ -235,7 +250,7 @@ final class IconGlass {
                 describe(icon, v);
                 DESKTOP.put(icon, d);
             }
-            View bg = (View) mIconImageView.invoke(icon);
+            View bg = iconImage(icon);
             if (!(bg instanceof ImageView)) {
                 nNoImage++;
                 return;
@@ -271,7 +286,7 @@ final class IconGlass {
     /** Pone el fondo de cristal en la vista de imagen del icono (si todavía no lo tiene). */
     private static void create(View icon) {
         try {
-            View bg = (View) mIconImageView.invoke(icon);
+            View bg = iconImage(icon);
             if (!(bg instanceof ImageView) || bg.getBackground() instanceof Bg) return;
             Bg w = new Bg((ImageView) bg, bg.getBackground());
             bg.setBackground(w);
