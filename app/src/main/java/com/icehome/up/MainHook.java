@@ -336,6 +336,11 @@ public class MainHook {
             XposedBridge.log(t);
         }
         checkSystemUi();
+        try {
+            com.icehome.up.telon.SafeMode.watchCrashes(com.icehome.up.telon.Tune.systemContext());
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
         if (sysuiSafe) {
             // Pantalla que se encoge al hacer una captura. Va aparte del telón: tiene su propio
             // interruptor (se lee en cada captura, sin reiniciar) y no depende del módulo viejo.
@@ -362,6 +367,8 @@ public class MainHook {
                 int starts = com.icehome.up.telon.SafeMode.starts(com.icehome.up.telon.Tune.systemContext());
                 if (starts >= 2) {
                     com.icehome.up.telon.Log.w("volumen como iPhone: no se carga (la interfaz se ha reiniciado " + starts + " veces seguidas)");
+                } else if (com.icehome.up.telon.SafeMode.volumeBlamed(com.icehome.up.telon.Tune.systemContext())) {
+                    com.icehome.up.telon.Log.w("volumen como iPhone: no se carga (la interfaz se cerró justo tras una tecla de volumen con esta versión)");
                 } else {
                     com.icehome.up.cc.VolumeFx.install(cl);
                 }

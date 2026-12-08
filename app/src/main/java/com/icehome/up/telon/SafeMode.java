@@ -88,6 +88,61 @@ public final class SafeMode {
         }
     }
 
+    // ------------------------------------------------------------------ cierres de SystemUI
+
+    private static final String CRASH = "hyperspring_ui_crash", VOLUME_OFF = "hyperspring_volume_off";
+
+    /**
+     * Apunta el último cierre de SystemUI (3.10.41). Cuando una excepción no la recoge nadie,
+     * el proceso muere y su registro se pierde; aquí se guarda la pila en los ajustes globales
+     * (se escriben al instante, sin hilos) y en el siguiente arranque sale en el registro de la
+     * app. Luego se deja seguir al manejador de siempre, que cierra el proceso como antes.
+     * Si el cierre llega justo después de una tecla de volumen con la barra como iPhone, la
+     * barra no se vuelve a cargar en esta versión.
+     */
+    public static void watchCrashes(final Context c) {
+        if (c == null) return;
+        try {
+            final android.content.ContentResolver r = c.getContentResolver();
+            String last = Settings.Global.getString(r, CRASH);
+            if (last != null && !last.isEmpty()) {
+                Log.w("la interfaz se cerró la última vez por un error:\n" + last);
+                Settings.Global.putString(r, CRASH, "");
+            }
+            final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+                @Override
+                public void uncaughtException(Thread th, Throwable e) {
+                    try {
+                        boolean volume = com.icehome.up.cc.VolumeFx.busyRecently();
+                        String trace = android.util.Log.getStackTraceString(e);
+                        if (trace.length() > 3500) trace = trace.substring(0, 3500) + "\n…";
+                        String when = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date());
+                        Settings.Global.putString(r, CRASH, when + " en el hilo " + th.getName()
+                                + (volume ? " (justo tras una tecla de volumen: barra como iPhone apagada en esta versión)" : "")
+                                + "\n" + trace);
+                        if (volume || trace.contains("VolumeFx")) {
+                            Settings.Global.putInt(r, VOLUME_OFF, com.icehome.up.Version.CODE);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    if (prev != null) prev.uncaughtException(th, e);
+                }
+            });
+        } catch (Throwable t) {
+            Log.e("no se pudo vigilar los cierres de la interfaz", t);
+        }
+    }
+
+    /** True si un cierre de esta misma versión se achacó a la barra de volumen. */
+    public static boolean volumeBlamed(Context c) {
+        try {
+            return Settings.Global.getInt(c.getContentResolver(), VOLUME_OFF, 0) == com.icehome.up.Version.CODE;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** En la app: ¿está en modo seguro? */
     public static boolean active(Context c) {
         try {

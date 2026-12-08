@@ -89,7 +89,9 @@ public final class VolumeFx {
                     if (p.args.length < 2 || !(p.args[0] instanceof View)
                             || !(p.args[1] instanceof WindowManager.LayoutParams)) return;
                     String title = String.valueOf(((WindowManager.LayoutParams) p.args[1]).getTitle());
-                    if (!title.contains("VolumePanel") && !title.toLowerCase(java.util.Locale.ROOT).contains("volume")) return;
+                    // Solo el panel del volumen: el aviso de «volumen alto» y otras ventanas con
+                    // «volume» en el título no son la barra (antes se enganchaban también).
+                    if (!title.contains("VolumePanel")) return;
                     watch((View) p.args[0], title);
                 } catch (Throwable t) {
                     fail("ventana", t);
@@ -352,8 +354,12 @@ public final class VolumeFx {
     private static final android.view.ViewOutlineProvider PILL = new android.view.ViewOutlineProvider() {
         @Override
         public void getOutline(View v, android.graphics.Outline o) {
-            int w = v.getWidth(), h = v.getHeight();
-            o.setRoundRect(0, 0, w, h, Math.min(w, h) / 2f);
+            try {
+                int w = v.getWidth(), h = v.getHeight();
+                o.setRoundRect(0, 0, w, h, Math.min(w, h) / 2f);
+            } catch (Throwable t) {
+                fail("forma", t);
+            }
         }
     };
 
@@ -385,7 +391,16 @@ public final class VolumeFx {
     private static int limitPushes, limitDir;
     private static long lastLimitMs;
 
+    /** Última tecla de volumen atendida (para achacar un cierre de SystemUI a la barra). */
+    private static volatile long lastKeyMs;
+
+    /** True si la barra atendió una tecla hace menos de 3 s (lo mira el vigilante de cierres). */
+    public static boolean busyRecently() {
+        return enabled && lastKeyMs > 0 && SystemClock.uptimeMillis() - lastKeyMs < 3000;
+    }
+
     private static void onKey(int stream) {
+        lastKeyMs = SystemClock.uptimeMillis();
         try {
             View root = rootRef == null ? null : rootRef.get();
             if (root == null) return;
@@ -638,6 +653,16 @@ public final class VolumeFx {
 
         @Override
         public void draw(Canvas canvas) {
+            // Se dibuja dentro del dibujo de HyperOS: un error aquí cerraría SystemUI entera.
+            try {
+                drawGlow(canvas);
+            } catch (Throwable t) {
+                glowT = -1f;
+                fail("luz", t);
+            }
+        }
+
+        private void drawGlow(Canvas canvas) {
             float t = glowT;
             if (t < 0f || t >= 1f) return;
             float w = getBounds().width(), h = getBounds().height();

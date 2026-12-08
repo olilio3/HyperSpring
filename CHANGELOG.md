@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.10.41
+
+**Fixes**
+- **System UI crashes are now written down.** When System UI closes because of an error nobody caught, the error is saved and shows up in the app log (About → Copy log) after it restarts, with the exact place it failed.
+- **Volume bar, more guards against the System UI restart at the maximum or minimum:**
+  - if System UI closes less than 3 s after a volume key with the iPhone-style bar on, the bar is not loaded again in this version;
+  - only the volume panel itself is watched (the "high volume" warning and other windows with "volume" in their name were caught too);
+  - the light and the pill shape, which are drawn inside HyperOS's own drawing, are guarded.
+
 ## 3.10.40
 
 **Fixes**
