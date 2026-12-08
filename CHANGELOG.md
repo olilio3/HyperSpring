@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.33
+
+**Changes**
+- The 3.10.31 change to how transparent icons are analysed is undone (icons are drawn into the 64×64 test image again, as before). The small icon after closing an app came from the theme's own open/close animation, not from HyperSpring.
+
 ## 3.10.32
 
 **Changes**
