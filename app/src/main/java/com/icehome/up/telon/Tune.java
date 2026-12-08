@@ -73,8 +73,6 @@ public final class Tune {
             {"telon_volume_stretch", "Cuánto se estira", 0f, 2f, 1f, 2, "Cuánto se alarga la barra al seguir pulsando en el tope. 1 = como en iOS; 0 no se estira."},
             {"telon_volume_size", "Tamaño de la barra", 0.6f, 1f, 0.82f, 2, "Tamaño de la barra respecto a la de HyperOS. Más pequeña se parece más a la de iOS. Los bordes van siempre redondos del todo."},
             {"telon_volume_hide_buttons", "Ocultar silencio y no molestar", 0f, 1f, 1f, -1, "Esconde los dos botones redondos (silencio y no molestar) que salen encima de la barra, como en iOS. Siguen en el centro de control."},
-            {"#", "Experimental"},
-            {"telon_volume_wave", "Ola de luz al abrir el volumen", 0f, 1f, 0f, -1, "Al aparecer la barra de volumen, una onda de luz suave sale del borde de la pantalla, junto a la tecla, y se desvanece. Solo cerca de la barra, nunca en toda la pantalla."},
     };
 
     /**
@@ -135,7 +133,6 @@ public final class Tune {
         com.icehome.up.cc.VolumeFx.stretch = f(c, "telon_volume_stretch");
         com.icehome.up.cc.VolumeFx.size = f(c, "telon_volume_size");
         com.icehome.up.cc.VolumeFx.hideButtons = f(c, "telon_volume_hide_buttons") >= 0.5f;
-        com.icehome.up.cc.VolumeFx.wave = f(c, "telon_volume_wave") >= 0.5f;
         com.icehome.up.cc.PinGlass.retune();   // el cristal de las teclas se recrea con los ajustes nuevos
         com.icehome.up.cc.LockClock.glass = f(c, "telon_lockclock_glass");
         com.icehome.up.cc.LockClock.edge = f(c, "telon_lockclock_edge");

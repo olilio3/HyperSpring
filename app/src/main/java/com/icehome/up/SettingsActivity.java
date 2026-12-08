@@ -1990,17 +1990,6 @@ public class SettingsActivity extends Activity {
     private ScrollView sectionPage(final Section s) {
         LinearLayout c = column();
         c.addView(space(16));
-        // «Experimental»: efectos llamativos que pueden cansar la vista o que se apagan a los pocos
-        // días. Van apagados de serie y aparte, para que nadie se los encuentre sin querer.
-        if ("Experimental".equals(s.name)) {
-            LinearLayout x = card();
-            x.setPadding(px(16), px(14), px(16), px(14));
-            TextView xt = text(I18n.t("Efectos llamativos que pueden cansar la vista, o que quizá apagues a los pocos días. Están aquí para probarlos; vienen apagados.",
-                    "Eye-catching effects that may tire your eyes, or that you might turn off after a few days. They are here to try out; they come off."), 13, text2);
-            x.addView(xt);
-            c.addView(x);
-            c.addView(space(14));
-        }
         // En «Abrir y cerrar apps», la gráfica del muelle va encima de los ajustes.
         springGraph = null;
         if (s.items.contains(item(Tune.ITEMS, "icehome_anim_speed"))) {
@@ -2544,7 +2533,6 @@ public class SettingsActivity extends Activity {
         if (n.contains("gemini")) return Icons.LIGHT;
         if (n.contains("notificaciones")) return Icons.LIGHT;
         if (n.contains("pausa")) return Icons.TOGGLES;
-        if (n.contains("experimental")) return Icons.SPARKLE;
         if (n.contains("interior")) return Icons.DROP;
         if (n.contains("refracción")) return Icons.PALETTE;
         if (n.contains("canto") || n.contains("luz")) return Icons.LIGHT;

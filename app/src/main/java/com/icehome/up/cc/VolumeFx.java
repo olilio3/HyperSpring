@@ -83,8 +83,6 @@ public final class VolumeFx {
     public static volatile float size = 0.82f;
     /** Esconder los botones de silencio y no molestar (ajuste {@code telon_volume_hide_buttons}). */
     public static volatile boolean hideButtons = true;
-    /** Ola de luz al aparecer (ajuste {@code telon_volume_wave}, en «Experimental»). */
-    public static volatile boolean wave = false;
     /**
      * Hasta cuándo (uptime) no se hace nada: los primeros segundos tras arrancar la interfaz son
      * los más delicados (3.10.39, tras dos bucles de reinicio con la 3.10.38).
@@ -689,7 +687,6 @@ public final class VolumeFx {
         for (View v = c; v != null && v != root; v = v.getParent() instanceof View ? (View) v.getParent() : null) left += v.getLeft();
         edgeGap = Math.max(0f, side > 0 ? sw - (left + c.getWidth()) : left);
         pop();
-        if (wave) startWave();
         STR.set(0f, 0f);
         PUSH.set(0f, 0f);
         STR.target = 0f;
@@ -756,7 +753,6 @@ public final class VolumeFx {
         OUT.set(0f, 0f);
         OUT.target = 0f;
         ROT.set(0f, 0f);
-        stopWave();
         touchable(true);                               // HyperOS la vuelve a usar la próxima vez
         MAIN.removeCallbacks(EXIT_LATER);
         MAIN.removeCallbacks(LONG_PRESS);
@@ -945,7 +941,6 @@ public final class VolumeFx {
         unround(pillRef == null ? null : pillRef.get());
         unfill();
         touchable(true);
-        stopWave();
         View ringer = ringerRef == null ? null : ringerRef.get();
         if (ringer != null && ringerHidden) ringer.setVisibility(View.VISIBLE);
         ringerHidden = false;
@@ -1222,7 +1217,6 @@ public final class VolumeFx {
                 more |= OUT.step(dt);
                 more |= ROT.step(dt);
                 apply();
-                more |= waveFrame();
                 if (more && shown) Choreographer.getInstance().postFrameCallback(this);
                 else running = false;
             } catch (Throwable t) {
@@ -1363,113 +1357,6 @@ public final class VolumeFx {
     }
 
     private static boolean loggedPass;
-
-    // ------------------------------------------------------------------ ola de luz
-
-    private static final long WAVE_MS = 750;
-    private static long waveStart;
-    private static boolean waveOn;
-    private static float waveX, waveY, waveR;
-    private static boolean waveLogged;
-
-    /**
-     * Ola de luz (experimental): un anillo de luz suave que sale del borde de la pantalla junto a
-     * la barra y se apaga. Se queda dentro de la ventana del volumen, y su radio nunca llega a
-     * sus bordes (si no, se vería cortada en recto).
-     */
-    private static void startWave() {
-        try {
-            View root = rootRef == null ? null : rootRef.get();
-            View pill = pillRef == null ? null : pillRef.get();
-            if (root == null || pill == null || root.getWidth() <= 0) return;
-            float d = root.getResources().getDisplayMetrics().density;
-            int sw = root.getResources().getDisplayMetrics().widthPixels;
-            int[] ra = new int[2], pa = new int[2];
-            root.getLocationOnScreen(ra);
-            pill.getLocationInWindow(pa);
-            int[] rw = new int[2];
-            root.getLocationInWindow(rw);
-            float rwid = root.getWidth(), rh = root.getHeight();
-            waveX = side > 0 ? sw - ra[0] : -ra[0];    // el borde de la pantalla, en la ventana
-            waveY = pa[1] - rw[1] + pill.getHeight() / 2f;
-            float room = Math.min(Math.min(waveY, rh - waveY), side > 0 ? waveX : rwid - waveX);
-            waveR = Math.min(200f * d, room);
-            if (!waveLogged) {
-                waveLogged = true;
-                Log.i("volumen como iPhone: ola de luz en ventana " + Math.round(rwid) + "x" + Math.round(rh)
-                        + ", radio " + Math.round(waveR) + " px" + (waveR < 60f * d ? " (poco sitio: sin ola)" : ""));
-            }
-            if (waveR < 60f * d) return;
-            WAVE.setBounds(0, 0, Math.round(rwid), Math.round(rh));
-            root.getOverlay().remove(WAVE);
-            root.getOverlay().add(WAVE);
-            waveStart = SystemClock.uptimeMillis();
-            waveOn = true;
-        } catch (Throwable t) {
-            fail("ola", t);
-        }
-    }
-
-    private static void stopWave() {
-        if (!waveOn) return;
-        waveOn = false;
-        try {
-            View root = rootRef == null ? null : rootRef.get();
-            if (root != null) root.getOverlay().remove(WAVE);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /** Un fotograma de la ola; true si sigue. */
-    private static boolean waveFrame() {
-        if (!waveOn) return false;
-        if (SystemClock.uptimeMillis() - waveStart > WAVE_MS) {
-            stopWave();
-            return false;
-        }
-        WAVE.invalidateSelf();
-        return true;
-    }
-
-    private static final Drawable WAVE = new Drawable() {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        @Override
-        public void draw(Canvas c) {
-            try {
-                if (!waveOn) return;
-                float t = Math.min(1f, (SystemClock.uptimeMillis() - waveStart) / (float) WAVE_MS);
-                float d = Resources.getSystem().getDisplayMetrics().density;
-                float thick = 26f * d * (0.6f + 0.4f * t);
-                float e = 1f - (1f - t) * (1f - t) * (1f - t);   // sale deprisa y frena
-                float rr = Math.max(1f, (waveR - thick) * e);
-                // Entra en 90 ms y se apaga mientras crece.
-                float a = Math.min(1f, t * 750f / 90f) * (float) Math.pow(1f - t, 1.6f) * 0.34f;
-                if (a <= 0.003f) return;
-                float outer = rr + thick, inner = Math.max(0f, rr - thick);
-                int white = Math.round(255 * a);
-                paint.setShader(new android.graphics.RadialGradient(waveX, waveY, outer,
-                        new int[]{0x00FFFFFF, 0x00FFFFFF, (white << 24) | 0xFFFFFF, 0x00FFFFFF},
-                        new float[]{0f, inner / outer, rr / outer, 1f}, Shader.TileMode.CLAMP));
-                c.drawCircle(waveX, waveY, outer, paint);
-            } catch (Throwable t) {
-                fail("ola", t);
-            }
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-        }
-
-        @Override
-        public void setColorFilter(android.graphics.ColorFilter cf) {
-        }
-
-        @Override
-        public int getOpacity() {
-            return android.graphics.PixelFormat.TRANSLUCENT;
-        }
-    };
 
     // ------------------------------------------------------------------ fallos
 

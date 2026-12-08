@@ -90,7 +90,6 @@ final class I18n {
         s("Reloj de bloqueo", "Lock screen clock");
         s("Teclado PIN", "PIN pad");
         s("Volumen", "Volume");
-        s("Experimental", "Experimental");
         s("General", "General");
         s("Interior del cristal", "Inside the glass");
         s("Refracción del borde", "Edge refraction");
@@ -219,7 +218,6 @@ final class I18n {
         i("telon_volume_haptic", "Vibrate at the limit", "A short, crisp vibration when the volume reaches its maximum or minimum and on every extra press, so you feel you cannot go further. Follows the system touch vibration setting.");
         i("telon_volume_size", "Bar size", "Size of the bar compared with HyperOS's. Smaller looks more like iOS. The ends are always fully rounded.");
         i("telon_volume_hide_buttons", "Hide silent and do not disturb", "Hides the two round buttons (silent and do not disturb) above the bar, like iOS. They are still in the control center.");
-        i("telon_volume_wave", "Light wave when the volume opens", "When the volume bar appears, a soft wave of light comes out of the screen edge next to the key and fades away. Only near the bar, never over the whole screen.");
         i("telon_volume_stretch", "Stretch amount", "How much the bar lengthens when you keep pressing at the limit. 1 = like iOS; 0 does not stretch.");
         i("telon_pin_dots", "iOS-style dots and error", "Typing a digit makes the row of dots hop slightly. If the code is wrong, the dots shake from side to side and the phone plays the error vibration, like iOS.");
         i("telon_pin_scale", "Key size",

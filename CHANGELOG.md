@@ -6,7 +6,6 @@ First release since 3.6.0. It gathers all the development builds below (3.7.0 to
 
 **New**
 - **iPhone-style volume bar** (System → Volume, in testing): it is born small at the screen edge next to the keys, grows with springs, turns into a thin round line while you change the volume, grows again when you touch it, stretches like rubber at the limit (with a short vibration) and goes back into the edge. Press and hold it to open the full sound panel. It has its own liquid glass: very saturated, light rim and a see-through white fill, like iOS.
-- **Experimental section** in the settings, for eye-catching effects that may tire your eyes. First one: a soft light wave when the volume bar opens.
 - **Glass PIN pad** with iOS layout, touch light, bouncing keys and iOS-style dots and error shake; **glass sheet** that follows your finger when you swipe up on the lock screen; **glass lock screen clock**.
 - **Liquid glass behind transparent icons** (icon packs with frosted glass icons), with its own blur and quality.
 - **App drawer like HyperOS 4**: immersive list up to the screen edges, progressive blur at the edges and a floating liquid glass search bar.
@@ -22,6 +21,7 @@ The details of every development build follow.
 ### 3.10.58
 
 - **The volume drop is removed** (setting "Comes out like a drop"). A version with a bump on the screen edge and a neck was tried; it was hard to make look right (the bump and neck could not be real glass and were drawn over the window) and did not add enough. The bar just grows again.
+- **The Experimental section and the light wave are removed**: the wave was the only thing in it, and waves tend to get tiring after a few days.
 
 ### 3.10.57
 
