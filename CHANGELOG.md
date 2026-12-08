@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.37
+
+**Diagnostics**
+- **Volume panel structure**, to build the iPhone-style volume animation later (the bar comes out of the pressed button, stretches at the limit and vibrates). It only looks: it notes the title of each new System UI window once, and, for the volume window, its view tree each time its shape changes (up to 4 times): class and parents, id, position, size, visibility, transparency, scale, background, texts and slider values. It goes to the log as "volumen: …".
+
 ## 3.10.36
 
 **Fixes** (rest of the icon glass review)
