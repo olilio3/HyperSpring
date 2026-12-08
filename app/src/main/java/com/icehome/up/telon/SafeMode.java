@@ -106,7 +106,10 @@ public final class SafeMode {
             final android.content.ContentResolver r = c.getContentResolver();
             String last = Settings.Global.getString(r, CRASH);
             if (last != null && !last.isEmpty()) {
-                Log.w("la interfaz se cerró la última vez por un error:\n" + last);
+                // En una sola línea: «Copiar registro» con solo [sistema] se queda con las líneas
+                // que empiezan por esa marca, y las de la pila (sin marca) se perdían (3.10.41).
+                Log.w("la interfaz se cerró la última vez por un error: "
+                        + last.replace("\r", "").replace("\n\tat ", " ← ").replace("\n", " ‖ ").replace("\t", " "));
                 Settings.Global.putString(r, CRASH, "");
             }
             final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();

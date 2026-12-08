@@ -417,10 +417,12 @@ public final class VolumeFx {
                 limitPushes = 0;
                 push(dir);
                 if ((idx == max && dir > 0) || (idx == min && dir < 0)) haptic();   // acaba de llegar al tope
-            } else if (idx >= max) {
-                limit(1);
-            } else if (idx <= min) {
-                limit(-1);
+            } else if (idx >= max || idx <= min) {
+                // Una línea por tope y aparición del panel: si SystemUI se cae, el registro dice
+                // si llegó hasta aquí (3.10.42, buscando el cierre en el tope).
+                if (limitPushes == 0) Log.i("volumen como iPhone: tope " + (idx >= max ? "arriba" : "abajo")
+                        + " (flujo " + stream + ", " + idx + " de " + min + "-" + max + ")");
+                limit(idx >= max ? 1 : -1);
             } else {
                 push(0);
             }

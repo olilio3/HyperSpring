@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.42
+
+**Fixes**
+- **The saved System UI crash now survives "Copy log" with only the System UI part**: the error is written on a single line (its stack lines had no `[sistema]` mark and were filtered out, so 3.10.41 showed the warning with nothing after it).
+- The volume bar writes one log line when it reaches the maximum or minimum, to see how far it got before a crash.
+
 ## 3.10.41
 
 **Fixes**
