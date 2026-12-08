@@ -1,15 +1,6 @@
 package com.icehome.up.cc;
 
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.ColorFilter;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.PixelFormat;
-import android.graphics.RadialGradient;
-import android.graphics.RectF;
-import android.graphics.Shader;
-import android.graphics.drawable.Drawable;
 import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -35,18 +26,19 @@ import java.lang.ref.WeakReference;
  * <ul>
  * <li><b>Entrada:</b> la barra nace pegada al borde, del lado de los botones, estrecha y un poco
  * más baja, y se despega hacia dentro con un muelle que rebota apenas.</li>
- * <li><b>Cada pulsación:</b> el botón la «empuja»: se ensancha un poco y se mete hacia dentro, y
- * una luz blanca suave sale del borde por el lado del botón y se apaga al cruzar la barra.</li>
- * <li><b>En el tope</b> (máximo o mínimo): vibración corta y la barra se estira hacia ese lado
- * como una goma (cada pulsación de más, un poco menos), adelgazando para conservar su
- * «volumen»; al dejar de pulsar vuelve con el muelle.</li>
+ * <li><b>Cada pulsación:</b> el botón la «empuja»: se ensancha un poco y se mete hacia dentro.</li>
+ * <li><b>En reposo</b> (algo más de un segundo sin pulsar): se queda en una línea fina pegada al
+ * borde y el icono se apaga, como en iOS; otra pulsación o arrastrarla la vuelve ancha.</li>
+ * <li><b>En el tope</b> (máximo o mínimo): vibración corta, el altavoz tiembla y la barra se
+ * estira hacia ese lado como una goma (cada pulsación de más, un poco menos), adelgazando para
+ * conservar su «volumen»; al dejar de pulsar vuelve con el muelle.</li>
  * <li><b>Salida:</b> mientras HyperOS la desvanece, se vuelve a meter en el borde al mismo ritmo
  * (se usa su propio desvanecido como avance, así nunca van a destiempo).</li>
  * </ul>
  *
  * <p>Por qué es barato: solo se cambian propiedades de dibujo (escala, posición, pivote) de un
  * contenedor que HyperOS no anima ({@code volume_dialog_container}); nada se vuelve a medir ni a
- * colocar. La luz es un dibujo en la capa de encima de la cápsula, solo mientras dura.
+ * colocar (el icono solo cambia su transparencia y su giro).
  *
  * <p>Las piezas se buscan por su nombre de recurso (estables), no por el nombre de las clases. Si
  * no aparecen, no se hace nada. Con el panel ampliado (varias barras) no se toca nada.
@@ -73,7 +65,7 @@ public final class VolumeFx {
     private static int errors;
 
     // Piezas del panel (débiles: la ventana puede rehacerse).
-    private static WeakReference<View> rootRef, dialogRef, containerRef, columnsRef, columnRef, shadowRef, ringerRef, pillRef;
+    private static WeakReference<View> rootRef, dialogRef, containerRef, columnsRef, columnRef, shadowRef, ringerRef, pillRef, iconRef;
     /** Lo que había antes de tocarlo, para dejarlo igual al apagar. */
     private static android.view.ViewOutlineProvider pillOld;
     private static boolean pillOldClip, ringerHidden;
@@ -194,6 +186,13 @@ public final class VolumeFx {
         View oldPill = pillRef == null ? null : pillRef.get();
         if (oldPill != null && oldPill != pill) unround(oldPill);
         pillRef = new WeakReference<>(pill);
+        View oldIcon = iconRef == null ? null : iconRef.get();
+        View icon = pill != null ? byName(pill, "volume_column_icon", 0) : null;
+        if (oldIcon != null && oldIcon != icon) {
+            oldIcon.setAlpha(1f);
+            oldIcon.setRotation(0f);
+        }
+        iconRef = new WeakReference<>(icon);
         return true;
     }
 
@@ -320,7 +319,10 @@ public final class VolumeFx {
         TX.target = 0f;
         STR.target = 0f;
         limitPushes = 0;
-        glowT = -1f;
+        SLIM.set(0f, 0f);
+        SLIM.target = 0f;
+        ROT.set(0f, 0f);
+        scheduleSlim();
         animate();
     }
 
@@ -332,13 +334,19 @@ public final class VolumeFx {
         TX.set(0f, 0f);
         STR.set(0f, 0f);
         PUSH.set(0f, 0f);
-        glowT = -1f;
+        SLIM.set(0f, 0f);
+        SLIM.target = 0f;
+        ROT.set(0f, 0f);
+        MAIN.removeCallbacks(SLIM_LATER);
         running = false;
         Choreographer.getInstance().removeFrameCallback(FRAME);
         reset(containerRef);
         reset(shadowRef);
-        View col = columnRef == null ? null : columnRef.get();
-        if (col != null) col.getOverlay().remove(GLOW);
+        View icon = iconRef == null ? null : iconRef.get();
+        if (icon != null) {
+            icon.setAlpha(1f);
+            icon.setRotation(0f);
+        }
     }
 
     private static void reset(WeakReference<View> r) {
@@ -402,6 +410,10 @@ public final class VolumeFx {
     private static void onKey(int stream) {
         lastKeyMs = SystemClock.uptimeMillis();
         try {
+            if (shown) {
+                SLIM.target = 0f;                      // cada pulsación (o arrastre) la vuelve ancha
+                scheduleSlim();
+            }
             View root = rootRef == null ? null : rootRef.get();
             if (root == null) return;
             AudioManager am = (AudioManager) root.getContext().getSystemService(Context.AUDIO_SERVICE);
@@ -438,7 +450,6 @@ public final class VolumeFx {
         float w = Math.max(1, c.getWidth());
         PUSH.vel += 2.2f;                              // ensanche ≈ 6 % en el pico
         TX.vel -= 3.2f * w;                            // hacia dentro ≈ 10 % del ancho
-        glow(dir);
         animate();
     }
 
@@ -455,8 +466,9 @@ public final class VolumeFx {
         STR.vel += 1.2f * stretch;
         View c = containerRef == null ? null : containerRef.get();
         if (c != null) TX.vel -= 1.5f * Math.max(1, c.getWidth());
+        // El altavoz tiembla, como en iOS al querer pasar del máximo o del mínimo.
+        ROT.vel += (limitDir > 0 ? 1f : -1f) * 420f;
         haptic();
-        glow(dir);
         MAIN.removeCallbacks(RELEASE);
         MAIN.postDelayed(RELEASE, 380);
         animate();
@@ -547,6 +559,30 @@ public final class VolumeFx {
     // Entrada: rebote apenas visible (como iOS). Empujón: más vivo. Goma: más blanda.
     private static final Spring SX = new Spring(380f, 0.72f), SY = new Spring(380f, 0.78f), TX = new Spring(380f, 0.74f);
     private static final Spring PUSH = new Spring(520f, 0.55f), STR = new Spring(300f, 0.7f);
+    // Adelgazar: sin rebote (se posa). Temblor del icono: rápido y poco amortiguado.
+    private static final Spring SLIM = new Spring(220f, 1f), ROT = new Spring(900f, 0.28f);
+    /** Cuánto se estrecha en reposo (0,62 = queda al 38 % de su ancho). */
+    private static final float SLIM_AMOUNT = 0.62f;
+    /** Tiempo sin pulsar hasta quedarse fina (iOS: alrededor de un segundo). */
+    private static final long SLIM_AFTER_MS = 1100;
+
+    private static void scheduleSlim() {
+        MAIN.removeCallbacks(SLIM_LATER);
+        MAIN.postDelayed(SLIM_LATER, SLIM_AFTER_MS);
+    }
+
+    private static final Runnable SLIM_LATER = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (!shown) return;
+                SLIM.target = 1f;
+                animate();                             // el de la clase (no run(): ver RELEASE)
+            } catch (Throwable t) {
+                fail("adelgazar", t);
+            }
+        }
+    };
 
     private static boolean running;
     private static long lastFrameNs;
@@ -570,17 +606,8 @@ public final class VolumeFx {
                 more |= TX.step(dt);
                 more |= PUSH.step(dt);
                 more |= STR.step(dt);
-                if (glowT >= 0f) {
-                    glowT += dt / GLOW_S;
-                    if (glowT >= 1f) {
-                        glowT = -1f;
-                        View col = columnRef == null ? null : columnRef.get();
-                        if (col != null) col.getOverlay().remove(GLOW);
-                    } else {
-                        GLOW.invalidateSelf();
-                        more = true;
-                    }
-                }
+                more |= SLIM.step(dt);
+                more |= ROT.step(dt);
                 apply();
                 if (more && shown) Choreographer.getInstance().postFrameCallback(this);
                 else running = false;
@@ -600,7 +627,9 @@ public final class VolumeFx {
         float r = retract;
         float s = Math.max(-0.05f, STR.value);
         // PUSH llega a ≈ 0,05 en el pico del empujón: un 5 % más ancha.
-        float sx = SX.value * (1f + PUSH.value) * (1f - 0.4f * s) * (1f - 0.62f * r);
+        // SLIM: tras un momento sin pulsar se queda en una línea fina pegada al borde (iOS).
+        float slim = Math.max(0f, Math.min(1.1f, SLIM.value));
+        float sx = SX.value * (1f + PUSH.value) * (1f - 0.4f * s) * (1f - 0.62f * r) * (1f - SLIM_AMOUNT * slim);
         float sy = SY.value * (1f + s) * (1f - 0.14f * r);
         float k = Math.max(0.5f, Math.min(1f, size));    // más pequeña, como la de iOS
         sx *= k;
@@ -616,6 +645,12 @@ public final class VolumeFx {
         c.setScaleY(sy);
         c.setTranslationX(tx);
         c.setTranslationY(ty);
+        View icon = iconRef == null ? null : iconRef.get();
+        if (icon != null) {
+            // El icono se apaga antes de que la barra sea tan fina que se viera aplastado.
+            icon.setAlpha(Math.max(0f, 1f - 2.2f * slim));
+            icon.setRotation(ROT.value);
+        }
         // La sombra (pieza aparte, detrás) sigue la misma forma; su desplazamiento lateral es de HyperOS.
         View sh = shadowRef == null ? null : shadowRef.get();
         if (sh != null && sh.getWidth() > 0) {
@@ -635,79 +670,6 @@ public final class VolumeFx {
             sh.setTranslationY(ty);
         }
     }
-
-    // ------------------------------------------------------------------ luz del empujón
-
-    private static final float GLOW_S = 0.5f;
-    private static float glowT = -1f;
-    private static int glowDir;
-
-    private static void glow(int dir) {
-        View col = columnRef == null ? null : columnRef.get();
-        if (col == null || col.getWidth() <= 0) return;
-        glowDir = dir;
-        GLOW.setBounds(0, 0, col.getWidth(), col.getHeight());
-        if (glowT < 0f) col.getOverlay().add(GLOW);
-        glowT = 0f;
-    }
-
-    /**
-     * Luz blanca que sale del borde de los botones y cruza la cápsula apagándose. Recortada a la
-     * forma de píldora para no salirse de la barra.
-     */
-    private static final Drawable GLOW = new Drawable() {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path clip = new Path();
-        private final RectF rect = new RectF();
-
-        @Override
-        public void draw(Canvas canvas) {
-            // Se dibuja dentro del dibujo de HyperOS: un error aquí cerraría SystemUI entera.
-            try {
-                drawGlow(canvas);
-            } catch (Throwable t) {
-                glowT = -1f;
-                fail("luz", t);
-            }
-        }
-
-        private void drawGlow(Canvas canvas) {
-            float t = glowT;
-            if (t < 0f || t >= 1f) return;
-            float w = getBounds().width(), h = getBounds().height();
-            if (w <= 0 || h <= 0) return;
-            float e = 1f - (1f - t) * (1f - t) * (1f - t);        // sale rápido y frena
-            float fade = (1f - t) * (1f - t);
-            float cx = side > 0 ? w : 0f;
-            float cy = glowDir > 0 ? h * 0.3f : glowDir < 0 ? h * 0.7f : h * 0.5f;
-            float rad = Math.max(1f, (0.25f + 1.1f * e) * h);
-            int a = Math.round(110 * fade);
-            paint.setShader(new RadialGradient(cx, cy, rad,
-                    new int[]{(a << 24) | 0xFFFFFF, ((a / 3) << 24) | 0xFFFFFF, 0x00FFFFFF},
-                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-            rect.set(0, 0, w, h);
-            float rr = Math.min(w, h) / 2f;
-            clip.reset();
-            clip.addRoundRect(rect, rr, rr, Path.Direction.CW);
-            int save = canvas.save();
-            canvas.clipPath(clip);
-            canvas.drawRect(rect, paint);
-            canvas.restoreToCount(save);
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter cf) {
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
-        }
-    };
 
     // ------------------------------------------------------------------ fallos
 

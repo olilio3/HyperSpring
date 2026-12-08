@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.10.45
+
+**Changes**
+- **iPhone-style volume bar, closer to iOS:**
+  - after about a second without pressing, it slims down to a thin line against the edge and its icon fades out; another press (or dragging it) makes it wide again;
+  - at the maximum or minimum, the speaker icon shakes, as well as the rubber stretch;
+  - the white light on each press is gone (iOS has none).
+
 ## 3.10.44
 
 **Fixes**
