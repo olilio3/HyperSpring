@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.29
+
+**Diagnostics**
+- **Icon that stays small after closing an app, second step**: the 3.10.28 log showed that MIUI does not leave its floating icon behind and that the icon view itself keeps its size (scale 1). So the drawing inside the icon must be what shrinks. The log now also notes the icon's drawing box, its internal fields (scale, animation, size…) when the genie ends, and which of them change in the next second. If the genie did not know the icon, it asks MIUI for it. Up to 15 closes after a restart.
+
 ## 3.10.28
 
 **Diagnostics**

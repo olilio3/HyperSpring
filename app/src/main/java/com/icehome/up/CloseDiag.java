@@ -6,10 +6,18 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewParent;
 
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
- * Diagnóstico (3.10.28): después de cerrar una app con genio, algunos iconos se ven pequeños
+ * Diagnóstico (3.10.28-29): después de cerrar una app con genio, algunos iconos se ven pequeños
  * casi un segundo y luego vuelven de golpe a su tamaño. Aquí solo se mira qué pasa en ese rato,
  * sin cambiar nada:
  * <ul>
@@ -24,7 +32,7 @@ final class CloseDiag {
 
     /** Cuánto se vigila tras el fin del genio. */
     private static final long WATCH_MS = 1600;
-    private static final int MAX = 8;
+    private static final int MAX = 15;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static int count;
@@ -56,7 +64,24 @@ final class CloseDiag {
         MAIN.post(new Runnable() {
             @Override
             public void run() {
-                Log.i("cierre: fin del genio (" + (shown ? "se vio" : "no se vio") + ", " + why + "); icono " + describe(view()));
+                View v = view();
+                if (v == null) {
+                    // La sesión no sabía el icono: se pregunta a MIUI (aún puede recordarlo).
+                    v = WindowAnim.currentTargetView();
+                    if (v != null) target = new WeakReference<>(v);
+                }
+                base = v == null ? null : fields(v);
+                Log.i("cierre: fin del genio (" + (shown ? "se vio" : "no se vio") + ", " + why + "); icono " + describe(v));
+                if (base != null) {
+                    StringBuilder b = new StringBuilder();
+                    for (Map.Entry<String, String> e : base.entrySet()) {
+                        String k = e.getKey().toLowerCase(java.util.Locale.ROOT);
+                        if (k.contains("scale") || k.contains("anim") || k.contains("size") || k.contains("bounds")) {
+                            b.append(b.length() == 0 ? "" : ", ").append(e.getKey()).append('=').append(e.getValue());
+                        }
+                    }
+                    if (b.length() > 0) Log.i("cierre: campos del icono: " + b);
+                }
             }
         });
         for (final long at : new long[]{150, 500, 1000}) {
@@ -64,7 +89,8 @@ final class CloseDiag {
                 @Override
                 public void run() {
                     if (endMs != start) return;                    // ya empezó otro cierre
-                    Log.i("cierre: a " + at + " ms, icono " + describe(view()));
+                    View v = view();
+                    Log.i("cierre: a " + at + " ms, icono " + describe(v) + changes(v));
                 }
             }, at);
         }
@@ -119,6 +145,62 @@ final class CloseDiag {
                 + " a " + (SystemClock.uptimeMillis() - endMs) + " ms");
     }
 
+    /** Campos del icono al acabar el genio, para ver luego cuáles cambian. */
+    private static volatile Map<String, String> base;
+
+    /**
+     * Campos propios del icono (clases del launcher, no de Android): números, booleanos,
+     * rectángulos y dibujos (con su caja). Así se ve qué escala interna usa MIUI.
+     */
+    private static Map<String, String> fields(View v) {
+        Map<String, String> m = new LinkedHashMap<>();
+        for (Class<?> k = v.getClass(); k != null && !k.getName().startsWith("android."); k = k.getSuperclass()) {
+            Field[] fs;
+            try {
+                fs = k.getDeclaredFields();
+            } catch (Throwable t) {
+                continue;                                  // un campo de una clase que no existe
+            }
+            for (Field f : fs) {
+                try {
+                    if (Modifier.isStatic(f.getModifiers())) continue;
+                    Class<?> t = f.getType();
+                    if (!(t.isPrimitive() || Rect.class == t || RectF.class == t || Drawable.class.isAssignableFrom(t))) continue;
+                    f.setAccessible(true);
+                    Object o = f.get(v);
+                    String val;
+                    if (o instanceof Drawable) {
+                        Drawable d = (Drawable) o;
+                        val = d.getClass().getSimpleName() + d.getBounds().toShortString() + " a" + d.getAlpha();
+                    } else if (o instanceof Float) {
+                        val = String.valueOf(Math.round((Float) o * 1000f) / 1000f);
+                    } else {
+                        val = String.valueOf(o);
+                    }
+                    m.put(f.getName(), val);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return m;
+    }
+
+    /** Lo que cambió en el icono desde el fin del genio. */
+    private static String changes(View v) {
+        Map<String, String> b = base;
+        if (v == null || b == null) return "";
+        Map<String, String> now = fields(v);
+        StringBuilder s = new StringBuilder();
+        for (Map.Entry<String, String> e : now.entrySet()) {
+            String old = b.get(e.getKey());
+            if (old != null && !old.equals(e.getValue())) {
+                s.append(s.length() == 0 ? "; cambian " : ", ").append(e.getKey()).append(' ')
+                        .append(old).append(" → ").append(e.getValue());
+            }
+        }
+        return s.toString();
+    }
+
     private static View view() {
         WeakReference<View> r = target;
         return r == null ? null : r.get();
@@ -131,6 +213,8 @@ final class CloseDiag {
                 .append(" escala ").append(r2(v.getScaleX())).append('/').append(r2(v.getScaleY()))
                 .append(" transp. ").append(r2(v.getAlpha()))
                 .append(v.getVisibility() == View.VISIBLE ? " visible" : " no visible");
+        Rect ib = new Rect();
+        if (IconGlass.iconBounds(v, ib)) b.append(", dibujo ").append(ib.toShortString());
         if (v.getTranslationX() != 0f || v.getTranslationY() != 0f) {
             b.append(" desplazado ").append(Math.round(v.getTranslationX())).append(',').append(Math.round(v.getTranslationY()));
         }

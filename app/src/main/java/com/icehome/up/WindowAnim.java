@@ -326,7 +326,7 @@ final class WindowAnim {
     private static Field smCompanionF, smWindowF;
 
     /** Icono del escritorio al que vuelve la app según MIUI, o null. */
-    private static View currentTargetView() {
+    static View currentTargetView() {
         try {
             if (smInstanceM == null) return null;
             Object window = smWindowF.get(smInstanceM.invoke(smCompanionF.get(null)));
