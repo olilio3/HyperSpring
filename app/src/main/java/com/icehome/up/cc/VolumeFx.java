@@ -56,8 +56,15 @@ public final class VolumeFx {
      * Cristal propio de la barra (lo pidió el usuario: bastante saturación, poco desenfoque y poca
      * refracción). Valores fijos, sin deslizadores: el resto del cristal sigue con «Cristal líquido».
      */
-    static final float GLASS_SAT = 1.85f, GLASS_BLUR_DP = 3f, GLASS_REFR = 6f, GLASS_REFR_H = 8f,
-            GLASS_CHROMA = 0.25f, GLASS_MAG = 0.01f;
+    // 3.10.53: más refracción, lupa y dispersión. Con 6/8 dp el usuario veía «un desenfoque
+    // ligero, no cristal líquido»: en una cápsula de unos 50 dp esa lente casi no doblaba nada.
+    static final float GLASS_SAT = 1.85f, GLASS_BLUR_DP = 2f, GLASS_REFR = 20f, GLASS_REFR_H = 16f,
+            GLASS_CHROMA = 0.7f, GLASS_MAG = 0.05f;
+    /**
+     * Opacidad del relleno blanco del deslizador (0-255). Como en iOS, el relleno es una capa
+     * blanca translúcida: debajo se sigue viendo el cristal y lo que dobla, también en la parte llena.
+     */
+    static final int FILL_ALPHA = 190;
 
     /** ¿Es esta la ventana del volumen y está encendida la barra como iPhone? */
     static boolean ownWindow(View root) {
@@ -248,13 +255,66 @@ public final class VolumeFx {
         if (expand != null) names.append(" (botón de ampliar: ").append(nameOf(expand)).append(')');
         // El toque largo puede empezar en el deslizador o en el icono (el icono es otra pieza que
         // se lleva sus toques: al soltar silencia).
-        watchLongPress(pill != null ? byName(pill, "volume_column_slider", 0) : null, icon);
+        View slider = pill != null ? byName(pill, "volume_column_slider", 0) : null;
+        watchLongPress(slider, icon);
+        glassFill(slider);
         String list = names.toString();
         if (!list.equals(fadeNames)) {
             fadeNames = list;
             Log.i("volumen como iPhone: piezas que se apagan con la barra fina: " + (list.isEmpty() ? "ninguna" : list));
         }
         return true;
+    }
+
+    private static WeakReference<Drawable> fillRef;
+    private static int fillOldAlpha = 255;
+    private static String fillNote;
+
+    /**
+     * Relleno del deslizador translúcido (iOS): la capa «progress» del dibujo de la barra se deja
+     * al {@link #FILL_ALPHA}. Se hace mutate() antes, para no cambiar otras barras que compartan
+     * el mismo dibujo. Si HyperOS pinta el relleno de otra forma, solo se anota en el registro.
+     */
+    private static void glassFill(View slider) {
+        try {
+            Drawable fill = null;
+            String what;
+            if (slider instanceof android.widget.ProgressBar) {
+                Drawable pd = ((android.widget.ProgressBar) slider).getProgressDrawable();
+                if (pd != null) pd = pd.mutate();
+                if (pd instanceof android.graphics.drawable.LayerDrawable) {
+                    fill = ((android.graphics.drawable.LayerDrawable) pd).findDrawableByLayerId(android.R.id.progress);
+                }
+                what = (pd == null ? "sin dibujo" : pd.getClass().getSimpleName())
+                        + (fill != null ? " → capa " + fill.getClass().getSimpleName() : " (sin capa de progreso)");
+            } else {
+                what = slider == null ? "sin deslizador" : "no es una barra: " + slider.getClass().getSimpleName();
+            }
+            Drawable old = fillRef == null ? null : fillRef.get();
+            if (old != null && old != fill) old.setAlpha(fillOldAlpha);
+            if (fill != null && old != fill) {
+                fillOldAlpha = fill.getAlpha();
+                fillRef = new WeakReference<>(fill);
+            } else if (fill == null) {
+                fillRef = null;
+            }
+            if (fill != null && fill.getAlpha() != FILL_ALPHA) {
+                fill.setAlpha(FILL_ALPHA);
+                slider.invalidate();
+            }
+            if (!what.equals(fillNote)) {
+                fillNote = what;
+                Log.i("volumen como iPhone: relleno " + what + (fill != null ? ", alfa " + fillOldAlpha + " → " + FILL_ALPHA : ""));
+            }
+        } catch (Throwable t) {
+            fail("relleno", t);
+        }
+    }
+
+    private static void unfill() {
+        Drawable f = fillRef == null ? null : fillRef.get();
+        if (f != null) f.setAlpha(fillOldAlpha);
+        fillRef = null;
     }
 
     private static String fadeNames;
@@ -786,6 +846,7 @@ public final class VolumeFx {
     /** Apagado: todo como lo deja HyperOS. */
     private static void restore() {
         unround(pillRef == null ? null : pillRef.get());
+        unfill();
         View ringer = ringerRef == null ? null : ringerRef.get();
         if (ringer != null && ringerHidden) ringer.setVisibility(View.VISIBLE);
         ringerHidden = false;

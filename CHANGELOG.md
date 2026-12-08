@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.53
+
+**Changes** (iPhone-style volume bar)
+- **More liquid glass, less plain blur**: the volume bar's glass bends what is behind it much more (edge refraction 20 dp over a 16 dp band instead of 6 over 8), with a little magnifying and colour dispersion, and slightly less blur.
+- **See-through white fill, as on iOS**: the white filled part of the slider is now a translucent white layer, so the refraction of what is behind it is still visible through the filled part. The log notes how HyperOS draws the fill (if it cannot be made see-through, it says why).
+
 ## 3.10.52
 
 **Fixes**
