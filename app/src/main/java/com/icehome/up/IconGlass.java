@@ -388,13 +388,20 @@ final class IconGlass {
                 probeCanvas = new Canvas(probe);
             }
             probe.eraseColor(0);
-            Rect old = d.copyBounds();
+            // Se dibuja a su tamaño real, sin tocar sus límites ni escalar: los iconos animados de
+            // los temas (MAML) guardan su último dibujo y, si se les cambia el tamaño, se ven
+            // pequeños en el escritorio hasta que vuelven a dibujarse (3.10.31).
+            Rect b = d.copyBounds();
+            if (b.isEmpty()) return EMPTY;                    // aún sin colocar: se mira luego
+            Canvas c = full(b.width(), b.height());
+            int save = c.save();
             try {
-                d.setBounds(0, 0, N, N);
-                d.draw(probeCanvas);
+                c.translate(-b.left, -b.top);
+                d.draw(c);
             } finally {
-                d.setBounds(old);
+                c.restoreToCount(save);
             }
+            shrink();
             return stats(simple(d.getClass()));
         } catch (Throwable t) {
             XposedBridge.log(t);
@@ -460,16 +467,19 @@ final class IconGlass {
                 probeCanvas = new Canvas(probe);
             }
             probe.eraseColor(0);
-            int save = probeCanvas.save();
+            // A tamaño real y luego reducido a 64x64: si se dibujara el icono ya escalado, los
+            // iconos animados de algunos temas se quedaban pequeños casi un segundo (3.10.31).
+            Canvas c = full(r.width(), r.height());
+            int save = c.save();
             probing = true;
             try {
-                probeCanvas.scale((float) N / r.width(), (float) N / r.height());
-                probeCanvas.translate(-r.left, -r.top);
-                v.draw(probeCanvas);
+                c.translate(-r.left, -r.top);
+                v.draw(c);
             } finally {
                 probing = false;
-                probeCanvas.restoreToCount(save);
+                c.restoreToCount(save);
             }
+            shrink();
             return stats(simple(v.getClass()) + " (icono entero)");
         } catch (Throwable t) {
             // p. ej. imágenes HARDWARE, que no se pueden pintar en una imagen normal
@@ -479,6 +489,34 @@ final class IconGlass {
             }
             return OPAQUE;
         }
+    }
+
+    /** Imagen a tamaño real donde se dibuja el icono antes de reducirlo a la de prueba. */
+    private static Bitmap big;
+    private static Canvas bigCanvas;
+    private static final android.graphics.Paint SHRINK = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+    private static final Rect PROBE_RECT = new Rect(0, 0, N, N);
+
+    /**
+     * Lienzo vacío de w x h (como mucho 512, de sobra para un icono), sin escala: el icono se
+     * dibuja igual que en el escritorio.
+     */
+    private static Canvas full(int w, int h) {
+        w = Math.max(1, Math.min(512, w));
+        h = Math.max(1, Math.min(512, h));
+        if (big == null || big.getWidth() != w || big.getHeight() != h) {
+            if (big != null) big.recycle();
+            big = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            bigCanvas = new Canvas(big);
+        } else {
+            big.eraseColor(0);
+        }
+        return bigCanvas;
+    }
+
+    /** Reduce la imagen a tamaño real a la de prueba de 64x64 (con filtro, como una media). */
+    private static void shrink() {
+        probeCanvas.drawBitmap(big, null, PROBE_RECT, SHRINK);
     }
 
     /** Recuento de los píxeles de la imagen de prueba (ver analyze). */

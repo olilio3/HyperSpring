@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.10.31
+
+**Fixes**
+- **Icon that stayed small for almost a second after closing an app** (with some icon themes, such as Super26): to check whether an icon is transparent, the glass behind icons drew it already shrunk to 64×64 (about 56 % of its size). Animated theme icons keep their last drawing, so they stayed small on the home screen until they drew again. The icon is now drawn at its real size and only the copy is shrunk, and its bounds are never changed, so it works with every theme.
+
+**Changes**
+- The diagnostics of 3.10.28–3.10.30 are removed.
+
 ## 3.10.30
 
 **Diagnostics**

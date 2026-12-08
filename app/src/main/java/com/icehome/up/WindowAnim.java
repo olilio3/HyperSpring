@@ -254,15 +254,11 @@ final class WindowAnim {
             // Sin sesión de genio el icono flotante se dibuja entero (transparencia 1): nada que hacer.
             @Override
             protected boolean skip(Object self) {
-                return !Genie.hasSession() && !CloseDiag.watching();
+                return !Genie.hasSession();
             }
 
             @Override
             protected void beforeHookedMethod(MethodHookParam p) {
-                if (!Genie.hasSession()) {
-                    CloseDiag.floatDraw((View) p.thisObject);       // solo se mira (diagnóstico)
-                    return;
-                }
                 float a = Genie.floatingIconAlpha();
                 if (a >= 0.999f) return;
                 if (a <= 0.001f) {
@@ -288,17 +284,13 @@ final class WindowAnim {
         XposedBridge.hookAllMethods(layer2, "showSurfaceControl", new XC_MethodHook() {
             @Override
             protected boolean skip(Object self) {
-                return !Genie.hasSession() && !CloseDiag.watching();
+                return !Genie.hasSession();
             }
 
             @Override
             protected void afterHookedMethod(MethodHookParam p) throws Throwable {
                 Object t = p.getResult();
                 if (t == null || p.args.length < 5) return;
-                if (!Genie.hasSession()) {
-                    CloseDiag.layerShow(p.args[1], p.args[3]);      // solo se mira (diagnóstico)
-                    return;
-                }
                 Object self = p.thisObject;
                 Object veil = shaderSc.get(self);
                 // El velo, fuera desde el primer fotograma (era el rectángulo oscuro alrededor).
@@ -326,7 +318,7 @@ final class WindowAnim {
     private static Field smCompanionF, smWindowF;
 
     /** Icono del escritorio al que vuelve la app según MIUI, o null. */
-    static View currentTargetView() {
+    private static View currentTargetView() {
         try {
             if (smInstanceM == null) return null;
             Object window = smWindowF.get(smInstanceM.invoke(smCompanionF.get(null)));
@@ -399,13 +391,11 @@ final class WindowAnim {
             XposedBridge.hookMethod(setIconVisibility, new XC_MethodHook() {
                 @Override
                 protected boolean skip(Object self) {
-                    return !Genie.hasGhost() && !CloseDiag.watching();
+                    return !Genie.hasGhost();
                 }
 
                 @Override
                 protected void beforeHookedMethod(MethodHookParam p) {
-                    if (CloseDiag.watching()) CloseDiag.iconVisibility(p.thisObject, (Integer) p.args[0]);
-                    if (!Genie.hasGhost()) return;
                     if ((Integer) p.args[0] == View.VISIBLE && Genie.ghostHolds(p.thisObject)) {
                         p.args[0] = View.INVISIBLE;
                     }
