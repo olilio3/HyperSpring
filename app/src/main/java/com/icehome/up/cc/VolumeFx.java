@@ -234,6 +234,8 @@ public final class VolumeFx {
     private static long shownAt;
     /** Lado de los botones: +1 derecha, -1 izquierda. */
     private static int side = 1;
+    /** Parte del ancho de la cápsula que se ve (1 = entera); el resto se recorta por el lado de dentro. */
+    private static volatile float clipFrac = 1f;
 
     private static void onPreDrawPanel() {
         View root = rootRef == null ? null : rootRef.get();
@@ -338,6 +340,9 @@ public final class VolumeFx {
         SLIM.target = 0f;
         ROT.set(0f, 0f);
         MAIN.removeCallbacks(SLIM_LATER);
+        clipFrac = 1f;
+        View pl = pillRef == null ? null : pillRef.get();
+        if (pl != null && pl.getOutlineProvider() == PILL) pl.invalidateOutline();
         running = false;
         Choreographer.getInstance().removeFrameCallback(FRAME);
         reset(containerRef);
@@ -364,7 +369,10 @@ public final class VolumeFx {
         public void getOutline(View v, android.graphics.Outline o) {
             try {
                 int w = v.getWidth(), h = v.getHeight();
-                o.setRoundRect(0, 0, w, h, Math.min(w, h) / 2f);
+                // Solo la parte del lado de los botones (clipFrac del ancho), con puntas redondas.
+                int cw = Math.max(1, Math.round(w * clipFrac));
+                int left = side > 0 ? w - cw : 0;
+                o.setRoundRect(left, 0, left + cw, h, Math.min(cw, h) / 2f);
             } catch (Throwable t) {
                 fail("forma", t);
             }
@@ -629,7 +637,12 @@ public final class VolumeFx {
         // PUSH llega a ≈ 0,05 en el pico del empujón: un 5 % más ancha.
         // SLIM: tras un momento sin pulsar se queda en una línea fina pegada al borde (iOS).
         float slim = Math.max(0f, Math.min(1.1f, SLIM.value));
-        float sx = SX.value * (1f + PUSH.value) * (1f - 0.4f * s) * (1f - 0.62f * r) * (1f - SLIM_AMOUNT * slim);
+        // Estrecharse mucho (entrada, reposo, salida) se hace RECORTANDO la cápsula, no con escala:
+        // con escala las puntas redondas quedaban aplastadas como un óvalo (se vio en la maqueta).
+        // La escala solo lleva los cambios pequeños (empujón, goma), que no deforman a la vista.
+        float clip = SX.value * (1f - 0.62f * r) * (1f - SLIM_AMOUNT * slim);
+        clip = Math.max(0.06f, Math.min(1f, clip));
+        float sx = (1f + PUSH.value) * (1f - 0.4f * s);
         float sy = SY.value * (1f + s) * (1f - 0.14f * r);
         float k = Math.max(0.5f, Math.min(1f, size));    // más pequeña, como la de iOS
         sx *= k;
@@ -645,6 +658,11 @@ public final class VolumeFx {
         c.setScaleY(sy);
         c.setTranslationX(tx);
         c.setTranslationY(ty);
+        if (clip != clipFrac) {
+            clipFrac = clip;
+            View pill = pillRef == null ? null : pillRef.get();
+            if (pill != null && pill.getOutlineProvider() == PILL) pill.invalidateOutline();
+        }
         View icon = iconRef == null ? null : iconRef.get();
         if (icon != null) {
             // El icono se apaga antes de que la barra sea tan fina que se viera aplastado.
@@ -654,9 +672,6 @@ public final class VolumeFx {
         // La sombra (pieza aparte, detrás) sigue la misma forma; su desplazamiento lateral es de HyperOS.
         View sh = shadowRef == null ? null : shadowRef.get();
         if (sh != null && sh.getWidth() > 0) {
-            int[] a = new int[2], b = new int[2];
-            c.getLocationInWindow(a);
-            sh.getLocationInWindow(b);
             // Con escala puesta, la posición en la ventana ya la incluye: se usa la del diseño.
             float cl = c.getLeft(), ct = c.getTop();
             for (View p = (View) c.getParent(); p != null && p != sh.getParent(); p = p.getParent() instanceof View ? (View) p.getParent() : null) {
@@ -665,7 +680,7 @@ public final class VolumeFx {
             }
             sh.setPivotX(cl + px - sh.getLeft());
             sh.setPivotY(ct + py - sh.getTop());
-            sh.setScaleX(sx);
+            sh.setScaleX(sx * clip);                   // la sombra no tiene recorte: se estrecha igual
             sh.setScaleY(sy);
             sh.setTranslationY(ty);
         }

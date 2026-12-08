@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.10.46
+
+**Changes**
+- **"Drop" volume bar (iPhone style), reviewed against a design mock-up:**
+  - when it narrows a lot (coming in, at rest as a thin line, going out) the pill is now **cut** from the inner side instead of squeezed, so its ends stay perfectly round (before they turned into flattened ovals);
+  - the shadow narrows with it, so a thin line no longer sits on a wide shadow;
+  - scaling is only used for the small moves (the push on each press and the rubber stretch).
+- Less work on every frame of the bar (two position lookups per frame that were never used are gone).
+
 ## 3.10.45
 
 **Changes**
