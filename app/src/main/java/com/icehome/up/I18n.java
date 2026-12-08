@@ -106,7 +106,7 @@ final class I18n {
         i("icehome_folder_glass_on", "Glass folders",
                 "Open folders get a blurred glass background instead of a flat colour. Applies after restarting the launcher.");
         i("icehome_icon_glass_on", "Glass on transparent icons",
-                "Puts liquid glass behind the transparent icons on the home screen (glass icon packs), with the same values as the folders. Home screen only, not the dock. Applies after restarting the launcher.");
+                "Puts liquid glass behind the transparent icons on the home screen (glass icon packs), with the folders' values except blur and quality, which have their own (in Folders). Home screen only, not the dock. Applies after restarting the launcher.");
         i("icehome_curtain_on", "Bending recents",
                 "In recents, cards bend the other way depending on how hard you swipe them. Applies after restarting the launcher.");
         i("icehome_genie_style", "Animation style",
@@ -160,6 +160,10 @@ final class I18n {
                 "How much the content behind an open folder is blurred, in dp.");
         i("icehome_folder_quality", "Glass quality",
                 "How sharp the background seen through the glass is, in %. Higher looks finer but uses more memory; on modest phones, 50–67 %.");
+        i("icehome_icon_glass_blur", "Icon blur",
+                "How much the background behind transparent icons with glass is blurred, in dp. 0 keeps it sharp.");
+        i("icehome_icon_glass_quality", "Icon glass quality",
+                "How sharp the background seen through the icons' glass is, in %. 100 % is almost one background point per screen pixel; lower uses less memory.");
         i("icehome_folder_lens", "Edge thickness",
                 "Width of the liquid-glass lens along the edge, in dp. 0 removes it and leaves only the thin rim.");
         i("icehome_folder_refr", "Refraction",

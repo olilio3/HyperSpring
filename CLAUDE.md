@@ -92,7 +92,7 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
 - **Avisos de la app a los procesos enganchados:** siempre con `Remote.send` (dirigido a cada paquete). Con `sendBroadcast(i, PERMISSION)` el launcher no lo recibe.
 - **Listeners de `ViewTreeObserver`:** se pierden si la ventana se quita y se vuelve a poner. Vuelve a registrarlos con `OnAttachStateChangeListener`, como en `CcGlass.watchRoot` y `Skin.track`.
 - **Comentarios:** en español, explicando el porqué. El usuario aprende leyéndolos.
-- **Un material, un juego de ajustes:** todo lo que sea «el cristal» usa `cc/GlassShader` y los ajustes de «Cristal líquido» (`GlassLook.Params`). No añadas deslizadores propios para otra copia del mismo cristal (se hizo y se quitó en la 3.10.10).
+- **Un material, un juego de ajustes:** todo lo que sea «el cristal» usa `cc/GlassShader` y los ajustes de «Cristal líquido» (`GlassLook.Params`). No añadas deslizadores propios para otra copia del mismo cristal (se hizo y se quitó en la 3.10.10). Única excepción: el cristal de los iconos tiene su propio desenfoque y calidad (`icehome_icon_glass_blur`, `icehome_icon_glass_quality`, lo pidió el usuario en la 3.10.34).
 - **AGSL:** `out` y `flat` son palabras reservadas y rompen el sombreador entero sin avisar en el móvil. Pasa siempre `agsl_check.py`.
 - **Finales de línea:** algunos archivos usan CRLF (`DrawerFx.java`, `PrefsProvider.java`…). Al editarlos con un script, consérvalos; si no, el diff sale entero.
 - **Vídeos y capturas para el README:** revisa que no salgan datos personales (nombre de la cuenta, red Wi-Fi, notificaciones) antes de publicarlos.

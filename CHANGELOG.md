@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.34
+
+**New**
+- **Blur and quality of the glass on icons**: two new settings in Folders, "Icon blur" (0–30 dp, default 0) and "Icon glass quality" (25–100 %, default 100 %, almost one background point per screen pixel). The rest of the icon glass still uses the folders' values.
+
 ## 3.10.33
 
 **Changes**

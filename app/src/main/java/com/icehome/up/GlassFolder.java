@@ -98,11 +98,14 @@ final class GlassFolder {
     /** volatile: lo escribe el hilo del fondo y lo lee el dibujo. */
     private static volatile android.graphics.Bitmap wall;
     /**
-     * El mismo fondo sin desenfoque y con más detalle (una muestra por dp): para los cristales
-     * {@link Glass#sharp} (iconos transparentes, 3.10.32). Solo se prepara si alguno lo pide.
+     * El fondo para los cristales {@link Glass#sharp} (iconos transparentes, 3.10.32), con su
+     * propio desenfoque y calidad ({@link #iconBlur}, {@link #iconQuality}; 3.10.34). Solo se
+     * prepara si alguno lo pide.
      */
     private static volatile android.graphics.Bitmap wallSharp;
     private static volatile boolean wantSharp;
+    /** Desenfoque (dp) y calidad (%) del fondo de los iconos con cristal: sus propios ajustes. */
+    static volatile float iconBlur = 0f, iconQuality = 100f;
     private static volatile int wallId = Integer.MIN_VALUE;
     /** Hilo para leer y desenfocar el fondo (pesado: no puede ir en el hilo principal). */
     private static android.os.Handler wallHandler;
@@ -388,7 +391,10 @@ final class GlassFolder {
                             android.util.DisplayMetrics dm = app.getResources().getDisplayMetrics();
                             int sw = Math.max(dm.widthPixels, 1), sh = Math.max(dm.heightPixels, 1);
                             float screenPerSrc = Math.max((float) sw / b.getWidth(), (float) sh / b.getHeight());
-                            sharp = GlassShader.shrinkBlur(b, screenPerSrc, dm.density, 0f);
+                            // 100 % = media dp por muestra (en este móvil, casi un punto por píxel);
+                            // nunca menos de un píxel por muestra.
+                            float perSample = Math.max(1f, 0.5f * dm.density * 100f / Math.max(25f, Math.min(100f, iconQuality)));
+                            sharp = GlassShader.shrinkBlur(b, screenPerSrc, perSample, iconBlur * dm.density);
                         }
                     }
                     wall = next;

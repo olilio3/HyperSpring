@@ -20,7 +20,7 @@ public final class Tune {
             {"icehome_genie_on", "Genio al abrir y cerrar apps", 0f, 1f, 1f, -1, "La ventana sale del icono y vuelve a él con forma de copa o de genio. Se aplica al reiniciar el launcher."},
             {"icehome_stack_on", "Pila de widgets", 0f, 1f, 1f, -1, "Los widgets apilados se barajan con un gesto y se pueden arrastrar libremente. Se aplica al reiniciar el launcher."},
             {"icehome_folder_glass_on", "Carpetas de cristal", 0f, 1f, 1f, -1, "El fondo de las carpetas abiertas es cristal desenfocado en vez de un color plano. Se aplica al reiniciar el launcher."},
-            {"icehome_icon_glass_on", "Cristal en iconos transparentes", 0f, 1f, 0f, -1, "Pone cristal líquido detrás de los iconos transparentes del escritorio (packs de iconos de cristal), con los mismos valores que las carpetas. Solo en el escritorio, no en el dock. Se aplica al reiniciar el launcher."},
+            {"icehome_icon_glass_on", "Cristal en iconos transparentes", 0f, 1f, 0f, -1, "Pone cristal líquido detrás de los iconos transparentes del escritorio (packs de iconos de cristal), con los valores de las carpetas salvo el desenfoque y la calidad, que tienen los suyos (en Carpetas). Solo en el escritorio, no en el dock. Se aplica al reiniciar el launcher."},
             {"icehome_curtain_on", "Recientes que se doblan", 0f, 1f, 1f, -1, "En la vista de recientes, las tarjetas se doblan hacia el lado contrario según la fuerza con la que las deslizas. Se aplica al reiniciar el launcher."},
             {"#", "Abrir y cerrar apps"},
             {"icehome_genie_style", "Estilo de animación", 0f, 10f, 0f, 0, "0 = genio clásico con cola. 3 = Profundidad: sin genio; la ventana sale del icono como una hoja inclinada (arriba al fondo, más estrecha), se endereza al llenar la pantalla y al cerrar hace lo mismo al revés, con estela de movimiento. Se regula con Estrechamiento de arriba y Desenfoque de movimiento. 8 = HyperOS: la animación del sistema de verdad, dibujada por HyperOS; solo cambian la velocidad y el rebote de aquí (sin desenfoque de movimiento). 10 = iOS 27: la app sale del icono en pequeño, con su forma de pantalla, y crece hasta llenarla; el lado del icono va algo más estrecho (más con más Intensidad): si el icono está abajo, abajo; arriba, arriba; en el centro, recta. El desenfoque del fondo lo pone HyperOS con «texturas avanzadas». Los estilos quitados (1, 2, 4, 5, 6, 7 y 9) se leen como iOS 27."},
@@ -61,6 +61,8 @@ public final class Tune {
             {"icehome_folder_morph_on", "Redimensionar carpetas como HyperOS 4", 0f, 1f, 1f, -1, "Al estirar una carpeta por su tirador, cambia de tamaño con un muelle que sigue al dedo y sus iconos vuelan a su nuevo sitio, sin parpadeos. Solo en el launcher de Kashi. Se aplica al reiniciar el launcher."},
             {"icehome_folder_blur", "Desenfoque del fondo", 0f, 30f, 6f, 0, "Cuánto se desenfoca lo que hay detrás de una carpeta abierta, en dp."},
             {"icehome_folder_quality", "Calidad del cristal", 25f, 100f, 67f, 0, "Nitidez del fondo que ve el cristal, en %. Más alta se ve más fina pero usa más memoria; en móviles modestos, 50–67 %."},
+            {"icehome_icon_glass_blur", "Desenfoque en iconos", 0f, 30f, 0f, 0, "Cuánto se desenfoca el fondo detrás de los iconos transparentes con cristal, en dp. 0 lo deja nítido."},
+            {"icehome_icon_glass_quality", "Calidad del cristal en iconos", 25f, 100f, 100f, 0, "Nitidez del fondo que ve el cristal de los iconos, en %. 100 % es casi un punto de fondo por píxel de pantalla; más baja usa menos memoria."},
             {"icehome_folder_lens", "Grosor del borde", 0f, 40f, 22f, 0, "Ancho de la lente de cristal líquido junto al borde, en dp. 0 la quita y deja solo el borde fino."},
             {"icehome_folder_refr", "Refracción", 0f, 60f, 30f, 0, "Cuánto dobla la lente el fondo hacia dentro, en dp. Más alto parece un cristal más grueso."},
             {"icehome_folder_chroma", "Dispersión de color", 0f, 3f, 1.2f, 1, "Separación de colores tipo arcoíris en las esquinas, como en un prisma. 0 la quita."},
@@ -102,6 +104,8 @@ public final class Tune {
         Springs.speed = f(c, "icehome_anim_speed");
         Springs.bounce = f(c, "icehome_anim_bounce");
         GlassFolder.quality = f(c, "icehome_folder_quality");
+        GlassFolder.iconBlur = f(c, "icehome_icon_glass_blur");
+        GlassFolder.iconQuality = f(c, "icehome_icon_glass_quality");
         GlassFolder.liquidH = f(c, "icehome_folder_lens");
         GlassFolder.liquidAmt = f(c, "icehome_folder_refr");
         GlassFolder.liquidChroma = f(c, "icehome_folder_chroma");
