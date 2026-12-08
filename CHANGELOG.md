@@ -1,6 +1,29 @@
 # Changelog
 
-## 3.10.57
+## 3.7.0
+
+First release since 3.6.0. It gathers all the development builds below (3.7.0 to 3.10.58, never published one by one).
+
+**New**
+- **iPhone-style volume bar** (System → Volume, in testing): it comes out of the screen edge next to the keys like a drop peeling off the wall, grows with springs, turns into a thin round line while you change the volume, grows again when you touch it, stretches like rubber at the limit (with a short vibration) and goes back into the edge. Press and hold it to open the full sound panel. It has its own liquid glass: very saturated, light rim and a see-through white fill, like iOS.
+- **Experimental section** in the settings, for eye-catching effects that may tire your eyes. First one: a soft light wave when the volume bar opens.
+- **Glass PIN pad** with iOS layout, touch light, bouncing keys and iOS-style dots and error shake; **glass sheet** that follows your finger when you swipe up on the lock screen; **glass lock screen clock**.
+- **Liquid glass behind transparent icons** (icon packs with frosted glass icons), with its own blur and quality.
+- **App drawer like HyperOS 4**: immersive list up to the screen edges, progressive blur at the edges and a floating liquid glass search bar.
+- **Copy only part of the log** (home screen or system).
+
+**Fixes**
+- Settings no longer lost after a reboot; genie on HyperOS 2 launchers; folder resizing on HyperOS 4 is back; many fixes for the control center, the glass clock and icons that stayed small after closing an app.
+
+The details of every development build follow.
+
+## Development builds (not published)
+
+### 3.10.58
+
+- **The volume drop, redone as described**: when you press the keys, a rounded bump (half a rounded rectangle) comes out of the screen edge next to them. The bar comes out of it, joined by a neck that gets thinner as it moves away; when the neck breaks the bar wobbles and the bump goes back into the edge.
+
+### 3.10.57
 
 **New**
 - **Experimental section** in the settings: eye-catching effects that may tire your eyes or that you might turn off after a few days. They come off and have a short note on top.
@@ -14,35 +37,35 @@
 **Docs**
 - Test list (`docs/PRUEBAS.md`) for the iPhone-style volume bar.
 
-## 3.10.56
+### 3.10.56
 
 **Fixes** (iPhone-style volume bar)
 - **The glass popped in late and not cleanly**: the picture of what is behind the bar takes about a third of a second, and the glass then appeared all at once. It now fades in smoothly (about 0.2 s) when that picture arrives.
 
-## 3.10.55
+### 3.10.55
 
 **Changes** (iPhone-style volume bar)
 - **Stronger liquid glass**: the glass was there but hard to notice. More edge refraction (28 dp over a 20 dp band), more magnifying and colour dispersion, a bit less blur, and a brighter light rim.
 - **More see-through white fill**: 55 % white instead of 65 %, so the background shows more through the filled part.
 
-## 3.10.54
+### 3.10.54
 
 **Fixes** (iPhone-style volume bar)
 - **Press-and-hold did not open the full sound panel**: the fake tap went straight to the hidden expand button, which HyperOS does not handle there. It now goes to the whole window at the button's place, like a real tap, with the button briefly made touchable (still invisible). The log says whether something took the tap.
 - **The white fill still looked solid**: HyperOS can put the fill's opacity back when it draws, so it is now set again every frame, and a bit more see-through (65 %). If the fill ignores its opacity, the whole slider is made see-through instead. The log describes how the slider is drawn.
 
-## 3.10.53
+### 3.10.53
 
 **Changes** (iPhone-style volume bar)
 - **More liquid glass, less plain blur**: the volume bar's glass bends what is behind it much more (edge refraction 20 dp over a 16 dp band instead of 6 over 8), with a little magnifying and colour dispersion, and slightly less blur.
 - **See-through white fill, as on iOS**: the white filled part of the slider is now a translucent white layer, so the refraction of what is behind it is still visible through the filled part. The log notes how HyperOS draws the fill (if it cannot be made see-through, it says why).
 
-## 3.10.52
+### 3.10.52
 
 **Fixes**
 - **No glass on the iPhone-style volume bar**: the log from 3.10.51 showed the bar's glass marked as covered by a child (`why=hija`). The child was the slider, which fills the whole bar but has no glass of its own. In the volume window, a piece without glass no longer hides the glass of the piece around it.
 
-## 3.10.51
+### 3.10.51
 
 **Changes** (iPhone-style volume bar)
 - **Touching the thin line makes it big** while your finger is on it, so it is easy to drag; when you let go it goes thin again and then leaves. Dragging no longer turns it thin under your finger.
@@ -51,13 +74,13 @@
 **Diagnostics**
 - Each time the bar appears (the first 3 times, then only when it changes) the log notes the state of the glass in that window: whether there is a capture, each glass piece with its size, why it is or is not drawn, and whether MIUI's grey blur is still under it.
 
-## 3.10.50
+### 3.10.50
 
 **Fixes**
 - **The thin volume line had square-looking ends**: the visible slice was taken from the edge of HyperOS's pill, whose own big rounded ends cut it into a lopsided shape. The slice now comes from the middle of the pill (so its ends are our own round caps) and the whole bar is moved so the line still sits against the screen edge. It morphs smoothly from the big bar into the round line.
 - **Thinner line while changing the volume**: 30 % of the bar's width instead of 45 %.
 
-## 3.10.49
+### 3.10.49
 
 **Fixes** (found in a screen recording of 3.10.48)
 - **The three dots were still there and press-and-hold did nothing**: the expand button has no click listener on HyperOS 3, so it was not recognised. It is now found by its name (`volume_expand_button`), hidden, and press-and-hold sends it a tap. Holding also works on the icon, and the release no longer turns into a tap (on the icon it muted the volume).
@@ -66,7 +89,7 @@
 - **The small pill looked like a square smudge**: less blur (14 px instead of 24) and only while it is really small.
 - The rubber stretch narrows the bar by cutting it instead of squeezing it, so the ends stay round.
 
-## 3.10.48
+### 3.10.48
 
 **Changes** (iPhone-style volume bar, as asked after testing 3.10.47)
 - **Comes out of the volume key like the iOS 27 notifications**: born as a small, blurry pill against the screen edge by the key, it grows into the bar with a loose spring (the width overshoots a little and settles).
@@ -75,7 +98,7 @@
 - **Its own liquid glass**: quite saturated, little blur and little refraction (fixed values, only for this bar; the rest of the glass keeps the "Liquid glass" settings).
 - While you are touching the bar it does not leave.
 
-## 3.10.47
+### 3.10.47
 
 **Fixes** (found in a screen recording of 3.10.46)
 - **The bar stretched, shook its icon and vibrated without being at the limit.** On each press Android also reports the volumes linked to the one shown (system, notifications…), and some of them were already at their maximum, so they were taken as presses at the limit. Now only the volume the panel shows counts, and the same change arriving twice counts once.
@@ -84,7 +107,7 @@
 - **The three dots on top stayed floating next to the thin line**: the icon and every loose piece on top of the pill now fade out as it narrows, and get back HyperOS's own transparency afterwards.
 - The log lists which pieces fade with the thin line (to check it on other HyperOS versions).
 
-## 3.10.46
+### 3.10.46
 
 **Changes**
 - **"Drop" volume bar (iPhone style), reviewed against a design mock-up:**
@@ -93,7 +116,7 @@
   - scaling is only used for the small moves (the push on each press and the rubber stretch).
 - Less work on every frame of the bar (two position lookups per frame that were never used are gone).
 
-## 3.10.45
+### 3.10.45
 
 **Changes**
 - **iPhone-style volume bar, closer to iOS:**
@@ -101,24 +124,24 @@
   - at the maximum or minimum, the speaker icon shakes, as well as the rubber stretch;
   - the white light on each press is gone (iOS has none).
 
-## 3.10.44
+### 3.10.44
 
 **Fixes**
 - **Found and fixed: System UI restarted at the maximum or minimum volume with the iPhone-style bar.** Pressing a key at the limit scheduled the stretch to be released 380 ms later, and that piece of code called itself over and over until System UI ran out of stack (`StackOverflowError`). The crash log added in 3.10.41 pointed straight at it. The vibration was not to blame (3.10.40 guessed wrong).
 - "Vibrate at the limit" is on by default again (it now goes straight to the vibrator, as since 3.10.40).
 
-## 3.10.43
+### 3.10.43
 
 **Fixes**
 - **The saved System UI crash really reaches the log now**: it is written 8 s after System UI starts (when sending lines to the app already works), split into pieces under the app's 400-character limit per line, and it is only deleted after being written (3.10.42 lost it).
 
-## 3.10.42
+### 3.10.42
 
 **Fixes**
 - **The saved System UI crash now survives "Copy log" with only the System UI part**: the error is written on a single line (its stack lines had no `[sistema]` mark and were filtered out, so 3.10.41 showed the warning with nothing after it).
 - The volume bar writes one log line when it reaches the maximum or minimum, to see how far it got before a crash.
 
-## 3.10.41
+### 3.10.41
 
 **Fixes**
 - **System UI crashes are now written down.** When System UI closes because of an error nobody caught, the error is saved and shows up in the app log (About → Copy log) after it restarts, with the exact place it failed.
@@ -127,13 +150,13 @@
   - only the volume panel itself is watched (the "high volume" warning and other windows with "volume" in their name were caught too);
   - the light and the pill shape, which are drawn inside HyperOS's own drawing, are guarded.
 
-## 3.10.40
+### 3.10.40
 
 **Fixes**
 - **Volume bar: the phone rebooted when the volume reached its maximum or minimum.** The vibration at the limit was asked through the volume window (`performHapticFeedback`), which is handled by the system core (system_server), so a failure there restarted the whole phone. It now goes straight to the vibrator, at most once every 150 ms, inside a guard that turns it off if it fails once.
 - "Vibrate at the limit" is now **off by default** until it is confirmed safe.
 
-## 3.10.39
+### 3.10.39
 
 **Fixes**
 - **iPhone-style volume bar, safer after two boot loops with 3.10.38**:
@@ -146,7 +169,7 @@
 - **Hide silent and do not disturb** (on by default): the two round buttons above the bar are hidden before they are drawn (they keep their space and cannot be tapped by mistake). They are still in the control center.
 - Turning the bar off puts everything back as HyperOS had it.
 
-## 3.10.38
+### 3.10.38
 
 **New** (in testing, off by default: System UI → Volume)
 - **iPhone-style volume bar**: everything moves with springs, no fixed durations.
@@ -158,19 +181,19 @@
   - Settings: on/off, "Vibrate at the limit" and "Stretch amount".
 - The volume panel diagnostics of 3.10.37 are removed.
 
-## 3.10.37
+### 3.10.37
 
 **Diagnostics**
 - **Volume panel structure**, to build the iPhone-style volume animation later (the bar comes out of the pressed button, stretches at the limit and vibrates). It only looks: it notes the title of each new System UI window once, and, for the volume window, its view tree each time its shape changes (up to 4 times): class and parents, id, position, size, visibility, transparency, scale, background, texts and slider values. It goes to the log as "volumen: …".
 
-## 3.10.36
+### 3.10.36
 
 **Fixes** (rest of the icon glass review)
 - **Glass on icons no longer blinks when going back to the home screen**: the icon is checked again but keeps its glass until the new check says otherwise (before it was cleared and came back after the check, or up to 2 s later with some themes).
 - **Sharper background with big wallpapers**: the wallpaper is now reduced in halves before the last smooth step. Reducing a 12 MP photo in one go skipped pixels and looked grainy, which was hidden before by the blur.
 - A drawing error in the icon glass is written to the log only once, not on every frame.
 
-## 3.10.35
+### 3.10.35
 
 **Fixes** (from a review of the glass on icons)
 - **Icons sometimes used the folders' blurred background**: the sharp background was asked for after the wallpaper had started loading, and if the loading finished first it was never prepared. It is now asked for first, and the loader prepares it if it is missing.
@@ -178,23 +201,23 @@
 - **No chromatic aberration on icons** (0 instead of 5 %): with any colour split the shader read the background 7 times with plain filtering, which looked faceted; without it, it uses the smooth 4-read path (also cheaper).
 - **Changing the wallpaper now updates the icon glass** right away (before, without folders on screen, it kept the old wallpaper until the launcher restarted).
 
-## 3.10.34
+### 3.10.34
 
 **New**
 - **Blur and quality of the glass on icons**: two new settings in Folders, "Icon blur" (0–30 dp, default 0) and "Icon glass quality" (25–100 %, default 100 %, almost one background point per screen pixel). The rest of the icon glass still uses the folders' values.
 
-## 3.10.33
+### 3.10.33
 
 **Changes**
 - The 3.10.31 change to how transparent icons are analysed is undone (icons are drawn into the 64×64 test image again, as before). The small icon after closing an app came from the theme's own open/close animation, not from HyperSpring.
 
-## 3.10.32
+### 3.10.32
 
 **Changes**
 - **Glass on transparent icons, sharper**: no blur at all (it refracts a sharp copy of the wallpaper, one sample per dp, prepared only when icon glass is on) and the colour separation is almost nothing (5 % of the folders'). Folders keep their blur.
 - **Log page**: the buttons are now at the top and the log is in a fixed-height box with its own scrolling. It starts at the end (the newest lines) and has a bar on the right that can be dragged to jump anywhere.
 
-## 3.10.31
+### 3.10.31
 
 **Fixes**
 - **Icon that stayed small for almost a second after closing an app** (with some icon themes, such as Super26): to check whether an icon is transparent, the glass behind icons drew it already shrunk to 64×64 (about 56 % of its size). Animated theme icons keep their last drawing, so they stayed small on the home screen until they drew again. The icon is now drawn at its real size and only the copy is shrunk, and its bounds are never changed, so it works with every theme.
@@ -202,68 +225,68 @@
 **Changes**
 - The diagnostics of 3.10.28–3.10.30 are removed.
 
-## 3.10.30
+### 3.10.30
 
 **Diagnostics**
 - **Icon that stays small after closing an app, third step**: the 3.10.29 log showed that none of the icon's own values change (its drawing scale stays 1.0). The log now also notes old-style view animations and animation matrices (they shrink a view while drawing without changing its scale), the icon's inner objects one level deep, whether the genie is still on screen, and it looks more often (0.06 to 1.3 s).
 
-## 3.10.29
+### 3.10.29
 
 **Diagnostics**
 - **Icon that stays small after closing an app, second step**: the 3.10.28 log showed that MIUI does not leave its floating icon behind and that the icon view itself keeps its size (scale 1). So the drawing inside the icon must be what shrinks. The log now also notes the icon's drawing box, its internal fields (scale, animation, size…) when the genie ends, and which of them change in the next second. If the genie did not know the icon, it asks MIUI for it. Up to 15 closes after a restart.
 
-## 3.10.28
+### 3.10.28
 
 **Diagnostics**
 - **Icon that stays small after closing an app**: with some icons (Settings, Calendar…), after the genie the icon is shown at about 60 % of its size for almost a second and then jumps back. This version only measures what happens in that moment (nothing changes): the real icon's size, scale and visibility when the genie ends and 0.15, 0.5 and 1 s later, whether MIUI still shows its floating icon after the genie, and when it shows the real icon again. It goes to the log as "cierre: …" (first 8 closes after a restart).
 
-## 3.10.27
+### 3.10.27
 
 **Changes**
 - **Bigger "H" in the app icon**: the H and its spring are 28 % bigger (they used to fill less than half of the icon), so the icon is easier to recognise at small sizes. The round icon grows a little less (20 %) to keep a margin inside the circle. The logo in the app (About, intro and update sheet) uses the same size.
 
-## 3.10.26
+### 3.10.26
 
 **Fixes**
 - **Some transparent icons had no glass**: with a theme, the launcher draws some icons a little later. If an icon was checked before it was drawn, it came out empty (or with a placeholder) and stayed without glass. Icons that do not look transparent are now checked again up to 3 times (after 0.7, 1.4 and 2.1 s). The first rejected icons are noted in the log with how transparent they are.
 
-## 3.10.25
+### 3.10.25
 
 **Changes**
 - **Softer glass on transparent icons**: the lens is narrower and bends less (45 % of the folders' lens, which is set in dp and was too big for a small icon), and the colour separation is very light (20 %). Folders are unchanged.
 - **Smaller APK**: the photo used behind the glass previews in the app is now 720×1280 instead of 1125×2000 (337 KB → 107 KB, and about 5 MB less memory when a preview is open).
 
-## 3.10.24
+### 3.10.24
 
 **Fixes**
 - **Glass on transparent icons on Kashi's launcher**: there the app icon has no image view inside; it draws its picture itself. The glass now goes in the icon's own background, in the square the launcher gives for the picture (`getIconBounds`), and transparency is measured by drawing the icon into a small image.
 
-## 3.10.23
+### 3.10.23
 
 **Fixes**
 - **Glass on transparent icons did not install on Kashi's launcher** (3.10.22): its app icons do not have a public `getIconImageView`. The method is now looked up among the declared ones of the icon's classes, and if there is none, the largest image inside the icon is used. The log says which way was used.
 
-## 3.10.22
+### 3.10.22
 
 **Fixes**
 - **Glass on transparent icons never appeared on Kashi's launcher**: there, app icons do not inherit from `ItemIcon` (folders do), so asking for the icon image failed on every icon. The method is now looked up on the icon's own class.
 
-## 3.10.21
+### 3.10.21
 
 **Log**
 - **Glass on transparent icons**: the log now says at which step it stops (icons seen, on the home screen or not, backgrounds set, draws, icons analysed and how transparent they are), and describes the first icons (their parents, image and drawable). With the Super26 theme on Kashi's launcher the glass still did not appear and the log did not say why.
 
-## 3.10.20
+### 3.10.20
 
 **Fixes**
 - **Glass on transparent icons did not install** on launchers whose icon classes do not override `onAttachedToWindow` (Kashi's launcher): it now hooks the one in `View`, filtered to app icons.
 
-## 3.10.19
+### 3.10.19
 
 **New**
 - **Liquid glass behind transparent icons** (off by default: Launcher → *Glass on transparent icons*). With a transparent icon pack (frosted glass icons), each transparent app icon on the home screen gets liquid glass behind it, with the same values as the folders. Only the glass body is drawn (the bent wallpaper), without an extra rim or shine, because the icon pack already has its own. Its shape comes from the icon itself. Opaque icons are left alone and cost nothing. Only on the home screen: not in the dock, the app drawer or inside folders. Applies after restarting the launcher.
 
-## 3.10.18
+### 3.10.18
 
 **Fixes** (from a review of 3.10.12 to 3.10.17 and two reports from a tester)
 - **PIN pad: the bottom half of the 0 key could not be pressed with a Key Size above 1.0**: the grid grew downwards past the edge of the keypad, and Android does not deliver touches outside a view's parent. The grid now fits inside the area that receives touches (first it moves up less, then the rows get closer, and only if needed the keys get smaller). This is noted once in the log.
@@ -272,29 +295,29 @@
 - **Glass clock**: no frame without a clock when coming back from the always-on display; no screen without a clock if HyperOS recreates the clock (for example when changing the clock style); no screen-on fade when the clock pieces cannot be followed; much less work on every System UI frame while the clock is not visible; the glass is now made once the clock stops moving instead of in the middle of the animation.
 - **PIN pad without glass if the keypad took more than 3 s to appear** (the 3.10.15 fix had a time limit).
 
-## 3.10.17
+### 3.10.17
 
 **Changes**
 - **Glass clock turns into glass in the middle of HyperOS's screen-on animation**, and on both pieces of the clock at the same time. Each piece of the glass (hours, minutes, the front layer…) now moves and stretches with its stock piece, so the glass can appear 150 ms after the screen turns on while the stock clock fades out (300 ms) instead of waiting for the animation to end. If the pieces overlap, the glass follows them as a whole.
 
-## 3.10.16
+### 3.10.16
 
 **Changes**
 - **Glass clock keeps HyperOS's screen-on animation**: when the screen turns on, the stock clock plays its stretch animation as usual, and the glass clock fades in over it (250 ms) once it stops moving (at most 1.5 s). Before 3.10.15 this happened only by accident, because the glass was not redrawn in time.
 
-## 3.10.15
+### 3.10.15
 
 **Fixes**
 - **Glass clock taking about a second to appear when the screen turns on**: when the phone went to and came back from the always-on display, the clock view was not redrawn, so Android kept its last (empty) picture until the next glass was ready. It is now redrawn as soon as it switches on or off. This was the real cause behind the "not visible 1.5 s after turning on" log lines.
 - **Mixed clock when turning the screen off from the lock screen** (some digits white, others glass): same cause. The glass is now removed at once and the stock clock animates to the always-on display on its own.
 - **PIN pad without glass until a key was touched** (3.10.12 regression): HyperOS fades the keypad in through a parent view, which does not redraw the keys, and the background capture loop stopped while the keypad was still transparent. It now waits up to 3 s for the keypad to show.
 
-## 3.10.14
+### 3.10.14
 
 **Fixes**
 - **Glass clock taking about a second to appear after unlocking with the fingerprint and locking again**: while HyperOS fades and moves the clock during the unlock animation, the phone still counts as locked, so a new glass was made from a half-faded clock. It came out empty or distorted and replaced the good one. The glass is no longer made while the stock clock is almost transparent (it is made when it shows again), and an empty result never replaces the glass that was there.
 
-## 3.10.13
+### 3.10.13
 
 **Fixes**
 - **Glass clock not showing for seconds after turning the screen on** (3.10.12 regression): while HyperOS animates the clock, each new glass was thrown away because another one was already on its way, and the stock clock stayed visible. A glass that still shows the right minute is now kept on screen until the new one is ready.
@@ -302,7 +325,7 @@
 **Log**
 - When the window curtain is skipped because HyperOS uses a fade instead of a slide (opening and closing an app very fast), the log now says whether it was an open or a close, the transition type and whether it interrupted another transition.
 
-## 3.10.12
+### 3.10.12
 
 **Fixes** (from a code review of everything since 3.6.0)
 - **Window curtain sometimes missing when opening and closing an app very fast**: the curtain was cancelled if HyperOS's first animation frame came more than 250 ms after the transition started, which can happen while the system is busy launching the app. It now waits up to 600 ms. Each reason for skipping the curtain is now logged every time it happens (at most once every 10 s per reason, with a count); before, each reason was logged only once per System UI start, so a missing curtain could not be traced.
@@ -312,47 +335,47 @@
 - **PIN pad glass**: the background capture loop also stops when the phone is no longer locked or the keypad is hidden only by transparency, and the capture thread reads the settings at most every 2 s instead of on every capture (up to 30 queries per second to the app).
 - **Drawer search bar**: the launcher's tint on the search icons is no longer removed, and the text colors are only changed and restored when the opacity crosses one half. If the drawer edge hook is not active, the search bar gets Xiaomi's blur back instead of being left without glass.
 
-## 3.10.11
+### 3.10.11
 
 **Fixes**
 - **Control center shrinking while you drag the brightness slider** (#71, ColorOS opening on): while a slider is dragged, HyperOS removes the background blur so you can see the real screen brightness. The ColorOS opening reads its progress from that blur, so it took it as a close and shrank and hid the rows, the brightness slider included. While a finger is on a slider, and until the blur comes back (or 1 s after lifting it), the opening now stays still. The first touch on a slider is written to the log with its class.
 
-## 3.10.10
+### 3.10.10
 
 **Changes**
 - **Drawer search bar uses the control center glass settings**: refraction, refraction width, lens shape (flat iOS 26 lens), color dispersion, saturation, blur and the light edge now come from the "Liquid glass" page of the control center, so both are the same material and change together. The five search bar settings added in 3.10.9 are removed (only the opacity stays). The control center reduces the lens on small pieces; the search bar does not, so its refraction stays visible.
 
-## 3.10.9
+### 3.10.9
 
 **New**
 - **Search bar glass settings** (Drawer section): refraction (0–40 dp, default 20), edge width (4–30 dp, default 12), color split (0–0.5, default 0.12), blur (0–15 dp, default 3) and edge light (0–2, default 1).
 
-## 3.10.8
+### 3.10.8
 
 **Changes**
 - **Drawer search bar refraction, squircle bevel**: 3.10.7 used a wide, soft bevel that magnified the whole capsule like a magnifying glass. The center now looks normal and all the bending (20 dp) happens in a narrow 12 dp band at the rim, with the same squircle profile as iOS 26 and the control center glass.
 
-## 3.10.7
+### 3.10.7
 
 **Changes**
 - **Drawer search bar refraction bends outward**: the glass took the image from just outside the capsule, so the icons looked pulled in and the effect was hard to notice. It now magnifies toward the edge like a lens (what is a bit further in shows at the rim). The displacement is capped at 0.45 of the bevel so the image never folds into streaks.
 
-## 3.10.6
+### 3.10.6
 
 **Changes**
 - **Drawer search bar, real glass material**: the capsule was painted with a flat gradient and a stroke, so it did not look like the rest of the glass. It now uses the light pass of the control center glass shader (light edge, Fresnel line, caustic), and the icons that pass under it are bent more at the edge (11 dp instead of 7) and saturated like the control center glass body.
 
-## 3.10.5
+### 3.10.5
 
 **New**
 - **Copy only part of the log**: the log page has two new buttons, "Copy launcher" and "Copy System UI", that copy only the `[inicio]` or `[sistema]` lines (with the phone details on top). The full log is often too long to paste in one message and gets cut off.
 
-## 3.10.4
+### 3.10.4
 
 **Fixes**
 - **Glass clock at boot**: while HyperOS kept moving the clock, every finished glass was thrown away because a newer one was already queued, and the newer one was thrown away too. When there is no glass yet, the first finished one is now shown right away.
 
-## 3.10.3
+### 3.10.3
 
 **Fixes**
 - **Glass clock taking seconds to appear** (measured in the log: each glass took 0.4–2.2 s, and the clock was rebuilt five times in a row after unlocking):
@@ -362,13 +385,13 @@
   - While HyperOS animates the clock (screen on, unlock), every frame asked for a new glass 60 ms later. It now waits 250 ms for the animation to stop.
 - **Immersive drawer not reaching the bottom** ("stretched 71 px up and 0 px down"): the stretch was measured on the first draw, while the drawer was still sliding up, so the list looked like it already reached the bottom. It now uses layout positions, which ignore translations.
 
-## 3.10.2
+### 3.10.2
 
 **Fixes**
 - **System UI lines missing from "Copy log"**: the app only accepted log lines from callers identified exactly as the launcher or `com.android.systemui`. A system UI running with a system UID (or the control center plugin) was silently dropped, while reading settings still worked. Both are now accepted as `[sistema]`.
 - **Lines from the first screen-on after a reboot were lost**: system UI starts before the phone is unlocked, when the app cannot store anything yet. Undelivered lines now wait in a queue (up to 100) and are sent, in order, as soon as the app accepts them. The first line now records the system UI process and its UID.
 
-## 3.10.1
+### 3.10.1
 
 **Changes**
 - **Drawer categories no longer hide** when scrolling. The list still goes under them, with the progressive blur.
@@ -378,7 +401,7 @@
 - **Streaks at the screen edges of the drawer**: when blurring next to the screen edge, the last row was repeated outward, so icons cut by the edge were stretched into "comets". Beyond the screen edge the blur now reads transparent.
 - **Search bar glass missing**: the lens was set up on the list's first draw. If the search bar had not been found yet, it was never drawn. The bar is now looked up again until it is found.
 
-## 3.10.0
+### 3.10.0
 
 **New**
 - **Immersive app drawer** (setting **Immersive drawer**, on by default, Android 13+, `DrawerImmersive`):
@@ -388,7 +411,7 @@
 - **Liquid glass floating search bar**: the list draws, under the search bar, the icons passing beneath it, lightly blurred and refracted at the rim (`DrawerEdge.LENS`: whatever is just outside comes in compressed, with a little chromatic aberration), instead of Xiaomi's blur.
 - The progressive blur at the list edges now sits at the screen edges (under the search bar and the categories).
 
-## 3.9.1
+### 3.9.1
 
 **Improvements**
 - **App drawer list edges**: the progressive blur is now the same one as the top of the HyperSpring app (`TopBlur`): an AGSL Gaussian blur whose radius grows smoothly toward the edge (two passes, 33 samples each), instead of stacked strips. No more steps or lines. Xiaomi's strips stay only for Android 12.
@@ -396,7 +419,7 @@
 **Fixes**
 - **Log**: it now keeps 300 lines and guarantees half of them to each side (launcher and system UI). Before, the many genie lines pushed out the lock screen ones, so the glass clock and glass sheet lines never showed up in "Copy log".
 
-## 3.9.0
+### 3.9.0
 
 **Improvements**
 - **HyperOS material (advanced textures) for the progressive blurs**: both now use Xiaomi's own view blur (`MiBlur`, the one behind folders, the control center and the drawer search bar) instead of our own blur, so they match the system design language.
@@ -404,26 +427,26 @@
   - **Lock screen glass card**: what is uncovered below the card is now a view with Xiaomi's blur, the first child of the shade window (below the clock, notifications and PIN pad), whose top follows the card edge and whose radius grows as you lift. There is no more crossfade between a sharp and a blurred picture, which looked doubled. The blur stays while the PIN pad is shown and fades out when it closes. Our own blur is now only drawn next to the card's rounded corners.
 - The log lists which Xiaomi blur methods the ROM offers (looking for a native gradient blur).
 
-## 3.8.9
+### 3.8.9
 
 **Improvements**
 - **App drawer list edges**: icons leaving the list at the top or bottom now blur progressively (stronger closer to the edge, like iOS) instead of fading into a dark band. Each edge only appears when there is more to scroll on that side and eases in with the first pixels of scrolling. Drawn on the GPU with three stacked blur layers per edge (`DrawerEdge`, Android 12+). New setting **Blur at the list edges** (0 turns it off).
 - Removed the 3.8.8 change that hid the drawer's background dimming, and its setting.
 
-## 3.8.8
+### 3.8.8
 
 **Improvements**
 - **Lock screen glass card**: the shadow is gone. The background behind the card is blurred progressively as you swipe up, and it stays blurred while the PIN pad is shown. The edge refraction is softer, with no visible square. Everything on the lock screen (clock, notifications, bottom shortcuts, lock icon and media) now rises with the card.
 - **App drawer**: progressive blur without the HyperOS dimming. New setting **Darken the drawer background** (off by default) brings the dimming back.
 - **Glass clock diagnostics**: the log now records how long the glass clock takes to appear after you turn the screen on.
 
-## 3.8.7
+### 3.8.7
 
 **Improvements**
 - **Glass sheet is now transparent**: through the card you see the real, still wallpaper; only its edge bends what is behind it, more and more as you lift it (full at a quarter of the screen), with chromatic aberration (stronger: ±2 dp) and a light line. The strip blends into the real background inward, with no step. Below the edge, the PIN pad background (dimmed or blurred) is drawn only outside the card, including around its rounded corners.
 - **PIN keys**: more bounce (damping 0.5, overshoots ~16%) and the right column arrives ~60 ms before the left one, besides the wave from the centre.
 
-## 3.8.6
+### 3.8.6
 
 **Improvements**
 - **Glass sheet rebuilt from scratch**: the whole lock screen (wallpaper included) is now the card that rises with your finger. Before, only a frame moved over a still wallpaper. The card is drawn as the background of the shade window: above the real wallpaper, below the clock and notifications, which still rise 1:1. Its wallpaper is a sharp full-resolution capture taken when you touch the screen (or the lock wallpaper if the capture comes out black).
@@ -432,7 +455,7 @@
 - **PIN keys entrance rebuilt** (new class `cc/PinIntro.java`): it uses the view's animation matrix, a transform nobody else uses, so it no longer fights HyperOS's animation or the iOS grid. The keys burst out of the keypad centre like a wave and overshoot ~10% before settling.
 - **Build**: `local-build/maven/build.sh` now stops if javac reports any error (before, it could package half-compiled code and still say OK).
 
-## 3.8.5
+### 3.8.5
 
 **Improvements**
 - **Glass sheet on swipe is real liquid glass**: the edge now bends the sharp background instead of a blurred copy (which looked like a ghost), with a neutral tint, the iOS-style curve pinned to the edge and chromatic aberration (colors split at the rim, more in the corners). The whole strip no longer shifts, which doubled the image.
@@ -441,7 +464,7 @@
 - **PIN keys rise from the center**: the keys fly out from the middle of the keypad to their place like a wave, and bounce a little on arrival (before they only grew in place).
 - **New setting "iOS-style dots and error"** (`telon_pin_dots`, on by default): the dot row jumps a little with each digit; with a wrong code the dots shake from side to side and the system error vibration plays. New class `cc/PinDots.java` (hooks `LockPatternUtils.reportFailedPasswordAttempt` and `append` of the dots view).
 
-## 3.8.4
+### 3.8.4
 
 **Improvements**
 - **Glass sheet looks like a real card**: below the sheet you now see the blurred, darkened background (like behind the PIN pad), so the lock screen reads as a card being lifted. Softer, wider shadow under the edge, and the light rim now glows along the bottom and fades up the sides (the two corner dots are gone).
@@ -449,14 +472,14 @@
 **Fixes**
 - **PIN keys pop-in animation**: HyperOS ran its own entrance animation at the same time, so the digits grew huge and then jumped into place. With "Keys pop in with a bounce" on, HyperOS's animation is now replaced by ours (idea from how the HyperiOS module does it; no code from it is used).
 
-## 3.8.3
+### 3.8.3
 
 **Improvements**
 - **Glass sheet on the lock screen**: much richer refraction (thicker lens edge with magnification and color dispersion, brighter rim, corner highlights and a soft shadow).
 - **Lock-screen clock and date** move up with your finger 1:1 together with the glass sheet (setting "Move the clock with the sheet").
 - **PIN keys pop in with a bounce**: they appear with a springy bounce, row by row, when the keypad shows, like iOS (setting "Keys pop in with a bounce").
 
-## 3.8.2
+### 3.8.2
 
 **Security**
 - **Settings provider**: it only answers system apps (or the current home app), not any app that knows a package name.
@@ -477,7 +500,7 @@
 - **Easy-mode glass sliders** are kept in backups.
 - **Less work per frame** on the PIN pad.
 
-## 3.8.1
+### 3.8.1
 
 **Improvements**
 - **HyperOS 4 folder resizing is back** (Kashi's launcher): stretching a folder by its handle resizes it with a spring that follows your finger, and its icons fly to their new place. It was removed by mistake in 3.2.0. New setting **HyperOS 4 folder resizing** in Folders.
@@ -485,7 +508,7 @@
 **Fixes**
 - **iOS 27 notifications on HyperOS 4** (#41): they now grow from the center of the status bar, where HyperOS 4 puts the clock, instead of from the left.
 
-## 3.8.0
+### 3.8.0
 
 **Improvements**
 - **Clearer settings**: every option has a clearer name and description. For example, the home toggle "Control center" is now "Control center glass".
@@ -495,7 +518,7 @@
 **Fixes**
 - **Glass sheet on the lock screen**: it showed no glass after 3.7.9. The refraction is back, fading smoothly inward.
 
-## 3.7.9
+### 3.7.9
 
 **Improvements**
 - **Glass PIN pad** (#67): the pressed key follows your finger with iOS-like rubber-band resistance and stretches as a drop towards it.
@@ -504,7 +527,7 @@
 - **Glass PIN pad** (#67): PIN keys are easier to hit: touches go to the nearest glass circle, not to the original cell.
 - **Glass sheet edge**: the glass sheet no longer shows a hard inner square. The refraction fades smoothly inward and the corners are rounded.
 
-## 3.7.8
+### 3.7.8
 
 **Improvements**
 - **Glass sheet when swiping** (lock screen): the glass sheet now follows your finger when you swipe up the lock screen to get to the PIN, instead of only flashing for an instant.
@@ -514,7 +537,7 @@
 **Fixes**
 - **iOS layout on the glass PIN pad**: the keys sit a little lower and never go under the passcode dots, so the top row can be tapped fully again.
 
-## 3.7.7
+### 3.7.7
 
 **Improvements**
 - **Glass sheet when swiping** (lock screen): when you swipe up the lock screen to get to the PIN, its edges carry liquid glass (setting **Glass sheet when swiping**).
@@ -522,38 +545,38 @@
 **Fixes**
 - **iOS grid on the glass PIN pad**: the iOS grid was not applied until you touched a key, so the digits came out together and the glass overlapped.
 
-## 3.7.6
+### 3.7.6
 
 **Improvements**
 - **Glass PIN pad** (#67): **iOS layout** setting: the keys are arranged in a 3×4 grid of big circles, with iOS spacing. The effect on nearby keys is now light: the light under your finger reaches the keys next to it (**Light on nearby keys**) instead of pushing them away.
 
-## 3.7.5
+### 3.7.5
 
 **Improvements**
 - **Glass PIN pad** (#67): bigger, like iOS: the whole pad grows (keys, digits and spacing; **Pad size**, 1.15 by default) and the glass fills more of each key (90 %). Pressing a key sends a wave to the others: nearby keys move away a little and swell, more the closer they are, and spring back; while you drag a key, its neighbours follow it a bit (**Effect on neighbours**; 0 turns it off).
 
-## 3.7.4
+### 3.7.4
 
 **Improvements**
 - **Glass PIN pad** (#67): the same blur as the control center glass; keys now really follow your finger (the touch is read from the key itself, so HyperOS's own press animation no longer swallows it, and moved keys are no longer clipped); the pad can be **centered on the screen** (**Height** moves it up or down); and with an animated wallpaper the glass keeps up, refreshing the background while the pad is on screen (**Background frames**, 30 per second by default; 0 = one capture).
 
-## 3.7.3
+### 3.7.3
 
 **Improvements**
 - **Glass PIN pad** (#67), closer to iOS 26: each key is now a glass drop that magnifies and bends the wallpaper across the whole circle, not only at the edge, with a thin bright rim. Keys are a bit bigger by default (80 %). New **Refraction** slider.
 - **Clear background** behind the PIN pad (on by default): removes HyperOS's blur behind the keys so the glass has something to bend, like iOS. **Dim background** sets how dark it gets.
 
-## 3.7.2
+### 3.7.2
 
 **Improvements**
 - **Glass PIN pad** (#67): the keys are now real liquid glass, like the control center: each circle bends the lock screen wallpaper behind it with the same lens and light rim, and what you see through it moves as you drag the key. Before it was a faint white circle that was hard to see. Idea inspired by the HyperiOS module (by @montfort_1607); no code from it is used.
 
-## 3.7.1
+### 3.7.1
 
 **Improvements**
 - **Glass PIN pad** (#67): smaller circles (**Size**, 72 % of the key by default), a light that comes from where your finger touches and is easy to see, and keys that follow your finger while you hold them, with a rubber-band feel, stretching towards it and bouncing back when you let go (**Follow finger**; 0 keeps them still). HyperOS keys don't report the pressed state, so the light never turned on before.
 
-## 3.7.0
+### 3.7.0
 
 **New**
 - **Glass PIN pad** (System → Lock screen, off by default, experimental) (#67): the lock screen PIN keys get a frosted glass circle behind them and light up when you press them, fading out slowly when you let go, like iOS. It works with themes (.mtz): nothing of the theme is replaced, the glass goes under each key's own background, so digits and colours stay the theme's. **Light on press** sets how much keys light up.

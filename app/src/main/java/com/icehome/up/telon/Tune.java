@@ -73,7 +73,7 @@ public final class Tune {
             {"telon_volume_stretch", "Cuánto se estira", 0f, 2f, 1f, 2, "Cuánto se alarga la barra al seguir pulsando en el tope. 1 = como en iOS; 0 no se estira."},
             {"telon_volume_size", "Tamaño de la barra", 0.6f, 1f, 0.82f, 2, "Tamaño de la barra respecto a la de HyperOS. Más pequeña se parece más a la de iOS. Los bordes van siempre redondos del todo."},
             {"telon_volume_hide_buttons", "Ocultar silencio y no molestar", 0f, 1f, 1f, -1, "Esconde los dos botones redondos (silencio y no molestar) que salen encima de la barra, como en iOS. Siguen en el centro de control."},
-            {"telon_volume_drop", "Sale como una gota", 0f, 1f, 1f, -1, "Al aparecer, la barra se queda pegada un momento al borde de la pantalla, se estira como una gota y se despega con un pequeño temblor. Apagado, crece sin más."},
+            {"telon_volume_drop", "Sale como una gota", 0f, 1f, 1f, -1, "Al pulsar las teclas, junto a ellas sale del borde de la pantalla un bulto redondeado, como media gota pegada a la pared. La barra sale de él estirada, unida por un cuello que se adelgaza, y se despega con un pequeño temblor; el bulto vuelve a meterse en el borde. Apagado, la barra crece sin más."},
             {"#", "Experimental"},
             {"telon_volume_wave", "Ola de luz al abrir el volumen", 0f, 1f, 0f, -1, "Al aparecer la barra de volumen, una onda de luz suave sale del borde de la pantalla, junto a la tecla, y se desvanece. Solo cerca de la barra, nunca en toda la pantalla."},
     };

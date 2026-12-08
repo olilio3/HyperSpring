@@ -64,9 +64,15 @@ su registro. (DISENO, sección 5; ROADMAP, «Planeado».)
 
 ## Pendiente
 
-1. **Firmar y publicar** cuando el usuario tenga el ordenador, tras `docs/PRUEBAS.md`.
-2. **Probar la 3.10.57:** la gota (si el estirón es pequeño, exagerarlo: se despega al 20 % del
-   camino, `NECK`), la ola de luz y que los toques pasan cuando la barra se ha ido.
+1. **Firmar y publicar la 3.7.0** cuando el usuario tenga el ordenador, tras `docs/PRUEBAS.md`.
+   La última release publicada es la 3.6.0, así que la siguiente se llama **3.7.0** (versionCode 162,
+   por encima de las de desarrollo). Las compilaciones de desarrollo 3.7.0–3.10.58 no se publicaron:
+   en el CHANGELOG van debajo de la entrada de la release, como «Development builds». Si hacen falta
+   más cambios antes de publicar, se apuntan en la entrada 3.7.0 sin subir el nombre.
+   Ojo: el actualizador compara nombres, así que un móvil con una de desarrollo (3.10.x) no verá
+   la 3.7.0 como nueva; hay que instalarla a mano.
+2. **Probar la gota nueva (3.10.58):** bulto en la pared (`NUB`, dibujado con el cuello en `DROP`),
+   la barra sale de él y se despega al 20 % del camino (`NECK`); ajustar tamaños si se ve poco, la ola de luz y que los toques pasan cuando la barra se ha ido.
 3. **Ideas de la barra de volumen evaluadas y sin hacer:** un «tic» suave por paso (con su ajuste,
    apagado de serie: hacer), tinte leve del icono según el volumen (hacer con cambios), menisco
    líquido en el relleno (no hacer).
