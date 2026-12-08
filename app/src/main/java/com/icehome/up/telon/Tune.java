@@ -67,6 +67,10 @@ public final class Tune {
             {"telon_pin_fps", "Fluidez del fondo (FPS)", 0f, 60f, 30f, 0, "Veces por segundo que se vuelve a capturar el fondo mientras el teclado está a la vista. Súbelo si tu fondo de pantalla es animado; 0 = una sola captura (gasta menos)."},
             {"telon_pin_sheet", "Ficha de cristal al deslizar", 0f, 1f, 1f, -1, "Al deslizar hacia arriba en la pantalla de bloqueo para sacar el teclado PIN, la pantalla sube como una ficha siguiendo el dedo, con un borde de cristal líquido en sus bordes, como en iOS 26. Necesita el teclado PIN de cristal."},
             {"telon_pin_sheet_move", "Subir el reloj con la ficha", 0f, 1f, 1f, -1, "Mientras la ficha de cristal sigue al dedo, el reloj, la fecha y el resto de la pantalla de bloqueo suben con ella exactamente lo mismo que el dedo, como una tarjeta de iOS. Necesita la ficha de cristal."},
+            {"#", "Volumen"},
+            {"telon_volume_ios", "Barra de volumen como iPhone", 0f, 1f, 0f, -1, "La barra de volumen sale del borde de los botones con un muelle, cada pulsación la empuja con una luz suave, y en el tope se estira como una goma. Al irse, se vuelve a meter en el borde. Con el panel ampliado no cambia nada. En pruebas."},
+            {"telon_volume_haptic", "Vibrar en el tope", 0f, 1f, 1f, -1, "Una vibración corta y seca al llegar al volumen máximo o mínimo y en cada pulsación de más, para que notes que no puedes subir más. Respeta el ajuste de vibrar al tocar del sistema."},
+            {"telon_volume_stretch", "Cuánto se estira", 0f, 2f, 1f, 2, "Cuánto se alarga la barra al seguir pulsando en el tope. 1 = como en iOS; 0 no se estira."},
     };
 
     /**
@@ -122,6 +126,9 @@ public final class Tune {
         com.icehome.up.cc.LockSheet.moveClock = f(c, "telon_pin_sheet_move") >= 0.5f;
         com.icehome.up.cc.PinGlass.appear = f(c, "telon_pin_appear") >= 0.5f;
         com.icehome.up.cc.PinDots.enabled = f(c, "telon_pin_dots") >= 0.5f;
+        com.icehome.up.cc.VolumeFx.enabled = f(c, "telon_volume_ios") >= 0.5f;
+        com.icehome.up.cc.VolumeFx.haptics = f(c, "telon_volume_haptic") >= 0.5f;
+        com.icehome.up.cc.VolumeFx.stretch = f(c, "telon_volume_stretch");
         com.icehome.up.cc.PinGlass.retune();   // el cristal de las teclas se recrea con los ajustes nuevos
         com.icehome.up.cc.LockClock.glass = f(c, "telon_lockclock_glass");
         com.icehome.up.cc.LockClock.edge = f(c, "telon_lockclock_edge");

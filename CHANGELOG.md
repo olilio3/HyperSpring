@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.10.38
+
+**New** (in testing, off by default: System UI → Volume)
+- **iPhone-style volume bar**: everything moves with springs, no fixed durations.
+  - **Entry**: the bar is born against the edge by the buttons (narrow and a little shorter) and comes off it with a barely visible bounce.
+  - **Each press** pushes it: it widens a little and moves inwards, and a soft white light comes out of the edge on the button's side (upper part for volume up, lower for volume down) and fades across the bar.
+  - **At the limit** (maximum or minimum): a short, crisp vibration, and every extra press stretches the bar towards that side like rubber (less each time), getting thinner to keep its "volume"; it springs back when you stop.
+  - **Exit**: while HyperOS fades it out, it tucks back into the edge at the same pace.
+  - Only drawing properties of a container HyperOS does not animate are changed (nothing is measured or laid out again). Parts are found by their resource names, not class names. The expanded panel is left alone. If it fails repeatedly it turns itself off.
+  - Settings: on/off, "Vibrate at the limit" and "Stretch amount".
+- The volume panel diagnostics of 3.10.37 are removed.
+
 ## 3.10.37
 
 **Diagnostics**

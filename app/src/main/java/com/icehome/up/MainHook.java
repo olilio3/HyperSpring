@@ -357,11 +357,11 @@ public class MainHook {
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("no se pudo instalar el reloj de cristal (¿otra versión de HyperOS?)", t);
             }
-            // Diagnóstico del panel de volumen (3.10.37): solo apunta su estructura en el registro.
+            // Barra de volumen como iPhone: mira su interruptor en cada fotograma del panel.
             try {
-                com.icehome.up.cc.VolumeProbe.install();
+                com.icehome.up.cc.VolumeFx.install(cl);
             } catch (Throwable t) {
-                com.icehome.up.telon.Log.e("no se pudo instalar el diagnóstico del volumen", t);
+                com.icehome.up.telon.Log.e("no se pudo instalar la barra de volumen como iPhone", t);
             }
             // Teclado PIN de cristal (#67): también mira su interruptor cada vez que aparece.
             try {
