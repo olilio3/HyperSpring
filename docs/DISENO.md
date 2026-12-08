@@ -109,6 +109,7 @@ El texto y los iconos sobre cristal necesitan un velo que garantice contraste co
 | SystemUI se reiniciaba en el tope del volumen (3.10.38-3.10.43) | Un `Runnable` llamaba a `run()` pensando en el método de la clase y se llamaba a sí mismo sin fin. Se culpó a la vibración sin pruebas | Pedir la causa al registro (3.10.41 apunta los cierres de SystemUI) antes de arreglar a ciegas; no llamar `run` a métodos de clase que se usan dentro de un `Runnable`. |
 | Reaccionar a cualquier aviso de volumen (3.10.38-3.10.46) | Android avisa también de los volúmenes ligados; uno ya al máximo parecía una pulsación en el tope: goma enorme, icono girado y vibración sin venir a cuento | Filtrar por el volumen que enseña el panel y quitar avisos repetidos. Grabar un vídeo y mirarlo fotograma a fotograma antes de dar algo por bueno. |
 | Aplastar con escala una píldora para hacerla fina (3.10.45) | Las puntas redondas se vuelven óvalos aplastados y la sombra se queda ancha | Para estrechar mucho, recortar (contorno) desde un lado; la escala solo para cambios pequeños. Probarlo antes en una maqueta. |
+| Recortar con `Outline.setPath` (3.10.47-3.10.48) | Ese recorte no suaviza el borde: dientes de sierra en los lados al moverse | Para recortar vistas, `setRoundRect` (suavizado); un Path solo si se dibuja uno mismo con `Paint` con suavizado. |
 
 ---
 

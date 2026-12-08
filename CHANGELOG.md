@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.10.49
+
+**Fixes** (found in a screen recording of 3.10.48)
+- **The three dots were still there and press-and-hold did nothing**: the expand button has no click listener on HyperOS 3, so it was not recognised. It is now found by its name (`volume_expand_button`), hidden, and press-and-hold sends it a tap. Holding also works on the icon, and the release no longer turns into a tap (on the icon it muted the volume).
+- **Jagged, saw-tooth edges** while coming in, leaving or stretching: the pill is always clipped with a smooth rounded rectangle again (the shape used since 3.10.47 is not anti-aliased).
+- **Coming in, the bar went 37 % too wide and past the screen edge**: width and height now share the same spring, with a small overshoot.
+- **The small pill looked like a square smudge**: less blur (14 px instead of 24) and only while it is really small.
+- The rubber stretch narrows the bar by cutting it instead of squeezing it, so the ends stay round.
+
 ## 3.10.48
 
 **Changes** (iPhone-style volume bar, as asked after testing 3.10.47)
