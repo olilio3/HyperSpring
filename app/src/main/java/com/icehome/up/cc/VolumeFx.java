@@ -637,7 +637,12 @@ public final class VolumeFx {
                 int w = v.getWidth(), h = v.getHeight();
                 // Solo la parte del lado de los botones (clipFrac del ancho), con puntas redondas.
                 int cw = Math.max(1, Math.round(w * clipFrac));
-                int left = side > 0 ? w - cw : 0;
+                // El trozo que se ve va en el CENTRO de la cápsula, no pegado a su borde: la cápsula
+                // de HyperOS ya tiene puntas redondas muy grandes, y un trozo pegado al borde quedaba
+                // cortado por ellas, con puntas torcidas que parecían cuadradas (lo vio el usuario).
+                // En el centro, las puntas que se ven son las nuestras. Luego apply() lo desplaza
+                // hacia el borde de la pantalla.
+                int left = (w - cw) / 2;
                 float rx = Math.min(cw, h) / 2f;
                 // Siempre redondeado normal: recortar con un Path (3.10.47) no suaviza el borde y en
                 // el vídeo de la 3.10.48 salían dientes de sierra en los lados.
@@ -887,8 +892,8 @@ public final class VolumeFx {
     private static final Spring PUSH = new Spring(520f, 0.55f), STR = new Spring(300f, 0.7f);
     // Versión chica mientras se cambia el volumen: sin rebote. Temblor del icono: rápido.
     private static final Spring SLIM = new Spring(260f, 0.85f), ROT = new Spring(900f, 0.28f);
-    /** Cuánto se estrecha la versión chica (0,55 = queda al 45 % de su ancho). */
-    private static final float SLIM_AMOUNT = 0.55f;
+    /** Cuánto se estrecha la versión chica (0,7 = queda al 30 % de su ancho; antes 45 %). */
+    private static final float SLIM_AMOUNT = 0.7f;
     /** Sin tocar nada, se va: tras aparecer y tras la última pulsación. */
     private static final long EXIT_AFTER_SHOW_MS = 1500, EXIT_AFTER_KEY_MS = 1200;
     /** Escala de la pastilla en la tecla (al nacer y al irse), como la de las notificaciones. */
@@ -978,7 +983,12 @@ public final class VolumeFx {
         float px = side > 0 ? w : 0f, py = h / 2f;
         // La goma estira solo hacia el lado del tope: se compensa con un desplazamiento.
         float ty = -limitDir * s * h / 2f;
-        float tx = side * (TX.value + r * 0.42f * w + out * edgeGap);
+        // Como el trozo visible va en el centro de la cápsula, se lleva todo hacia el borde lo que
+        // le sobra a cada lado: así la línea fina sigue pegada al borde de la pantalla.
+        View pl = pillRef == null ? null : pillRef.get();
+        float pw = pl != null && pl.getWidth() > 0 ? pl.getWidth() : w;
+        float centerShift = pw * (1f - clip) / 2f * sx;
+        float tx = side * (TX.value + r * 0.42f * w + out * edgeGap + centerShift);
         c.setPivotX(px);
         c.setPivotY(py);
         c.setScaleX(sx);

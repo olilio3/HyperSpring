@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.50
+
+**Fixes**
+- **The thin volume line had square-looking ends**: the visible slice was taken from the edge of HyperOS's pill, whose own big rounded ends cut it into a lopsided shape. The slice now comes from the middle of the pill (so its ends are our own round caps) and the whole bar is moved so the line still sits against the screen edge. It morphs smoothly from the big bar into the round line.
+- **Thinner line while changing the volume**: 30 % of the bar's width instead of 45 %.
+
 ## 3.10.49
 
 **Fixes** (found in a screen recording of 3.10.48)
