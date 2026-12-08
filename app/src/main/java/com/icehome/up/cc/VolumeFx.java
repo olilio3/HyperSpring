@@ -58,13 +58,14 @@ public final class VolumeFx {
      */
     // 3.10.53: más refracción, lupa y dispersión. Con 6/8 dp el usuario veía «un desenfoque
     // ligero, no cristal líquido»: en una cápsula de unos 50 dp esa lente casi no doblaba nada.
-    static final float GLASS_SAT = 1.85f, GLASS_BLUR_DP = 2f, GLASS_REFR = 20f, GLASS_REFR_H = 16f,
-            GLASS_CHROMA = 0.7f, GLASS_MAG = 0.05f;
+    // 3.10.55: aún «se nota poco»: más lente y lupa, y algo menos de desenfoque.
+    static final float GLASS_SAT = 1.85f, GLASS_BLUR_DP = 1.5f, GLASS_REFR = 28f, GLASS_REFR_H = 20f,
+            GLASS_CHROMA = 1f, GLASS_MAG = 0.07f;
     /**
      * Opacidad del relleno blanco del deslizador (0-255). Como en iOS, el relleno es una capa
      * blanca translúcida: debajo se sigue viendo el cristal y lo que dobla, también en la parte llena.
      */
-    static final int FILL_ALPHA = 165;
+    static final int FILL_ALPHA = 140;
 
     /** ¿Es esta la ventana del volumen y está encendida la barra como iPhone? */
     static boolean ownWindow(View root) {
@@ -907,7 +908,7 @@ public final class VolumeFx {
                 float stroke = 1.2f * d;
                 paint.setStrokeWidth(stroke);
                 float m = rimMotion;
-                paint.setAlpha(Math.round(255 * (0.45f + 0.55f * m)));
+                paint.setAlpha(Math.round(255 * (0.6f + 0.4f * m)));
                 float cw = Math.max(1f, w * clipFrac);
                 float left = (w - cw) / 2f;
                 float in = stroke / 2f;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.55
+
+**Changes** (iPhone-style volume bar)
+- **Stronger liquid glass**: the glass was there but hard to notice. More edge refraction (28 dp over a 20 dp band), more magnifying and colour dispersion, a bit less blur, and a brighter light rim.
+- **More see-through white fill**: 55 % white instead of 65 %, so the background shows more through the filled part.
+
 ## 3.10.54
 
 **Fixes** (iPhone-style volume bar)
