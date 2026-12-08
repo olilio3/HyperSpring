@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.44
+
+**Fixes**
+- **Found and fixed: System UI restarted at the maximum or minimum volume with the iPhone-style bar.** Pressing a key at the limit scheduled the stretch to be released 380 ms later, and that piece of code called itself over and over until System UI ran out of stack (`StackOverflowError`). The crash log added in 3.10.41 pointed straight at it. The vibration was not to blame (3.10.40 guessed wrong).
+- "Vibrate at the limit" is on by default again (it now goes straight to the vibrator, as since 3.10.40).
+
 ## 3.10.43
 
 **Fixes**

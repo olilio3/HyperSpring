@@ -106,6 +106,7 @@ El texto y los iconos sobre cristal necesitan un velo que garantice contraste co
 | Buscador que parecía una lupa (3.10.7) | Bisel ancho y suave para una pieza baja (39 dp): ampliaba toda la cápsula | El bisel tiene que ser estrecho respecto a la pieza, o con perfil squircle («lente plana»): centro normal, refracción en el canto. |
 | Dos juegos de ajustes para el mismo cristal (3.10.9) | Deslizadores propios del buscador, además de los del centro de control | Un material, un juego de ajustes (1.3). Se quitaron en la 3.10.10. |
 | Reloj de cristal que tarda segundos al arrancar (3.10.x) | El código del módulo empieza interpretado (sin compilar): el primer cálculo en la CPU es 10 veces más lento | Medir el primero y los siguientes por separado antes de rehacer algo; no tirar trabajo ya hecho si aún no hay nada que enseñar. |
+| SystemUI se reiniciaba en el tope del volumen (3.10.38-3.10.43) | Un `Runnable` llamaba a `run()` pensando en el método de la clase y se llamaba a sí mismo sin fin. Se culpó a la vibración sin pruebas | Pedir la causa al registro (3.10.41 apunta los cierres de SystemUI) antes de arreglar a ciegas; no llamar `run` a métodos de clase que se usan dentro de un `Runnable`. |
 
 ---
 

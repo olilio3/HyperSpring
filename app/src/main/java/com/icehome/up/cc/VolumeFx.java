@@ -56,7 +56,7 @@ public final class VolumeFx {
     /** Lo asigna telon.Tune.reload. */
     public static volatile boolean enabled = false;
     /** Vibrar en el tope (ajuste {@code telon_volume_haptic}). */
-    public static volatile boolean haptics = false;
+    public static volatile boolean haptics = true;
     /** Cuánto se estira en el tope (ajuste {@code telon_volume_stretch}; 1 = como iOS). */
     public static volatile float stretch = 1f;
     /** Tamaño respecto a la barra de HyperOS (ajuste {@code telon_volume_size}). */
@@ -321,7 +321,7 @@ public final class VolumeFx {
         STR.target = 0f;
         limitPushes = 0;
         glowT = -1f;
-        run();
+        animate();
     }
 
     private static void hidden() {
@@ -439,7 +439,7 @@ public final class VolumeFx {
         PUSH.vel += 2.2f;                              // ensanche ≈ 6 % en el pico
         TX.vel -= 3.2f * w;                            // hacia dentro ≈ 10 % del ancho
         glow(dir);
-        run();
+        animate();
     }
 
     /** Pulsación de más en el tope: se estira como una goma hacia ese lado. */
@@ -459,15 +459,22 @@ public final class VolumeFx {
         glow(dir);
         MAIN.removeCallbacks(RELEASE);
         MAIN.postDelayed(RELEASE, 380);
-        run();
+        animate();
     }
 
     private static final Runnable RELEASE = new Runnable() {
         @Override
         public void run() {
-            STR.target = 0f;
-            limitPushes = 0;
-            run();
+            // Ojo: dentro de un Runnable, «run()» a secas es este mismo método, no el de la
+            // clase. Así se llamaba a sí mismo sin fin y SystemUI se cerraba (StackOverflowError)
+            // 380 ms después de pulsar en el tope. Por eso el método de la clase se llama animate().
+            try {
+                STR.target = 0f;
+                limitPushes = 0;
+                animate();
+            } catch (Throwable t) {
+                fail("soltar", t);
+            }
         }
     };
 
@@ -544,7 +551,7 @@ public final class VolumeFx {
     private static boolean running;
     private static long lastFrameNs;
 
-    private static void run() {
+    private static void animate() {
         if (running) return;
         running = true;
         lastFrameNs = 0;
