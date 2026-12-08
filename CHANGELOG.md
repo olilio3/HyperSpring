@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.10.51
+
+**Changes** (iPhone-style volume bar)
+- **Touching the thin line makes it big** while your finger is on it, so it is easy to drag; when you let go it goes thin again and then leaves. Dragging no longer turns it thin under your finger.
+- **Light rim on the glass**: a thin bright edge, stronger at the top, that follows the bar's round shape and glows more while the bar moves (growing, thinning, push and stretch).
+
+**Diagnostics**
+- Each time the bar appears (the first 3 times, then only when it changes) the log notes the state of the glass in that window: whether there is a capture, each glass piece with its size, why it is or is not drawn, and whether MIUI's grey blur is still under it.
+
 ## 3.10.50
 
 **Fixes**

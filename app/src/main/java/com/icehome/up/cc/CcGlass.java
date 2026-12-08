@@ -2300,6 +2300,36 @@ public final class CcGlass {
         return f < 0 ? 0 : f > 1 ? 1 : f;
     }
 
+    /**
+     * Estado del cristal en una ventana (para el registro de la barra de volumen como iPhone):
+     * cada pieza con cristal de esa ventana, su tamaño y por qué se dibuja o no («why»).
+     * Solo lee: no cambia nada.
+     */
+    static String describe(View root) {
+        if (root == null) return "sin ventana";
+        StringBuilder sb = new StringBuilder();
+        sb.append("ajuste=").append(Tune.ccOn ? "sí" : "no")
+                .append(" captura=").append(backdrop != null ? backdrop.getWidth() + "x" + backdrop.getHeight() : "no")
+                .append(captureBroken ? " (rota)" : "").append(shaderBroken ? " sombreador roto" : "");
+        int n = 0;
+        for (Map.Entry<View, Skin> e : SKINS.entrySet()) {
+            View v = e.getKey();
+            Skin s = e.getValue();
+            if (!v.isAttachedToWindow() || v.getRootView() != root || v.getWidth() == 0) continue;
+            if (++n > 6) break;
+            sb.append(" | ").append(v.getClass().getSimpleName()).append(' ')
+                    .append(v.getWidth()).append('x').append(v.getHeight())
+                    .append(" why=").append(s.why)
+                    .append(" mezcla=").append(Math.round(s.currentActive() * 100)).append('%')
+                    .append(s.miCleared ? " sinGrisMIUI" : " conGrisMIUI")
+                    .append(" dibujos=").append(s.underCalls)
+                    .append(s.strong ? " fuerte" : "").append(s.auto ? " auto" : "")
+                    .append(s.suppressed ? " tapada" : "");
+        }
+        if (n == 0) sb.append(" | ninguna pieza con cristal en esta ventana");
+        return sb.toString();
+    }
+
     private static int dumps;
 
     /** Estado de cada pieza (LSPosed → Registros), las 3 primeras aperturas tras arrancar. */

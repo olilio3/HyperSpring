@@ -1,6 +1,13 @@
 package com.icehome.up.cc;
 
 import android.content.Context;
+import android.content.res.Resources;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -306,6 +313,13 @@ public final class VolumeFx {
                         case android.view.MotionEvent.ACTION_DOWN:
                             touching = true;
                             longFired = false;
+                            // Tocar la línea fina la vuelve grande mientras el dedo está encima
+                            // (como en iOS), para poder arrastrar el volumen con comodidad.
+                            if (shown) {
+                                SLIM.target = 0f;
+                                OUT.target = 0f;       // si ya se iba, vuelve
+                                animate();
+                            }
                             downX = e.getRawX();
                             downY = e.getRawY();
                             MAIN.removeCallbacks(EXIT_LATER);
@@ -321,6 +335,11 @@ public final class VolumeFx {
                         case android.view.MotionEvent.ACTION_CANCEL:
                             touching = false;
                             MAIN.removeCallbacks(LONG_PRESS);
+                            if (shown && !longFired) {
+                                // Al soltar vuelve a la línea fina y luego se va.
+                                SLIM.target = 1f;
+                                animate();
+                            }
                             if (shown) scheduleExit(EXIT_AFTER_KEY_MS);
                             break;
                     }
@@ -524,7 +543,34 @@ public final class VolumeFx {
         ROT.set(0f, 0f);
         scheduleExit(EXIT_AFTER_SHOW_MS);
         animate();
+        MAIN.removeCallbacks(GLASS_CHECK);
+        MAIN.postDelayed(GLASS_CHECK, 800);
     }
+
+    private static String lastGlass;
+    private static int glassChecks;
+
+    /**
+     * Comprobación del cristal (3.10.51): el usuario no veía cristal en la barra. Se anota cómo
+     * está el cristal de esta ventana las 3 primeras veces y luego solo cuando cambia.
+     */
+    private static final Runnable GLASS_CHECK = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                View root = rootRef == null ? null : rootRef.get();
+                if (root == null || !shown) return;
+                String d = CcGlass.describe(root);
+                if (glassChecks < 3 || !d.equals(lastGlass)) {
+                    glassChecks++;
+                    lastGlass = d;
+                    Log.i("volumen como iPhone: cristal " + d);
+                }
+            } catch (Throwable t) {
+                fail("comprobar cristal", t);
+            }
+        }
+    };
 
     /** Distancia de la barra al borde de la pantalla por el lado de los botones. */
     private static float edgeGap;
@@ -557,6 +603,7 @@ public final class VolumeFx {
         ROT.set(0f, 0f);
         MAIN.removeCallbacks(EXIT_LATER);
         MAIN.removeCallbacks(LONG_PRESS);
+        MAIN.removeCallbacks(GLASS_CHECK);
         touching = false;
         View ex = expandRef == null ? null : expandRef.get();
         if (ex != null) showExpand(ex);                // el panel ampliado usa los puntos para cerrarse
@@ -659,13 +706,82 @@ public final class VolumeFx {
         pillOldClip = pill.getClipToOutline();
         pill.setOutlineProvider(PILL);
         pill.setClipToOutline(true);
+        try {
+            pill.getOverlay().remove(RIM);
+            pill.getOverlay().add(RIM);
+        } catch (Throwable t) {
+            fail("brillo", t);
+        }
     }
 
     private static void unround(View pill) {
         if (pill == null || pill.getOutlineProvider() != PILL) return;
         pill.setOutlineProvider(pillOld != null ? pillOld : android.view.ViewOutlineProvider.BACKGROUND);
         pill.setClipToOutline(pillOldClip);
+        try {
+            pill.getOverlay().remove(RIM);
+        } catch (Throwable ignored) {
+        }
     }
+
+    /** Cuánto se nota el brillo del borde: más cuando la barra se mueve. */
+    private static volatile float rimMotion;
+
+    /**
+     * Borde de luz del cristal: una línea fina y clara alrededor de la cápsula, más viva arriba
+     * (de donde viene la luz) que en los lados. Sigue el trozo que se ve (clipFrac) y se aviva
+     * con el movimiento, como el canto del cristal de iOS al moverse. Va en el overlay de la
+     * cápsula, así queda encima del cristal y el recorte redondo también le afecta.
+     */
+    private static final Drawable RIM = new Drawable() {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private int shaderH = -1;
+
+        @Override
+        public void draw(Canvas c) {
+            try {
+                if (!shown) return;
+                android.graphics.Rect b = getBounds();
+                int w = b.width(), h = b.height();
+                if (w <= 0 || h <= 0) return;
+                float d = Resources.getSystem().getDisplayMetrics().density;
+                if (h != shaderH) {
+                    shaderH = h;
+                    // Degradado vertical: arriba más claro, en medio casi nada, abajo un reflejo suave.
+                    paint.setShader(new LinearGradient(0, 0, 0, h,
+                            new int[]{0xFFFFFFFF, 0x30FFFFFF, 0x1EFFFFFF, 0x80FFFFFF},
+                            new float[]{0f, 0.3f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+                    paint.setStyle(Paint.Style.STROKE);
+                }
+                float stroke = 1.2f * d;
+                paint.setStrokeWidth(stroke);
+                float m = rimMotion;
+                paint.setAlpha(Math.round(255 * (0.45f + 0.55f * m)));
+                float cw = Math.max(1f, w * clipFrac);
+                float left = (w - cw) / 2f;
+                float in = stroke / 2f;
+                rect.set(left + in, in, left + cw - in, h - in);
+                float r = Math.min(rect.width(), rect.height()) / 2f;
+                c.drawRoundRect(rect, r, r, paint);
+            } catch (Throwable t) {
+                fail("brillo", t);
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter cf) {
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
+    };
 
     /** Apagado: todo como lo deja HyperOS. */
     private static void restore() {
@@ -750,7 +866,9 @@ public final class VolumeFx {
             if (last == Integer.MIN_VALUE || idx != last) {
                 int dir = last == Integer.MIN_VALUE ? 0 : (idx > last ? 1 : -1);
                 limitPushes = 0;
-                SLIM.target = 1f;                      // cambiando el volumen: versión chica
+                // Cambiando el volumen con las teclas: versión chica. Con el dedo encima no: arrastrar
+                // la barra también avisa de cambios, y se quedaría fina bajo el dedo.
+                if (!touching) SLIM.target = 1f;
                 push(dir);
                 if ((idx == max && dir > 0) || (idx == min && dir < 0)) haptic();   // acaba de llegar al tope
             } else if (idx >= max || idx <= min) {
@@ -758,7 +876,7 @@ public final class VolumeFx {
                 // si llegó hasta aquí (3.10.42, buscando el cierre en el tope).
                 if (limitPushes == 0) Log.i("volumen como iPhone: tope " + (idx >= max ? "arriba" : "abajo")
                         + " (flujo " + stream + ", " + idx + " de " + min + "-" + max + ")");
-                SLIM.target = 1f;
+                if (!touching) SLIM.target = 1f;
                 limit(idx >= max ? 1 : -1);
             } else {
                 push(0);
@@ -1001,6 +1119,17 @@ public final class VolumeFx {
         setBlur(14f * Math.max(0f, Math.min(1f, (0.75f - Math.min(qx, qy)) / (0.75f - SEED))));
         if (containerFade == null || containerFade.ref.get() != c) containerFade = new Fade(c);
         containerFade.set(Math.max(0f, Math.min(1f, (1f - out) * 1.2f)));
+        // Brillo del borde según lo rápido que cambia la forma (adelgazar, empujón, goma, crecer).
+        float motion = Math.min(1f, Math.abs(SLIM.vel) * 0.5f + Math.abs(PUSH.vel) * 0.3f
+                + Math.abs(STR.vel) + Math.abs(SX.vel) * 0.3f);
+        // Sube rápido y baja despacio: el destello se ve aunque el movimiento sea corto.
+        rimMotion = motion > rimMotion ? motion : rimMotion * 0.9f + motion * 0.1f;
+        // El overlay no le da tamaño a sus dibujos: se le pone el de la cápsula.
+        View pr = pillRef == null ? null : pillRef.get();
+        if (pr != null && (RIM.getBounds().width() != pr.getWidth() || RIM.getBounds().height() != pr.getHeight())) {
+            RIM.setBounds(0, 0, pr.getWidth(), pr.getHeight());
+        }
+        RIM.invalidateSelf();
         if (clip != clipFrac) {
             clipFrac = clip;
             View pill = pillRef == null ? null : pillRef.get();
