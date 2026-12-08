@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.40
+
+**Fixes**
+- **Volume bar: the phone rebooted when the volume reached its maximum or minimum.** The vibration at the limit was asked through the volume window (`performHapticFeedback`), which is handled by the system core (system_server), so a failure there restarted the whole phone. It now goes straight to the vibrator, at most once every 150 ms, inside a guard that turns it off if it fails once.
+- "Vibrate at the limit" is now **off by default** until it is confirmed safe.
+
 ## 3.10.39
 
 **Fixes**

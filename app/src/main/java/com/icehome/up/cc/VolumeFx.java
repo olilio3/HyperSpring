@@ -16,7 +16,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.SparseIntArray;
 import android.view.Choreographer;
-import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -57,7 +56,7 @@ public final class VolumeFx {
     /** Lo asigna telon.Tune.reload. */
     public static volatile boolean enabled = false;
     /** Vibrar en el tope (ajuste {@code telon_volume_haptic}). */
-    public static volatile boolean haptics = true;
+    public static volatile boolean haptics = false;
     /** Cuánto se estira en el tope (ajuste {@code telon_volume_stretch}; 1 = como iOS). */
     public static volatile float stretch = 1f;
     /** Tamaño respecto a la barra de HyperOS (ajuste {@code telon_volume_size}). */
@@ -455,14 +454,35 @@ public final class VolumeFx {
         }
     };
 
+    private static long lastHapticMs;
+    private static android.os.Vibrator vibrator;
+
+    /**
+     * Un tic corto en el tope. Antes usaba View.performHapticFeedback desde la ventana del
+     * volumen: esa llamada la atiende el núcleo del sistema (system_server) y, al llegar al
+     * tope, el móvil se reiniciaba; nuestro try/catch no puede proteger otro proceso. Ahora se
+     * pide la vibración directamente al Vibrator, como hace el launcher (Haptics.java), como
+     * mucho una vez cada 150 ms y siempre dentro de try/catch.
+     */
     private static void haptic() {
         if (!haptics) return;
-        View c = columnRef == null ? null : columnRef.get();
-        if (c == null) c = containerRef == null ? null : containerRef.get();
-        if (c == null) return;
-        // Respeta el ajuste del sistema de vibrar al tocar. SEGMENT_TICK es el «tope» corto y seco.
-        c.performHapticFeedback(android.os.Build.VERSION.SDK_INT >= 30
-                ? HapticFeedbackConstants.SEGMENT_TICK : HapticFeedbackConstants.CLOCK_TICK);
+        long now = SystemClock.uptimeMillis();
+        if (now - lastHapticMs < 150) return;
+        lastHapticMs = now;
+        try {
+            View c = rootRef == null ? null : rootRef.get();
+            if (c == null) return;
+            Context ctx = c.getContext();
+            if (android.provider.Settings.System.getInt(ctx.getContentResolver(),
+                    android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return;
+            if (vibrator == null) vibrator = ctx.getSystemService(android.os.Vibrator.class);
+            android.os.Vibrator v = vibrator;
+            if (v == null || !v.hasVibrator()) return;
+            v.vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_TICK));
+        } catch (Throwable t) {
+            haptics = false;   // si falla una vez, no se vuelve a intentar hasta recargar ajustes
+            Log.e("volumen: vibración", t);
+        }
     }
 
     // ------------------------------------------------------------------ muelles y fotogramas
