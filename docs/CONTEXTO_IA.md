@@ -5,6 +5,78 @@ junto con `CLAUDE.md` y `docs/DISENO.md`. La más reciente va primero.
 
 ---
 
+# Sesión del 8-12-2026 (3.10.13 → 3.10.57)
+
+Rama `ccr-0d54cec2-5vgdho`, todo subido. **Sin release:** la 3.10.57 está compilada con la clave
+de depuración y el usuario la tiene instalada así. Cuando tenga el ordenador, hay que firmar
+una release con su clave (`KEYSTORE=... bash local-build/build.sh`) y antes pasar `docs/PRUEBAS.md`
+(tiene un apartado nuevo, 3b, para la barra de volumen).
+
+## Lo hecho
+
+- **3.10.13–3.10.18:** reloj de cristal (aparece antes, respeta la animación de encendido de
+  HyperOS) y el 0 del teclado PIN que no se podía pulsar con teclas grandes.
+- **3.10.19–3.10.36:** cristal líquido detrás de los iconos transparentes (`IconGlass`), con su
+  propio desenfoque y calidad, el arreglo del launcher de Kashi y del icono que se quedaba pequeño
+  tras cerrar una app. Detalles en el CHANGELOG.
+- **3.10.37–3.10.57: barra de volumen como iPhone (`cc/VolumeFx`).**
+  - Nace pequeña y borrosa en la tecla y crece con muelles (sin duraciones fijas). Al cambiar el
+    volumen se queda en una línea fina (recortada con `setRoundRect`, centrada en la cápsula y
+    llevada al borde); al tocarla se hace grande; en el tope se estira como una goma y vibra.
+  - Sin los tres puntos: el panel completo se abre manteniendo pulsada la barra (toque de mentira
+    a la ventana, en el sitio del botón `volume_expand_button`, que no tiene OnClickListener).
+  - Cristal propio (`VolumeFx.GLASS_*`): muy saturado, poco desenfoque, refracción de 28 dp,
+    borde de luz que brilla al moverse, relleno blanco translúcido (como iOS) y fundido de
+    entrada cuando llega la captura (~1/3 s tras aparecer la ventana).
+  - Gota al salir (se despega del borde con un temblor), ola de luz (en el apartado nuevo
+    **Experimental** de los ajustes, apagada) y la ventana deja pasar los toques cuando la barra
+    ya se ha ido.
+  - Fallos por el camino que conviene recordar (DISENO, sección 3): recursión de `run()` en un
+    Runnable que reiniciaba SystemUI en bucle (encontrada con el grabador de cierres
+    `SafeMode.watchCrashes`), puntas aplastadas al escalar, falsos topes de volúmenes ligados
+    (se filtra por el volumen activo), dientes de sierra con `Outline.setPath` y el cristal tapado
+    por la barra deslizante (`why=hija`).
+- **Registro:** cada aparición de la barra anota el estado del cristal («volumen como iPhone:
+  cristal …», con el `why` de cada pieza) y cómo está dibujado el relleno.
+
+## Pregunta a HyperCeiler sobre HyperOS 4 (discusión #1858)
+
+El usuario preguntó en el repositorio de HyperCeiler si la animación de abrir y cerrar apps del
+escritorio de OS4 se puede alcanzar. Respuesta (de varien199x, sin comprobar por nosotros):
+
+1. En OS4 el escritorio es nativo: HyperCeiler engancha en Dart (`libapp.so`) los recientes, la
+   vuelta al escritorio, el desbloqueo, el tamaño al volver de una carpeta y la velocidad de las
+   animaciones; en Rust, la colocación. **No toca la animación completa de abrir y cerrar apps**,
+   así que no se sabe cuánto está en Dart/Rust y cuánto en el sistema (`RemoteTransition` de Shell).
+2. Para que aguante entre versiones no usan direcciones fijas: buscan por patrones de
+   instrucciones ARM64, inicios de función y llamadas (Dart) o por textos de registro únicos y
+   `PT_GNU_EH_FRAME` (Rust), y **si no hay exactamente un candidato no enganchan nada**.
+3. En OS4 HyperCeiler no engancha nada en Java al abrir apps: no se sabe si el escritorio pasa la
+   posición del icono (`Intent.getSourceBounds()` / `ActivityOptions`).
+
+**Conclusión:** en OS4 nuestro genio no funcionaría tal cual (engancha clases Java de
+`com.miui.home`). Hooks nativos: no hacer por ahora (mucho trabajo, frágil, sin móvil con OS4).
+HyperCeiler es AGPL: se puede aprender la idea, no copiar código. **Vía a investigar:** que la
+transición pase por Shell (`RemoteTransition`, en SystemUI, que sigue siendo Java); entonces se
+podría hacer el genio desde ahí para cualquier launcher. Paso siguiente, cuando haya alguien con
+OS4: una versión de prueba que solo anote las transiciones de Shell al abrir y cerrar una app, y
+su registro. (DISENO, sección 5; ROADMAP, «Planeado».)
+
+## Pendiente
+
+1. **Firmar y publicar** cuando el usuario tenga el ordenador, tras `docs/PRUEBAS.md`.
+2. **Probar la 3.10.57:** la gota (si el estirón es pequeño, exagerarlo: se despega al 20 % del
+   camino, `NECK`), la ola de luz y que los toques pasan cuando la barra se ha ido.
+3. **Ideas de la barra de volumen evaluadas y sin hacer:** un «tic» suave por paso (con su ajuste,
+   apagado de serie: hacer), tinte leve del icono según el volumen (hacer con cambios), menisco
+   líquido en el relleno (no hacer).
+4. **Rendimiento de la barra:** medir fotogramas y tirones de cada aparición en el Helio G81 antes
+   de añadir más efectos.
+5. Si se queda un instante transparente entre el gris de HyperOS y el cristal, quitar el gris poco
+   a poco a la vez que entra el cristal.
+
+---
+
 # Sesión hasta el 7-12-2026 (3.8.7 → 3.10.12)
 
 Rama `ccr-0d54cec2-5vgdho`, todo subido. Sin releases: el usuario instala el APK de depuración

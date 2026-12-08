@@ -2,7 +2,7 @@
 
 Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher y a la interfaz del sistema, y cristal líquido al centro de control. Lo mantiene **olilio3** (github.com/olilio3/HyperSpring), que está aprendiendo Java. **Responde siempre en español** y explica lo que cambias de forma sencilla.
 
-> **Sesiones anteriores:** lee `docs/CONTEXTO_IA.md` (la última, hasta el 6/12/2026, versiones 3.8.7 a 3.10.10, va primero). Resume lo hecho, cómo compilar sin SDK y lo que quedó pendiente. Antes de proponer o cambiar algo visual, lee también `docs/DISENO.md`.
+> **Sesiones anteriores:** lee `docs/CONTEXTO_IA.md` (la última, el 8/12/2026, versiones 3.10.13 a 3.10.57, va primero). Resume lo hecho, cómo compilar sin SDK y lo que quedó pendiente. Antes de proponer o cambiar algo visual, lee también `docs/DISENO.md`.
 
 ## Lo básico
 
@@ -35,6 +35,7 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
 - **Interfaz del sistema:**
   - `telon/`: transición de cortina y modo seguro de SystemUI.
   - `cc/CcGlass.java` + `cc/GlassShader.java`: cristal del centro de control (y del volumen). Tiene la captura del fondo que comparten todos los cristales de SystemUI.
+  - `cc/VolumeFx.java`: barra de volumen como iPhone (ajuste `telon_volume_ios`, en pruebas). Muelles propios con Choreographer, recorte con `ViewOutlineProvider` (`PILL`), borde de luz (`RIM`), gota al salir (`NECK`), ola de luz (`WAVE`, experimental) y toque largo para el panel completo. Su cristal usa valores fijos (`GLASS_*`).
   - `cc/PinGlass.java`: teclado PIN de cristal (#67). Busca las teclas por sus cifras (no por nombres de clase) y pone el cristal debajo del fondo del tema.
   - `cc/LockSheet.java` (ficha de cristal que sube al desbloquear) y `cc/LockClock.java` (reloj de cristal, calculado en la CPU en el hilo `HyperSpring-lockclock`).
   - `cc/GlassLook.java`: el aspecto del cristal del centro de control para usarlo fuera de él (notificación flotante, vista previa de la app, buscador del cajón). Sus `Params` se rellenan con las claves `kashiplus_cc_*`.

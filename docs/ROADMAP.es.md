@@ -27,6 +27,7 @@ Sin empezar y sin orden fijo.
 - [ ] **Genio en los widgets:** al abrir una app desde un widget, la ventana sale del widget.
 - [ ] **Gesto de atrás predictivo con físicas:** mientras se arrastra, la pantalla se encoge y se inclina siguiendo el dedo (con la física del telón); al soltar, vuelve con muelle o se cierra. En el Redmi 14C HyperOS no trae animaciones de atrás predictivas, así que hay que crearlas.
 - [ ] **Iconos que se apartan con muelle** al arrastrar uno por el escritorio, en vez de deslizarse en línea recta.
+- [ ] **HyperOS 4: abrir y cerrar apps desde el sistema.** En OS4 el escritorio es nativo (Dart y Rust) y el genio actual no llega. Investigar si la animación pasa por Shell (`RemoteTransition`, en la interfaz del sistema): así funcionaría con cualquier launcher. Primero, una versión de prueba que lo anote y el registro de alguien con OS4.
 - [ ] **Tic al cambiar la pila de widgets**, como el que ya tienen el genio al aterrizar y las carpetas al cambiar de tamaño.
 
 ### Nuevos estilos al abrir y cerrar apps
