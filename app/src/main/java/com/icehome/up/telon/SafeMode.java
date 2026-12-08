@@ -104,13 +104,27 @@ public final class SafeMode {
         if (c == null) return;
         try {
             final android.content.ContentResolver r = c.getContentResolver();
-            String last = Settings.Global.getString(r, CRASH);
+            final String last = Settings.Global.getString(r, CRASH);
             if (last != null && !last.isEmpty()) {
-                // En una sola línea: «Copiar registro» con solo [sistema] se queda con las líneas
-                // que empiezan por esa marca, y las de la pila (sin marca) se perdían (3.10.41).
-                Log.w("la interfaz se cerró la última vez por un error: "
-                        + last.replace("\r", "").replace("\n\tat ", " ← ").replace("\n", " ‖ ").replace("\t", " "));
-                Settings.Global.putString(r, CRASH, "");
+                // Se cuenta unos segundos después, con el envío a la app ya en marcha, y en trozos
+                // de menos de 400 caracteres (la app recorta cada línea a 400). Cada trozo empieza
+                // por [sistema], así que «Copiar registro» con solo el sistema no lo pierde.
+                // Se borra después de contarlo, no antes (en la 3.10.42 se perdía).
+                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            String flat = last.replace("\r", "").replace("\n\tat ", " ← ").replace("\n", " ‖ ").replace("\t", " ");
+                            int n = (flat.length() + 339) / 340;
+                            for (int i = 0; i < n && i < 12; i++) {
+                                Log.w("cierre de la interfaz (" + (i + 1) + "/" + n + "): "
+                                        + flat.substring(i * 340, Math.min(flat.length(), (i + 1) * 340)));
+                            }
+                            Settings.Global.putString(r, CRASH, "");
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }, 8000);
             }
             final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
             Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {

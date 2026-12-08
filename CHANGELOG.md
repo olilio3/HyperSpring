@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.43
+
+**Fixes**
+- **The saved System UI crash really reaches the log now**: it is written 8 s after System UI starts (when sending lines to the app already works), split into pieces under the app's 400-character limit per line, and it is only deleted after being written (3.10.42 lost it).
+
 ## 3.10.42
 
 **Fixes**
