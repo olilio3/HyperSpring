@@ -37,8 +37,8 @@ no sirve), y con **Borrar** en la página del registro para empezar limpio.
 
 ## 3b. Barra de volumen como iPhone (si está activada)
 
-- [ ] Pulsar una tecla de volumen: la barra sale pequeña desde el borde, crece (con la gota: se
-      queda pegada al borde, se estira y se despega con un temblor) y el cristal entra con fundido.
+- [ ] Pulsar una tecla de volumen: la barra sale pequeña desde el borde, crece y el cristal entra
+      con fundido.
 - [ ] Subir y bajar: se queda en una línea fina con puntas redondas. En el tope se estira como una
       goma y vibra (si está activado), sin estirones raros a mitad de volumen.
 - [ ] Tocar la línea fina: se hace grande mientras tienes el dedo; arrastrar cambia el volumen;

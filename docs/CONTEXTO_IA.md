@@ -28,7 +28,7 @@ una release con su clave (`KEYSTORE=... bash local-build/build.sh`) y antes pasa
   - Cristal propio (`VolumeFx.GLASS_*`): muy saturado, poco desenfoque, refracción de 28 dp,
     borde de luz que brilla al moverse, relleno blanco translúcido (como iOS) y fundido de
     entrada cuando llega la captura (~1/3 s tras aparecer la ventana).
-  - Gota al salir (se despega del borde con un temblor), ola de luz (en el apartado nuevo
+  - Ola de luz (en el apartado nuevo
     **Experimental** de los ajustes, apagada) y la ventana deja pasar los toques cuando la barra
     ya se ha ido.
   - Fallos por el camino que conviene recordar (DISENO, sección 3): recursión de `run()` en un
@@ -71,8 +71,8 @@ su registro. (DISENO, sección 5; ROADMAP, «Planeado».)
    más cambios antes de publicar, se apuntan en la entrada 3.7.0 sin subir el nombre.
    Ojo: el actualizador compara nombres, así que un móvil con una de desarrollo (3.10.x) no verá
    la 3.7.0 como nueva; hay que instalarla a mano.
-2. **Probar la gota nueva (3.10.58):** bulto en la pared (`NUB`, dibujado con el cuello en `DROP`),
-   la barra sale de él y se despega al 20 % del camino (`NECK`); ajustar tamaños si se ve poco, la ola de luz y que los toques pasan cuando la barra se ha ido.
+2. **Probar en el móvil:** la gota se quitó (3.10.58, a petición del usuario: difícil de dejar bien);
+   quedan por probar la ola de luz y que los toques pasan cuando la barra se ha ido.
 3. **Ideas de la barra de volumen evaluadas y sin hacer:** un «tic» suave por paso (con su ajuste,
    apagado de serie: hacer), tinte leve del icono según el volumen (hacer con cambios), menisco
    líquido en el relleno (no hacer).

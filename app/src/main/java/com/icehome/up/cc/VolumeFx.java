@@ -83,8 +83,6 @@ public final class VolumeFx {
     public static volatile float size = 0.82f;
     /** Esconder los botones de silencio y no molestar (ajuste {@code telon_volume_hide_buttons}). */
     public static volatile boolean hideButtons = true;
-    /** Sale como una gota pegada al borde (ajuste {@code telon_volume_drop}). */
-    public static volatile boolean drop = true;
     /** Ola de luz al aparecer (ajuste {@code telon_volume_wave}, en «Experimental»). */
     public static volatile boolean wave = false;
     /**
@@ -691,12 +689,6 @@ public final class VolumeFx {
         for (View v = c; v != null && v != root; v = v.getParent() instanceof View ? (View) v.getParent() : null) left += v.getLeft();
         edgeGap = Math.max(0f, side > 0 ? sw - (left + c.getWidth()) : left);
         pop();
-        if (drop && edgeGap > 2f) {
-            NECK.set(1f, 0f);
-            NECK.target = 1f;
-            neckHeld = true;
-            startDrop(c, root, ra[0], sw);
-        }
         if (wave) startWave();
         STR.set(0f, 0f);
         PUSH.set(0f, 0f);
@@ -748,10 +740,6 @@ public final class VolumeFx {
         OUT.target = 0f;
         SLIM.set(0f, 0f);
         SLIM.target = 0f;                              // sale grande
-        NECK.set(0f, 0f);
-        NECK.target = 0f;
-        neckHeld = false;
-        stopDrop();
         touchable(true);
     }
 
@@ -768,11 +756,7 @@ public final class VolumeFx {
         OUT.set(0f, 0f);
         OUT.target = 0f;
         ROT.set(0f, 0f);
-        NECK.set(0f, 0f);
-        NECK.target = 0f;
-        neckHeld = false;
         stopWave();
-        stopDrop();
         touchable(true);                               // HyperOS la vuelve a usar la próxima vez
         MAIN.removeCallbacks(EXIT_LATER);
         MAIN.removeCallbacks(LONG_PRESS);
@@ -788,10 +772,7 @@ public final class VolumeFx {
         reset(containerRef);
         reset(shadowRef);
         View icon = iconRef == null ? null : iconRef.get();
-        if (icon != null) {
-            icon.setRotation(0f);
-            icon.setScaleX(1f);
-        }
+        if (icon != null) icon.setRotation(0f);
         for (Fade f : fades) f.restore();
         if (containerFade != null) containerFade.restore();
         setBlur(0f);
@@ -965,7 +946,6 @@ public final class VolumeFx {
         unfill();
         touchable(true);
         stopWave();
-        stopDrop();
         View ringer = ringerRef == null ? null : ringerRef.get();
         if (ringer != null && ringerHidden) ringer.setVisibility(View.VISIBLE);
         ringerHidden = false;
@@ -1191,15 +1171,6 @@ public final class VolumeFx {
     private static final Spring PUSH = new Spring(520f, 0.55f), STR = new Spring(300f, 0.7f);
     // Versión chica mientras se cambia el volumen: sin rebote. Temblor del icono: rápido.
     private static final Spring SLIM = new Spring(260f, 0.85f), ROT = new Spring(900f, 0.28f);
-    /**
-     * Gota (3.10.57): 1 = el lado de la pared sigue pegado al borde de la pantalla, 0 = suelta.
-     * Al soltarse pasa un poco de 0 (blando): la barra se encoge y tiembla un momento.
-     */
-    private static final Spring NECK = new Spring(380f, 0.32f);
-    /** La gota sigue pegada (aún no se ha despegado en esta aparición). */
-    private static boolean neckHeld;
-    /** Bulto pegado a la pared del que sale la barra: 0 = metido en la pared, 1 = fuera. */
-    private static final Spring NUB = new Spring(420f, 0.55f);
     /** Cuánto se estrecha la versión chica (0,7 = queda al 30 % de su ancho; antes 45 %). */
     private static final float SLIM_AMOUNT = 0.7f;
     /** Sin tocar nada, se va: tras aparecer y tras la última pulsación. */
@@ -1250,11 +1221,8 @@ public final class VolumeFx {
                 more |= SLIM.step(dt);
                 more |= OUT.step(dt);
                 more |= ROT.step(dt);
-                more |= NECK.step(dt);
-                more |= NUB.step(dt);
                 apply();
                 more |= waveFrame();
-                more |= dropFrame();
                 if (more && shown) Choreographer.getInstance().postFrameCallback(this);
                 else running = false;
             } catch (Throwable t) {
@@ -1299,45 +1267,14 @@ public final class VolumeFx {
         // le sobra a cada lado: así la línea fina sigue pegada al borde de la pantalla.
         View pl = pillRef == null ? null : pillRef.get();
         float pw = pl != null && pl.getWidth() > 0 ? pl.getWidth() : w;
-        // Gota: el lado de la pared se queda pegado al borde de la pantalla mientras la barra sale,
-        // estirándose hacia él; al pasar el 80 % del camino se despega y tiembla (NECK pasa de 0).
-        // El estirón se hace con escala desde el lado de la pared, y luego se lleva todo hacia la
-        // pared lo mismo que creció: así el lado de fuera no se mueve y el de la pared llega al borde.
-        if (neckHeld && TX.value < edgeGap * 0.2f) {
-            neckHeld = false;
-            NECK.target = 0f;
-            NUB.target = 0f;                           // el bulto de la pared vuelve a entrar
-        }
-        float vw = pw * clip * sx;                     // ancho visible en pantalla, sin la gota
-        float ex = 1f;
-        if (NECK.value != 0f && vw > 1f) {
-            // Se estira hacia la punta del bulto de la pared (no hasta la pared): el resto lo
-            // une el cuello que dibuja DROP. Solo un 60 %, para que el cuello se vea.
-            float gap = Math.max(0f, edgeGap - TX.value - nubDepth * Math.max(0f, NUB.value)) * 0.6f;
-            ex = Math.max(0.85f, Math.min(2.5f, 1f + NECK.value * gap / vw));
-            sx *= ex;
-            // Como un líquido: al estirarse adelgaza un poco, al encogerse engorda.
-            sy *= Math.max(0.8f, Math.min(1.06f, 1f - 0.3f * (ex - 1f)));
-        }
         float centerShift = pw * (1f - clip) / 2f * sx;
-        float tx = side * (TX.value + r * 0.42f * w + out * edgeGap + centerShift + vw * (ex - 1f));
+        float tx = side * (TX.value + r * 0.42f * w + out * edgeGap + centerShift);
         c.setPivotX(px);
         c.setPivotY(py);
         c.setScaleX(sx);
         c.setScaleY(sy);
         c.setTranslationX(tx);
         c.setTranslationY(ty);
-        if (dropOn) {
-            // Dónde está el extremo de la barra que da a la pared, en la ventana: el mismo cálculo
-            // que hace Android con la escala (desde el pivote) y el desplazamiento del contenedor.
-            float ph = pl != null && pl.getHeight() > 0 ? pl.getHeight() : h;
-            float xEnd = side > 0 ? pillLeft + pw * (1f + clip) / 2f : pillLeft + pw * (1f - clip) / 2f;
-            barEdgeX = contLeft + px + (xEnd - px) * sx + tx;
-            barCy = contTop + py + (pillTop + ph / 2f - py) * sy + ty;
-            barHalfH = ph * sy / 2f;
-            barCapR = Math.min(pw * clip * sx, ph * sy) / 2f;
-            DROP.invalidateSelf();
-        }
         // Borrosa mientras es pequeña (como las notificaciones iOS 27); nítida a su tamaño.
         // Solo cuando es de verdad pequeña (por debajo del 75 %), y menos que antes: con 24 px la
         // pastilla se veía como un borrón cuadrado.
@@ -1366,10 +1303,7 @@ public final class VolumeFx {
         float vis = Math.max(0f, Math.min(1f, (clip - 0.55f) / 0.35f));
         for (Fade f : fades) f.set(vis);
         View icon = iconRef == null ? null : iconRef.get();
-        if (icon != null) {
-            icon.setRotation(ROT.value);
-            icon.setScaleX(1f / ex);                   // el icono no se deforma con la gota
-        }
+        if (icon != null) icon.setRotation(ROT.value);
         // Ya se ha ido del todo: la ventana de HyperOS sigue ahí un rato, invisible, y se comía
         // los toques en ese sitio. Se deja pasar los toques hasta que vuelva a salir.
         if (OUT.target >= 1f && out > 0.9f) touchable(false);
@@ -1429,145 +1363,6 @@ public final class VolumeFx {
     }
 
     private static boolean loggedPass;
-
-    // ------------------------------------------------------------------ gota de la pared
-
-    /*
-     * Gota (3.10.58, como la describió el usuario): al pulsar, junto a las teclas sale de la pared
-     * la mitad de un rectángulo redondeado (un bulto pegado al borde de la pantalla). La barra sale
-     * de él estirada, unida por un cuello que se va adelgazando; al despegarse, el cuello se rompe,
-     * la barra tiembla y el bulto vuelve a meterse en la pared. El bulto y el cuello se dibujan en
-     * la capa de encima de la ventana (overlay), con el mismo blanco translúcido que el borde.
-     */
-    private static boolean dropOn;
-    private static float wallX, nubCy, nubDepth, nubH;
-    private static float contLeft, contTop, pillLeft, pillTop;
-    private static volatile float barEdgeX, barCy, barHalfH, barCapR;
-
-    private static void startDrop(View c, View root, int rootScreenX, int sw) {
-        try {
-            View pill = pillRef == null ? null : pillRef.get();
-            if (pill == null || root.getWidth() <= 0) return;
-            float d = root.getResources().getDisplayMetrics().density;
-            // Posiciones de diseño (sin escalas ni desplazamientos): contenedor en la ventana y
-            // cápsula dentro del contenedor.
-            contLeft = 0f;
-            contTop = 0f;
-            for (View v = c; v != null && v != root; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
-                contLeft += v.getLeft() - (v == c ? 0 : v.getScrollX());
-                contTop += v.getTop() - (v == c ? 0 : v.getScrollY());
-            }
-            pillLeft = 0f;
-            pillTop = 0f;
-            for (View v = pill; v != null && v != c; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
-                pillLeft += v.getLeft();
-                pillTop += v.getTop();
-            }
-            wallX = side > 0 ? sw - rootScreenX : -rootScreenX;
-            float k = Math.max(0.5f, Math.min(1f, size));
-            nubCy = contTop + pillTop + pill.getHeight() / 2f;
-            nubH = Math.min(pill.getHeight() * k * 0.55f, 160f * d);
-            nubDepth = Math.max(5f * d, Math.min(11f * d, edgeGap * 0.5f));
-            barEdgeX = wallX;
-            barCy = nubCy;
-            barHalfH = 0f;
-            barCapR = 0f;
-            NUB.set(0f, 0f);
-            NUB.target = 1f;
-            DROP.setBounds(0, 0, root.getWidth(), root.getHeight());
-            root.getOverlay().remove(DROP);
-            root.getOverlay().add(DROP);
-            dropOn = true;
-        } catch (Throwable t) {
-            fail("gota", t);
-        }
-    }
-
-    private static void stopDrop() {
-        if (!dropOn) return;
-        dropOn = false;
-        NUB.set(0f, 0f);
-        NUB.target = 0f;
-        try {
-            View root = rootRef == null ? null : rootRef.get();
-            if (root != null) root.getOverlay().remove(DROP);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /** Un fotograma de la gota; true si sigue. */
-    private static boolean dropFrame() {
-        if (!dropOn) return false;
-        if (!neckHeld && NUB.target == 0f && Math.abs(NUB.value) < 0.01f && Math.abs(NUB.vel) < 0.05f) {
-            stopDrop();
-            return false;
-        }
-        DROP.invalidateSelf();
-        return true;
-    }
-
-    private static final Drawable DROP = new Drawable() {
-        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Path neck = new android.graphics.Path();
-        private final RectF nub = new RectF();
-
-        @Override
-        public void draw(Canvas c) {
-            try {
-                if (!dropOn) return;
-                float d = Resources.getSystem().getDisplayMetrics().density;
-                float n = Math.max(0f, NUB.value);
-                fill.setColor(0x4DFFFFFF);
-                edge.setStyle(Paint.Style.STROKE);
-                edge.setStrokeWidth(1f * d);
-                edge.setColor(0x73FFFFFF);
-                // El bulto: un rectángulo redondeado centrado en la pared (la mitad queda fuera).
-                float depth = nubDepth * n;
-                float hh = nubH * (0.45f + 0.55f * Math.min(1f, n)) / 2f;
-                if (depth > 0.5f) {
-                    nub.set(wallX - depth, nubCy - hh, wallX + depth, nubCy + hh);
-                    float rr = Math.min(depth, hh);
-                    c.drawRoundRect(nub, rr, rr, fill);
-                    c.drawRoundRect(nub, rr, rr, edge);
-                }
-                // El cuello, mientras sigue pegada: de la punta del bulto al extremo de la barra.
-                float dist = side * (wallX - barEdgeX);  // de la pared a la barra, hacia dentro
-                if (neckHeld && depth > 0.5f && dist > depth * 0.6f && barCapR > 0.5f) {
-                    float k = edgeGap > 1f ? Math.max(0f, Math.min(1f, (1f - TX.value / edgeGap) / 0.8f)) : 1f;
-                    float a = hh * 0.7f;
-                    float b = Math.min(barHalfH, barCapR) * 0.8f;
-                    float t = Math.min(a, b) * (1f - 0.85f * k);   // cada vez más fino
-                    float us = depth * 0.5f, ue = dist + 2f * d;   // un poco dentro de la barra
-                    float x0 = wallX - side * us, x1 = wallX - side * ue;
-                    float xm0 = wallX - side * (us + (ue - us) * 0.45f), xm1 = wallX - side * (us + (ue - us) * 0.55f);
-                    float midY = (nubCy + barCy) / 2f;
-                    neck.rewind();
-                    neck.moveTo(x0, nubCy - a);
-                    neck.cubicTo(xm0, midY - t, xm1, midY - t, x1, barCy - b);
-                    neck.lineTo(x1, barCy + b);
-                    neck.cubicTo(xm1, midY + t, xm0, midY + t, x0, nubCy + a);
-                    neck.close();
-                    c.drawPath(neck, fill);
-                }
-            } catch (Throwable t) {
-                fail("gota", t);
-            }
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-        }
-
-        @Override
-        public void setColorFilter(android.graphics.ColorFilter cf) {
-        }
-
-        @Override
-        public int getOpacity() {
-            return android.graphics.PixelFormat.TRANSLUCENT;
-        }
-    };
 
     // ------------------------------------------------------------------ ola de luz
 

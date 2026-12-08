@@ -35,7 +35,7 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
 - **Interfaz del sistema:**
   - `telon/`: transición de cortina y modo seguro de SystemUI.
   - `cc/CcGlass.java` + `cc/GlassShader.java`: cristal del centro de control (y del volumen). Tiene la captura del fondo que comparten todos los cristales de SystemUI.
-  - `cc/VolumeFx.java`: barra de volumen como iPhone (ajuste `telon_volume_ios`, en pruebas). Muelles propios con Choreographer, recorte con `ViewOutlineProvider` (`PILL`), borde de luz (`RIM`), gota al salir (`NECK`), ola de luz (`WAVE`, experimental) y toque largo para el panel completo. Su cristal usa valores fijos (`GLASS_*`).
+  - `cc/VolumeFx.java`: barra de volumen como iPhone (ajuste `telon_volume_ios`, en pruebas). Muelles propios con Choreographer, recorte con `ViewOutlineProvider` (`PILL`), borde de luz (`RIM`), ola de luz (`WAVE`, experimental) y toque largo para el panel completo. Su cristal usa valores fijos (`GLASS_*`).
   - `cc/PinGlass.java`: teclado PIN de cristal (#67). Busca las teclas por sus cifras (no por nombres de clase) y pone el cristal debajo del fondo del tema.
   - `cc/LockSheet.java` (ficha de cristal que sube al desbloquear) y `cc/LockClock.java` (reloj de cristal, calculado en la CPU en el hilo `HyperSpring-lockclock`).
   - `cc/GlassLook.java`: el aspecto del cristal del centro de control para usarlo fuera de él (notificación flotante, vista previa de la app, buscador del cajón). Sus `Params` se rellenan con las claves `kashiplus_cc_*`.
@@ -70,6 +70,7 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
 ## Cómo trabajar aquí
 
 - **Evalúa cada idea antes de hacerla (lo pidió el usuario):** cuando proponga algo, dale un veredicto claro (hacer, hacer con cambios o no hacer, y por qué) con la lista de `docs/DISENO.md` (sección 4). Una idea bonita puede no compensar. Los principios de diseño (qué hace que algo se sienta moderno) también están ahí; apunta en su sección 3 los errores nuevos y en la 5 las ideas evaluadas.
+- **Di siempre si algo no merece la pena (lo pidió el usuario):** aunque lo pida él, si una idea o un cambio no compensa (mucho código o riesgo para poco efecto, difícil de dejar bien, choca con HyperOS), díselo claramente antes de hacerlo, con el porqué, y propón la alternativa o no hacerlo. Ejemplo: la gota de la barra de volumen (3.10.58), que se hizo y se quitó.
 - **Reparto de modelos (lo pidió el usuario):** Opus planifica, decide y revisa; **Sonnet programa** (agente `programador`, `.claude/agents/programador.md`); **Haiku hace lo sencillo** (agente `ayudante`: versión, CHANGELOG, README, búsquedas). Dale a Sonnet un plan concreto (qué archivos, qué métodos, qué comportamiento) y revisa su diff y la compilación antes de hacer commit.
 - **Permiso del usuario:** puedes usar adb y manejar su móvil cuando esté conectado (instalar, leer el registro, abrir HyperSpring y los ajustes). **Nunca abras aplicaciones privadas** (mensajes, fotos, banca, cuentas). Tiene omisión de firmas: el APK de depuración se instala encima de sus releases.
 
