@@ -103,10 +103,12 @@ public final class VolumeFx {
                     try {
                         if (!enabled || p.args.length < 1 || !(p.args[0] instanceof Integer)) return;
                         final int stream = (Integer) p.args[0];
+                        final int flags = p.args.length > 1 && p.args[1] instanceof Integer ? (Integer) p.args[1] : -1;
+                        final int active = activeStream(p.thisObject);
                         MAIN.post(new Runnable() {     // llega por binder: al hilo principal
                             @Override
                             public void run() {
-                                onKey(stream);
+                                onKey(stream, flags, active);
                             }
                         });
                     } catch (Throwable t) {
@@ -188,12 +190,44 @@ public final class VolumeFx {
         pillRef = new WeakReference<>(pill);
         View oldIcon = iconRef == null ? null : iconRef.get();
         View icon = pill != null ? byName(pill, "volume_column_icon", 0) : null;
-        if (oldIcon != null && oldIcon != icon) {
-            oldIcon.setAlpha(1f);
-            oldIcon.setRotation(0f);
-        }
+        if (oldIcon != null && oldIcon != icon) oldIcon.setRotation(0f);
         iconRef = new WeakReference<>(icon);
+        // Lo que se apaga con la barra fina: el icono y lo que cuelga del contenedor sin ser la
+        // cápsula (hermanos de la cápsula y de sus padres hasta el contenedor), menos los botones
+        // de silencio, que ya se esconden aparte.
+        for (Fade f : fades) f.restore();
+        fades.clear();
+        if (icon != null) fades.add(new Fade(icon));
+        // Hasta el panel entero (no solo el contenedor): no se sabe en cuál de los dos van los puntos.
+        View ringer = ringerRef.get(), cols = columnsRef.get();
+        StringBuilder names = new StringBuilder();
+        for (View n = pill; n != null && n != dialog && n.getParent() instanceof ViewGroup; n = (View) n.getParent()) {
+            ViewGroup g = (ViewGroup) n.getParent();
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View ch = g.getChildAt(i);
+                if (ch == n || ch == ringer || ch == cols || ch.getVisibility() != View.VISIBLE) continue;
+                fades.add(new Fade(ch));
+                names.append(names.length() == 0 ? "" : ", ").append(nameOf(ch));
+            }
+            if (g == dialog) break;
+        }
+        String list = names.toString();
+        if (!list.equals(fadeNames)) {
+            fadeNames = list;
+            Log.i("volumen como iPhone: piezas que se apagan con la barra fina: " + (list.isEmpty() ? "ninguna" : list));
+        }
         return true;
+    }
+
+    private static String fadeNames;
+
+    private static String nameOf(View v) {
+        String n = v.getClass().getSimpleName();
+        try {
+            if (v.getId() != View.NO_ID) n += "/" + v.getResources().getResourceEntryName(v.getId());
+        } catch (Throwable ignored) {
+        }
+        return n;
     }
 
     private static View byName(View v, String name, int depth) {
@@ -236,6 +270,10 @@ public final class VolumeFx {
     private static int side = 1;
     /** Parte del ancho de la cápsula que se ve (1 = entera); el resto se recorta por el lado de dentro. */
     private static volatile float clipFrac = 1f;
+    /** Ancho entre alto de la escala del contenedor (1 = sin deformar), para las puntas. */
+    private static volatile float capRatio = 1f;
+    private static final android.graphics.Path capPath = new android.graphics.Path();
+    private static final android.graphics.RectF capRect = new android.graphics.RectF();
 
     private static void onPreDrawPanel() {
         View root = rootRef == null ? null : rootRef.get();
@@ -348,11 +386,42 @@ public final class VolumeFx {
         reset(containerRef);
         reset(shadowRef);
         View icon = iconRef == null ? null : iconRef.get();
-        if (icon != null) {
-            icon.setAlpha(1f);
-            icon.setRotation(0f);
+        if (icon != null) icon.setRotation(0f);
+        for (Fade f : fades) f.restore();
+        capRatio = 1f;
+    }
+
+    /**
+     * Transparencia que se pone por encima de la de HyperOS: si HyperOS cambia la suya, se toma
+     * como nueva base, y al terminar se devuelve la base (no un 1 fijo).
+     */
+    private static final class Fade {
+        final WeakReference<View> ref;
+        float base, lastSet = -1f;
+
+        Fade(View v) {
+            ref = new WeakReference<>(v);
+            base = v.getAlpha();
+        }
+
+        void set(float f) {
+            View v = ref.get();
+            if (v == null) return;
+            float cur = v.getAlpha();
+            if (lastSet >= 0f && Math.abs(cur - lastSet) > 0.001f) base = cur;
+            float a = base * f;
+            if (a != cur) v.setAlpha(a);
+            lastSet = a;
+        }
+
+        void restore() {
+            View v = ref.get();
+            if (v != null && lastSet >= 0f && Math.abs(v.getAlpha() - lastSet) <= 0.001f) v.setAlpha(base);
+            lastSet = -1f;
         }
     }
+
+    private static final java.util.ArrayList<Fade> fades = new java.util.ArrayList<>();
 
     private static void reset(WeakReference<View> r) {
         View v = r == null ? null : r.get();
@@ -372,7 +441,20 @@ public final class VolumeFx {
                 // Solo la parte del lado de los botones (clipFrac del ancho), con puntas redondas.
                 int cw = Math.max(1, Math.round(w * clipFrac));
                 int left = side > 0 ? w - cw : 0;
-                o.setRoundRect(left, 0, left + cw, h, Math.min(cw, h) / 2f);
+                float rx = Math.min(cw, h) / 2f;
+                if (android.os.Build.VERSION.SDK_INT >= 33 && Math.abs(capRatio - 1f) > 0.01f) {
+                    // Con la goma la barra está más estirada a lo alto que a lo ancho, y una punta
+                    // redonda se veía picuda (como una bala). Las esquinas se dibujan elípticas en
+                    // sentido contrario a la escala para que en pantalla queden redondas.
+                    // (Recortar con un Path solo se puede desde Android 13.)
+                    float ry = Math.min(h / 2f, rx * capRatio);
+                    capRect.set(left, 0, left + cw, h);
+                    capPath.reset();
+                    capPath.addRoundRect(capRect, new float[]{rx, ry, rx, ry, rx, ry, rx, ry}, android.graphics.Path.Direction.CW);
+                    o.setPath(capPath);
+                } else {
+                    o.setRoundRect(left, 0, left + cw, h, rx);
+                }
             } catch (Throwable t) {
                 fail("forma", t);
             }
@@ -415,7 +497,29 @@ public final class VolumeFx {
         return enabled && lastKeyMs > 0 && SystemClock.uptimeMillis() - lastKeyMs < 3000;
     }
 
-    private static void onKey(int stream) {
+    /**
+     * El volumen que enseña el panel (VolumeDialogControllerImpl.mState.activeStream), o -1.
+     * Al pulsar, Android avisa también de otros volúmenes que van ligados (sistema, avisos…);
+     * algunos ya están al máximo y se tomaban por «pulsación en el tope»: la barra se estiraba
+     * muchísimo, temblaba el icono y vibraba sin estar en el tope (se vio en un vídeo, 3.10.46).
+     */
+    private static int activeStream(Object vc) {
+        try {
+            Object ctrl = XposedHelpers.getObjectField(vc, "this$0");
+            Object state = XposedHelpers.getObjectField(ctrl, "mState");
+            return XposedHelpers.getIntField(state, "activeStream");
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private static long lastEventMs;
+    private static int lastEventStream = -1, lastEventIdx = -1;
+
+    private static void onKey(int stream, int flags, int active) {
+        // Solo el volumen de la barra. Si no se sabe cuál es, solo los avisos que piden enseñar
+        // el panel (FLAG_SHOW_UI = 1), que son los de las teclas.
+        if (active >= 0 ? stream != active : (flags >= 0 && (flags & 1) == 0)) return;
         lastKeyMs = SystemClock.uptimeMillis();
         try {
             if (shown) {
@@ -430,6 +534,13 @@ public final class VolumeFx {
             int min = android.os.Build.VERSION.SDK_INT >= 28 ? am.getStreamMinVolume(stream) : 0;
             int last = LAST.get(stream, Integer.MIN_VALUE);
             LAST.put(stream, idx);
+            // Un mismo cambio puede llegar dos veces seguidas: un solo empujón por pulsación.
+            long nowMs = SystemClock.uptimeMillis();
+            boolean dup = stream == lastEventStream && idx == lastEventIdx && nowMs - lastEventMs < 45;
+            lastEventMs = nowMs;
+            lastEventStream = stream;
+            lastEventIdx = idx;
+            if (dup) return;
             // La primera pulsación abre el panel: ya se mueve con la entrada.
             if (!shown || SystemClock.uptimeMillis() - shownAt < 160) return;
             if (last == Integer.MIN_VALUE || idx != last) {
@@ -633,7 +744,8 @@ public final class VolumeFx {
         float w = c.getWidth(), h = c.getHeight();
         if (w <= 0 || h <= 0) return;
         float r = retract;
-        float s = Math.max(-0.05f, STR.value);
+        // La goma nunca pasa de un 16 % (por mucho que se pulse): más largo ya no parece una goma.
+        float s = Math.max(-0.05f, Math.min(0.16f * Math.max(0.1f, stretch), STR.value));
         // PUSH llega a ≈ 0,05 en el pico del empujón: un 5 % más ancha.
         // SLIM: tras un momento sin pulsar se queda en una línea fina pegada al borde (iOS).
         float slim = Math.max(0f, Math.min(1.1f, SLIM.value));
@@ -658,17 +770,20 @@ public final class VolumeFx {
         c.setScaleY(sy);
         c.setTranslationX(tx);
         c.setTranslationY(ty);
-        if (clip != clipFrac) {
+        float ratio = sx / Math.max(0.01f, sy);
+        if (clip != clipFrac || Math.abs(ratio - capRatio) > 0.002f) {
             clipFrac = clip;
+            capRatio = ratio;
             View pill = pillRef == null ? null : pillRef.get();
             if (pill != null && pill.getOutlineProvider() == PILL) pill.invalidateOutline();
         }
+        // El icono y las piezas que van sueltas encima de la cápsula (los tres puntos de arriba,
+        // que el recorte no tapa) se apagan cuando la barra se estrecha: si no, los puntos se
+        // quedaban flotando junto a la línea fina.
+        float vis = Math.max(0f, Math.min(1f, (clip - 0.55f) / 0.35f));
+        for (Fade f : fades) f.set(vis);
         View icon = iconRef == null ? null : iconRef.get();
-        if (icon != null) {
-            // El icono se apaga antes de que la barra sea tan fina que se viera aplastado.
-            icon.setAlpha(Math.max(0f, 1f - 2.2f * slim));
-            icon.setRotation(ROT.value);
-        }
+        if (icon != null) icon.setRotation(ROT.value);
         // La sombra (pieza aparte, detrás) sigue la misma forma; su desplazamiento lateral es de HyperOS.
         View sh = shadowRef == null ? null : shadowRef.get();
         if (sh != null && sh.getWidth() > 0) {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.10.47
+
+**Fixes** (found in a screen recording of 3.10.46)
+- **The bar stretched, shook its icon and vibrated without being at the limit.** On each press Android also reports the volumes linked to the one shown (system, notifications…), and some of them were already at their maximum, so they were taken as presses at the limit. Now only the volume the panel shows counts, and the same change arriving twice counts once.
+- **The rubber stretch was far too long** (those extra reports piled up): it now never goes past 16 %.
+- **Pointed, bullet-like ends** while stretched or leaving: the corners are now drawn so that they look round on screen whatever the stretch (Android 13 and later).
+- **The three dots on top stayed floating next to the thin line**: the icon and every loose piece on top of the pill now fade out as it narrows, and get back HyperOS's own transparency afterwards.
+- The log lists which pieces fade with the thin line (to check it on other HyperOS versions).
+
 ## 3.10.46
 
 **Changes**
