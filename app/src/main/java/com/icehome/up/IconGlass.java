@@ -478,6 +478,7 @@ final class IconGlass {
 
     /** Se está dibujando un icono para analizarlo: los fondos de cristal no se pintan. */
     private static boolean probing;
+    private static boolean drawFailNoted;
     private static boolean probeFailNoted;
 
     /**
@@ -585,6 +586,11 @@ final class IconGlass {
         private boolean pending;
         /** Reintentos del análisis (modo entero); vuelve a 0 al volver a la ventana. */
         private int tries;
+        /**
+         * Hay que volver a mirar el icono (volvió a la ventana), pero mientras tanto se sigue
+         * pintando con lo que se sabía: antes se borraba y el cristal parpadeaba (3.10.36).
+         */
+        private boolean stale;
         // Con qué medidas se calculó la posición del cristal: solo se recalcula si algo cambia.
         private int kw = -1, kh = -1, kl, kt, kr, kb;
         private boolean boxValid;
@@ -596,6 +602,7 @@ final class IconGlass {
             public void run() {
                 try {
                     pending = false;
+                    stale = false;
                     View v = viewRef.get();
                     if (v == null) return;
                     Info i;
@@ -609,6 +616,9 @@ final class IconGlass {
                             tries++;
                             pending = true;
                             v.postDelayed(this, 700L * tries);
+                            // Ya tenía cristal: se queda hasta que se confirme que ya no es
+                            // transparente (el tema puede estar pintándolo aún).
+                            if (info != null && info.transparent) return;
                         } else if (i != EMPTY) {
                             count(i);
                         }
@@ -647,7 +657,7 @@ final class IconGlass {
         /** Vuelve a mirar si el icono es transparente (modo entero: al volver a la ventana). */
         void reanalyze() {
             if (whole) {
-                info = null;
+                stale = true;
                 tries = 0;
                 boxValid = false;
             }
@@ -675,9 +685,9 @@ final class IconGlass {
                 View v = viewRef.get();
                 if (v == null) return;
                 if (whole) {
-                    if (info == null) {
+                    if (info == null || stale) {
                         ask(v);
-                        return;
+                        if (info == null) return;
                     }
                 } else {
                     Drawable d = ((ImageView) v).getDrawable();
@@ -719,7 +729,11 @@ final class IconGlass {
                 if (!GlassFolder.opaque(glass)) return;    // sin fondo estático o sin AGSL: nada
                 glass.draw(canvas);
             } catch (Throwable t) {
-                XposedBridge.log(t);
+                // En el dibujo: si falla siempre, se anota solo la primera vez (no en cada fotograma).
+                if (!drawFailNoted) {
+                    drawFailNoted = true;
+                    Log.e("cristal en iconos: fallo al dibujar", t);
+                }
             }
         }
 

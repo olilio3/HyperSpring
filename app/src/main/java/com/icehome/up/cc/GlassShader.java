@@ -447,7 +447,16 @@ public final class GlassShader {
         if (src == null) return null;
         float f = screenPerSrc / pxPerSample;
         int w = Math.max(8, Math.round(src.getWidth() * f)), h = Math.max(8, Math.round(src.getHeight() * f));
-        Bitmap s = Bitmap.createScaledBitmap(src, w, h, true);
+        // Reducir de golpe más de la mitad con filtro bilineal se salta píxeles (sale con dientes y
+        // grano en fotos grandes). Primero a mitades y el último paso, bilineal (3.10.36).
+        Bitmap cur = src;
+        while (cur.getWidth() / 2 >= w * 2 && cur.getHeight() / 2 >= h * 2) {
+            Bitmap half = Bitmap.createScaledBitmap(cur, cur.getWidth() / 2, cur.getHeight() / 2, true);
+            if (cur != src) cur.recycle();
+            cur = half;
+        }
+        Bitmap s = Bitmap.createScaledBitmap(cur, w, h, true);
+        if (cur != src && cur != s) cur.recycle();
         if (s.getConfig() != Bitmap.Config.ARGB_8888) s = s.copy(Bitmap.Config.ARGB_8888, true);
         else if (!s.isMutable()) s = s.copy(Bitmap.Config.ARGB_8888, true);
         int r = Math.round(blurPx / pxPerSample / 1.7f);        // 3 cajas de radio r ≈ sigma 1.7·r

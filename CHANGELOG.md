@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.10.36
+
+**Fixes** (rest of the icon glass review)
+- **Glass on icons no longer blinks when going back to the home screen**: the icon is checked again but keeps its glass until the new check says otherwise (before it was cleared and came back after the check, or up to 2 s later with some themes).
+- **Sharper background with big wallpapers**: the wallpaper is now reduced in halves before the last smooth step. Reducing a 12 MP photo in one go skipped pixels and looked grainy, which was hidden before by the blur.
+- A drawing error in the icon glass is written to the log only once, not on every frame.
+
 ## 3.10.35
 
 **Fixes** (from a review of the glass on icons)
