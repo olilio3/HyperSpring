@@ -347,6 +347,18 @@ final class GlassFolder {
     }
 
     /** Fondo de pantalla actual (reducido al tamaño de la pantalla). Null si es animado o no se puede leer. */
+    /**
+     * Pide el fondo de los iconos ({@link #wallSharp}). Se llama antes de {@link #loadWallpaper}:
+     * si se pedía después, el hilo del fondo podía acabar sin él y los iconos se quedaban con el
+     * fondo desenfocado de las carpetas (3.10.35).
+     */
+    static void requestSharp() {
+        if (!wantSharp) {
+            wantSharp = true;
+            wallId = Integer.MIN_VALUE;
+        }
+    }
+
     static void loadWallpaper(android.content.Context ctx) {
         if (android.os.Build.VERSION.SDK_INT < 33) return;
         // Preguntar qué fondo hay es una llamada al servicio del sistema, y esto se llama en cada
@@ -368,11 +380,12 @@ final class GlassFolder {
                 try {
                     android.app.WallpaperManager wm = android.app.WallpaperManager.getInstance(app);
                     int id = wm.getWallpaperId(android.app.WallpaperManager.FLAG_SYSTEM);
-                    if (id == wallId) return;
-                    android.graphics.Bitmap next = null;
+                    // Ya está leído, salvo que los iconos pidan el fondo nítido y aún no exista.
+                    if (id == wallId && (!wantSharp || wallSharp != null)) return;
+                    android.graphics.Bitmap next = null, b = null;
                     if (wm.getWallpaperInfo() == null) {          // fondo animado: sin refracción
-                        Drawable d = wm.getDrawable();
-                        android.graphics.Bitmap b = d instanceof android.graphics.drawable.BitmapDrawable
+                        Drawable d = wm.getDrawable();             // una sola vez (es una llamada al sistema)
+                        b = d instanceof android.graphics.drawable.BitmapDrawable
                                 ? ((android.graphics.drawable.BitmapDrawable) d).getBitmap() : null;
                         if (b != null) {
                             android.util.DisplayMetrics dm = app.getResources().getDisplayMetrics();
@@ -383,10 +396,7 @@ final class GlassFolder {
                         }
                     }
                     android.graphics.Bitmap sharp = null;
-                    if (wantSharp && next != null) {
-                        Drawable d = wm.getDrawable();
-                        android.graphics.Bitmap b = d instanceof android.graphics.drawable.BitmapDrawable
-                                ? ((android.graphics.drawable.BitmapDrawable) d).getBitmap() : null;
+                    if (wantSharp) {
                         if (b != null) {
                             android.util.DisplayMetrics dm = app.getResources().getDisplayMetrics();
                             int sw = Math.max(dm.widthPixels, 1), sh = Math.max(dm.heightPixels, 1);
@@ -535,13 +545,10 @@ final class GlassFolder {
          */
         boolean sharp;
 
-        /** Pide el fondo nítido (la primera vez obliga a volver a leer el fondo). */
+        /** Este cristal usa el fondo nítido de los iconos. */
         void useSharp() {
             sharp = true;
-            if (!wantSharp) {
-                wantSharp = true;
-                wallId = Integer.MIN_VALUE;
-            }
+            requestSharp();
         }
         // Brillo al tocar: posición del dedo, intensidad actual (0..1) y a la que va.
         private final Paint glowFill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -918,6 +925,18 @@ final class GlassFolder {
                 rs.setFloatUniform("chroma", liquidChroma * chromaScale);
                 rs.setFloatUniform("light", liquidLight);
                 rs.setFloatUniform("active", 0f);
+                if (bodyOnly) {
+                    // Los iconos ya traen su canto y su brillo: el sombreador tampoco pinta canto,
+                    // luz, línea oscura, estirado del borde ni lupa (salía un segundo borde y un
+                    // aro emborronado alrededor del icono; 3.10.35).
+                    rs.setFloatUniform("rimGain", 0f);
+                    rs.setFloatUniform("light", 0f);
+                    rs.setFloatUniform("innerDark", 0f);
+                    rs.setFloatUniform("stretch", 0f);
+                    rs.setFloatUniform("overshoot", 0f);
+                    rs.setFloatUniform("edgeSat", 0f);
+                    rs.setFloatUniform("mag", 0f);
+                }
             }
         }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.10.35
+
+**Fixes** (from a review of the glass on icons)
+- **Icons sometimes used the folders' blurred background**: the sharp background was asked for after the wallpaper had started loading, and if the loading finished first it was never prepared. It is now asked for first, and the loader prepares it if it is missing.
+- **Double rim around glass icons**: the glass shader still drew its own rim, light, dark line, stretched edge and a slight magnifier on icons. Icons bring their own rim, so on icons all of that is off now.
+- **No chromatic aberration on icons** (0 instead of 5 %): with any colour split the shader read the background 7 times with plain filtering, which looked faceted; without it, it uses the smooth 4-read path (also cheaper).
+- **Changing the wallpaper now updates the icon glass** right away (before, without folders on screen, it kept the old wallpaper until the launcher restarted).
+
 ## 3.10.34
 
 **New**

@@ -102,7 +102,7 @@ final class IconGlass {
     // Contadores para una sola línea de registro, la primera vez que hay muestra suficiente.
     private static int seen, glassy;
     /** Lente de los iconos respecto a la de las carpetas, y su separación de colores. */
-    static final float ICON_LENS = 0.45f, ICON_CHROMA = 0.05f;
+    static final float ICON_LENS = 0.45f, ICON_CHROMA = 0f;
 
     // ---- Diagnóstico (3.10.21): en el launcher de Kashi con el tema Super26 no salía el cristal y
     // el registro no decía en qué paso se quedaba. Se cuentan los pasos y, a los 8 s del primer
@@ -402,6 +402,37 @@ final class IconGlass {
         }
     }
 
+    private static boolean wallpaperWatched;
+
+    /**
+     * Al cambiar el fondo de pantalla se vuelve a leer y se redibujan los cristales. Antes solo se
+     * leía al analizar un icono o al abrir una carpeta: sin carpetas, los iconos seguían
+     * refractando el fondo anterior hasta reiniciar el launcher (3.10.35).
+     */
+    @SuppressWarnings("deprecation")
+    private static void watchWallpaper(android.content.Context c) {
+        if (wallpaperWatched) return;
+        wallpaperWatched = true;
+        try {
+            final android.content.Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
+            android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(android.content.Context ctx, android.content.Intent i) {
+                    try {
+                        GlassFolder.retune(app);
+                    } catch (Throwable t) {
+                        Log.e("cristal en iconos: fondo nuevo", t);
+                    }
+                }
+            };
+            android.content.IntentFilter f = new android.content.IntentFilter(android.content.Intent.ACTION_WALLPAPER_CHANGED);
+            if (android.os.Build.VERSION.SDK_INT >= 33) app.registerReceiver(r, f, android.content.Context.RECEIVER_EXPORTED);
+            else app.registerReceiver(r, f);
+        } catch (Throwable t) {
+            Log.e("cristal en iconos: no se puede vigilar el fondo de pantalla", t);
+        }
+    }
+
     /** Cuadrado del dibujo dentro de un icono sin ImageView (getIconBounds, por clase). */
     private static final Map<Class<?>, Method> BOUNDS_GETTER = new java.util.HashMap<>();
 
@@ -594,7 +625,9 @@ final class IconGlass {
                     }
                     if (i.transparent) {
                         // Solo ahora hace falta el fondo de pantalla (con iconos opacos no se lee).
+                        GlassFolder.requestSharp();
                         GlassFolder.loadWallpaper(v.getContext());
+                        watchWallpaper(v.getContext());
                     }
                     info = i;
                     boxValid = false;
