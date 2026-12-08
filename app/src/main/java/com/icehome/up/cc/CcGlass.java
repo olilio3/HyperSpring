@@ -1044,6 +1044,12 @@ public final class CcGlass {
                             if (backdrop == null) {
                                 note("HyperSpring CC: captura de fondo OK " + small.getWidth() + "x" + small.getHeight());
                             }
+                            // Barra de volumen: el cristal entra con un fundido corto cuando llega la
+                            // primera captura de esta aparición (antes aparecía de golpe, «no muy limpio»).
+                            View prevRoot = backdropRoot != null ? backdropRoot.get() : null;
+                            if (volLook && (prevRoot != window || WINDOW_STALE.contains(window))) {
+                                volGlassAt = android.os.SystemClock.uptimeMillis();
+                            }
                             backdrop = small;
                             backdropScale = scale;
                             backdropRoot = new java.lang.ref.WeakReference<>(window);
@@ -1102,6 +1108,10 @@ public final class CcGlass {
         WINDOW_STALE.add(root);
         capture(root, Math.max(16L, gap));
     }
+
+    /** Cuándo llegó la captura de esta aparición de la barra de volumen (para el fundido). */
+    private static long volGlassAt;
+    private static final float VOL_FADE_MS = 220f;
 
     /** Uptime de la última captura buena y si salió negra. Para el teclado PIN. */
     private static volatile long backdropAt;
@@ -2116,7 +2126,13 @@ public final class CcGlass {
                 u.setFloatUniform("bandAlpha", 1f);
                 u.setFloatUniform("active", act);
                 underPaint.setShader(u);
-                underPaint.setAlpha(Math.round(255 * clamp01(1f - act * 2f)));
+                float fadeIn = 1f;
+                if (vol) {
+                    float f = clamp01((android.os.SystemClock.uptimeMillis() - volGlassAt) / VOL_FADE_MS);
+                    fadeIn = f * f * (3f - 2f * f);      // suave al principio y al final
+                    if (f < 1f) host.postInvalidateOnAnimation();
+                }
+                underPaint.setAlpha(Math.round(255 * clamp01(1f - act * 2f) * fadeIn));
                 int save = c.save();
                 c.translate(host.getScrollX(), host.getScrollY());
                 c.drawRect(0, 0, w, h, underPaint);

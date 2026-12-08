@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.56
+
+**Fixes** (iPhone-style volume bar)
+- **The glass popped in late and not cleanly**: the picture of what is behind the bar takes about a third of a second, and the glass then appeared all at once. It now fades in smoothly (about 0.2 s) when that picture arrives.
+
 ## 3.10.55
 
 **Changes** (iPhone-style volume bar)
