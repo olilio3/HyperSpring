@@ -359,7 +359,12 @@ public class MainHook {
             }
             // Barra de volumen como iPhone: mira su interruptor en cada fotograma del panel.
             try {
-                com.icehome.up.cc.VolumeFx.install(cl);
+                int starts = com.icehome.up.telon.SafeMode.starts(com.icehome.up.telon.Tune.systemContext());
+                if (starts >= 2) {
+                    com.icehome.up.telon.Log.w("volumen como iPhone: no se carga (la interfaz se ha reiniciado " + starts + " veces seguidas)");
+                } else {
+                    com.icehome.up.cc.VolumeFx.install(cl);
+                }
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("no se pudo instalar la barra de volumen como iPhone", t);
             }

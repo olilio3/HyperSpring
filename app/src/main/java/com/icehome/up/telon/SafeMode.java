@@ -51,6 +51,19 @@ public final class SafeMode {
         return true;
     }
 
+    /**
+     * Arranques seguidos de la interfaz contados hasta ahora (1 = arranque normal). Las funciones
+     * más nuevas no se cargan si ya va por el segundo seguido: así un fallo suyo no puede llegar a
+     * un bucle de reinicios antes de que salte el modo seguro (3.10.39).
+     */
+    public static int starts(Context c) {
+        try {
+            return Settings.Global.getInt(c.getContentResolver(), STARTS, 1);
+        } catch (Throwable t) {
+            return 1;
+        }
+    }
+
     /** Con SystemUI ya en marcha: si aguanta un rato, el arranque fue bueno. */
     public static void markStableLater(final Context c) {
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {

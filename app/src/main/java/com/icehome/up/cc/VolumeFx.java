@@ -60,14 +60,27 @@ public final class VolumeFx {
     public static volatile boolean haptics = true;
     /** Cuánto se estira en el tope (ajuste {@code telon_volume_stretch}; 1 = como iOS). */
     public static volatile float stretch = 1f;
+    /** Tamaño respecto a la barra de HyperOS (ajuste {@code telon_volume_size}). */
+    public static volatile float size = 0.82f;
+    /** Esconder los botones de silencio y no molestar (ajuste {@code telon_volume_hide_buttons}). */
+    public static volatile boolean hideButtons = true;
+    /**
+     * Hasta cuándo (uptime) no se hace nada: los primeros segundos tras arrancar la interfaz son
+     * los más delicados (3.10.39, tras dos bucles de reinicio con la 3.10.38).
+     */
+    private static long armedAt;
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static int errors;
 
     // Piezas del panel (débiles: la ventana puede rehacerse).
-    private static WeakReference<View> rootRef, dialogRef, containerRef, columnsRef, columnRef, shadowRef;
+    private static WeakReference<View> rootRef, dialogRef, containerRef, columnsRef, columnRef, shadowRef, ringerRef, pillRef;
+    /** Lo que había antes de tocarlo, para dejarlo igual al apagar. */
+    private static android.view.ViewOutlineProvider pillOld;
+    private static boolean pillOldClip, ringerHidden;
 
     public static void install(ClassLoader cl) throws ClassNotFoundException {
+        armedAt = SystemClock.uptimeMillis() + 20_000;
         // 1. La ventana del volumen: se reconoce al añadirse (título o pieza «volume_dialog»).
         Class<?> wmg = Class.forName("android.view.WindowManagerGlobal");
         XposedBridge.hookAllMethods(wmg, "addView", new XC_MethodHook() {
@@ -94,14 +107,18 @@ public final class VolumeFx {
             if (!XposedBridge.hookAllMethods(c, "volumeChanged", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam p) {
-                    if (!enabled || p.args.length < 1 || !(p.args[0] instanceof Integer)) return;
-                    final int stream = (Integer) p.args[0];
-                    MAIN.post(new Runnable() {         // llega por binder: al hilo principal
-                        @Override
-                        public void run() {
-                            onKey(stream);
-                        }
-                    });
+                    try {
+                        if (!enabled || p.args.length < 1 || !(p.args[0] instanceof Integer)) return;
+                        final int stream = (Integer) p.args[0];
+                        MAIN.post(new Runnable() {     // llega por binder: al hilo principal
+                            @Override
+                            public void run() {
+                                onKey(stream);
+                            }
+                        });
+                    } catch (Throwable t) {
+                        fail("aviso de tecla", t);
+                    }
                 }
             }).isEmpty()) keys = true;
         }
@@ -129,8 +146,12 @@ public final class VolumeFx {
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View v) {
-                v.getViewTreeObserver().removeOnPreDrawListener(pre);
-                v.getViewTreeObserver().addOnPreDrawListener(pre);
+                try {
+                    v.getViewTreeObserver().removeOnPreDrawListener(pre);
+                    v.getViewTreeObserver().addOnPreDrawListener(pre);
+                } catch (Throwable t) {
+                    fail("ventana de nuevo", t);
+                }
             }
 
             @Override
@@ -138,7 +159,11 @@ public final class VolumeFx {
                 MAIN.post(new Runnable() {
                     @Override
                     public void run() {
-                        hidden();
+                        try {
+                            hidden();
+                        } catch (Throwable t) {
+                            fail("ventana quitada", t);
+                        }
                     }
                 });
             }
@@ -162,6 +187,12 @@ public final class VolumeFx {
         columnsRef = new WeakReference<>(byName(dialog, "volume_dialog_columns", 0));
         columnRef = new WeakReference<>(column);
         shadowRef = new WeakReference<>(byName(root, "shadow", 0));
+        ringerRef = new WeakReference<>(byName(dialog, "miui_volume_ringer_layout", 0));
+        // La barra entera (cápsula, icono y cristal) es el padre de la cápsula.
+        View pill = column != null && column.getParent() instanceof View ? (View) column.getParent() : null;
+        View oldPill = pillRef == null ? null : pillRef.get();
+        if (oldPill != null && oldPill != pill) unround(oldPill);
+        pillRef = new WeakReference<>(pill);
         return true;
     }
 
@@ -207,8 +238,9 @@ public final class VolumeFx {
     private static void onPreDrawPanel() {
         View root = rootRef == null ? null : rootRef.get();
         if (root == null) return;
-        if (!enabled) {
+        if (!enabled || SystemClock.uptimeMillis() < armedAt) {
             if (shown) hidden();
+            restore();
             return;
         }
         View dialog = dialogRef == null ? null : dialogRef.get();
@@ -232,6 +264,18 @@ public final class VolumeFx {
             return;
         }
         if (!shown) return;
+        // Botones de silencio y no molestar: se esconden antes de dibujarse (sin hueco, porque
+        // INVISIBLE guarda su sitio y no recibe toques). HyperOS los vuelve a poner visibles.
+        View ringer = ringerRef == null ? null : ringerRef.get();
+        if (ringer != null) {
+            if (hideButtons && ringer.getVisibility() == View.VISIBLE) {
+                ringer.setVisibility(View.INVISIBLE);
+                ringerHidden = true;
+            } else if (!hideButtons && ringerHidden) {
+                ringer.setVisibility(View.VISIBLE);
+                ringerHidden = false;
+            }
+        }
         // Salida: HyperOS la desvanece; se usa ese mismo avance para meterla en el borde.
         if (a > peak) peak = a;
         float r = peak > 0.05f && a < peak - 0.02f ? 1f - a / peak : 0f;
@@ -263,6 +307,7 @@ public final class VolumeFx {
         shownAt = SystemClock.uptimeMillis();
         peak = 0f;
         retract = 0f;
+        round(pillRef == null ? null : pillRef.get());
         float w = Math.max(1, c.getWidth());
         // Nace pegada al borde: estrecha, algo más baja y desplazada hacia fuera.
         SX.set(0.32f, 0f);
@@ -302,6 +347,37 @@ public final class VolumeFx {
         v.setScaleY(1f);
         v.setTranslationY(0f);
         if (v == (containerRef == null ? null : containerRef.get())) v.setTranslationX(0f);
+    }
+
+    /** Bordes redondos del todo (píldora), recortando la barra entera con su cristal. */
+    private static final android.view.ViewOutlineProvider PILL = new android.view.ViewOutlineProvider() {
+        @Override
+        public void getOutline(View v, android.graphics.Outline o) {
+            int w = v.getWidth(), h = v.getHeight();
+            o.setRoundRect(0, 0, w, h, Math.min(w, h) / 2f);
+        }
+    };
+
+    private static void round(View pill) {
+        if (pill == null || pill.getOutlineProvider() == PILL) return;
+        pillOld = pill.getOutlineProvider();
+        pillOldClip = pill.getClipToOutline();
+        pill.setOutlineProvider(PILL);
+        pill.setClipToOutline(true);
+    }
+
+    private static void unround(View pill) {
+        if (pill == null || pill.getOutlineProvider() != PILL) return;
+        pill.setOutlineProvider(pillOld != null ? pillOld : android.view.ViewOutlineProvider.BACKGROUND);
+        pill.setClipToOutline(pillOldClip);
+    }
+
+    /** Apagado: todo como lo deja HyperOS. */
+    private static void restore() {
+        unround(pillRef == null ? null : pillRef.get());
+        View ringer = ringerRef == null ? null : ringerRef.get();
+        if (ringer != null && ringerHidden) ringer.setVisibility(View.VISIBLE);
+        ringerHidden = false;
     }
 
     // ------------------------------------------------------------------ teclas
@@ -482,6 +558,9 @@ public final class VolumeFx {
         // PUSH llega a ≈ 0,05 en el pico del empujón: un 5 % más ancha.
         float sx = SX.value * (1f + PUSH.value) * (1f - 0.4f * s) * (1f - 0.62f * r);
         float sy = SY.value * (1f + s) * (1f - 0.14f * r);
+        float k = Math.max(0.5f, Math.min(1f, size));    // más pequeña, como la de iOS
+        sx *= k;
+        sy *= k;
         // Pivote en el borde de los botones: crece y se encoge desde ahí.
         float px = side > 0 ? w : 0f, py = h / 2f;
         // La goma estira solo hacia el lado del tope: se compensa con un desplazamiento.
@@ -553,7 +632,7 @@ public final class VolumeFx {
                     new int[]{(a << 24) | 0xFFFFFF, ((a / 3) << 24) | 0xFFFFFF, 0x00FFFFFF},
                     new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
             rect.set(0, 0, w, h);
-            float rr = Math.min(w, h) * 0.38f;
+            float rr = Math.min(w, h) / 2f;
             clip.reset();
             clip.addRoundRect(rect, rr, rr, Path.Direction.CW);
             int save = canvas.save();

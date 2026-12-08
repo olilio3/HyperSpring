@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.10.39
+
+**Fixes**
+- **iPhone-style volume bar, safer after two boot loops with 3.10.38**:
+  - it does nothing during the first 20 s after System UI starts;
+  - it is not loaded at all if System UI has already restarted twice in a row (before safe mode kicks in at three);
+  - every piece of it that runs from HyperOS code is guarded, so an error is logged and the bar turns itself off instead of taking System UI down.
+
+**Changes**
+- **Smaller, fully rounded volume bar**: new "Bar size" setting (default 82 % of HyperOS's) and pill-shaped ends (the whole bar, glass included, is clipped to a pill; the light follows the same shape).
+- **Hide silent and do not disturb** (on by default): the two round buttons above the bar are hidden before they are drawn (they keep their space and cannot be tapped by mistake). They are still in the control center.
+- Turning the bar off puts everything back as HyperOS had it.
+
 ## 3.10.38
 
 **New** (in testing, off by default: System UI → Volume)
