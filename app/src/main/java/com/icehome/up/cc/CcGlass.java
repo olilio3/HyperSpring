@@ -981,6 +981,9 @@ public final class CcGlass {
         lastCapture = now;
         captureInFlight = true;
         final View window = cc.getRootView();
+        // La barra de volumen como iPhone lleva su propio cristal (lo pidió el usuario): poco
+        // desenfoque. Se decide aquí, en el hilo principal.
+        final boolean volLook = VolumeFx.ownWindow(window);
         final SurfaceControl own = surfaceOf(cc);
         if (own == null) {                        // sin ventana que excluir saldría ella misma en el fondo
             captureInFlight = false;
@@ -1016,7 +1019,8 @@ public final class CcGlass {
                     lastDensity = dm.density;
                     lastFrame = frame;
                     float pxPerSample = sampleDp() * dm.density;
-                    float blurDp = Tune.ccBlur;
+                    float blurDp = volLook ? VolumeFx.GLASS_BLUR_DP : Tune.ccBlur;
+                    lastVolLook = volLook;
                     final Bitmap small = GlassShader.shrinkBlur(shot, 1f / frame, pxPerSample, blurDp * dm.density);
                     if (small == null) {
                         captureDone();
@@ -1137,6 +1141,9 @@ public final class CcGlass {
         });
     }
 
+    /** La última captura fue la de la barra de volumen como iPhone (su desenfoque es otro). */
+    private static volatile boolean lastVolLook;
+
     /** Raíz de la ventana del centro de control (o null si aún no se ha abierto). */
     private static View ccWindow() {
         View r = ccRoot != null ? ccRoot.get() : null;
@@ -1226,7 +1233,8 @@ public final class CcGlass {
                     Tune.load(ctx);
                     Bitmap shot = lastShot;
                     small0 = shot == null ? null
-                            : GlassShader.shrinkBlur(shot, 1f / lastFrame, sampleDp() * lastDensity, Tune.ccBlur * lastDensity);
+                            : GlassShader.shrinkBlur(shot, 1f / lastFrame, sampleDp() * lastDensity,
+                            (lastVolLook ? VolumeFx.GLASS_BLUR_DP : Tune.ccBlur) * lastDensity);
                 } catch (Throwable t) {
                     once("retune", t);           // la captura anterior pudo liberarse: se usa la que hay
                 }
@@ -1497,7 +1505,9 @@ public final class CcGlass {
             if (w <= 0f || h <= 0f || fill.getWidth() <= 0) return;
             float dp = host.getResources().getDisplayMetrics().density;
             // El volumen de HyperLight no reduce la lente por tamaño: hasta la mitad del lado corto.
-            float rh = Math.min(Tune.refrH * dp, Math.min(w, h) / 2f), amt = Tune.refr * dp;
+            boolean vol = VolumeFx.ownWindow(host.getRootView());
+            float rh = Math.min((vol ? VolumeFx.GLASS_REFR_H : Tune.refrH) * dp, Math.min(w, h) / 2f),
+                    amt = (vol ? VolumeFx.GLASS_REFR : Tune.refr) * dp;
             int[] a = new int[2], c = new int[2];
             fill.getLocationInWindow(a);
             host.getLocationInWindow(c);
@@ -1749,6 +1759,7 @@ public final class CcGlass {
         private Object shader;                     // RuntimeShader (API 33+)
         private Bitmap boundBackdrop, underBackdrop;
         private Object under;                      // RuntimeShader del cristal bajo el contenido
+        private boolean underVol;                  // hecho con el cristal propio del volumen
         private final Paint underPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean underDrawn;
         private float thick;
@@ -2033,7 +2044,10 @@ public final class CcGlass {
             why = "ok";
             try {
                 RuntimeShader u;
-                if (!(under instanceof RuntimeShader)) {
+                boolean vol = VolumeFx.ownWindow(host.getRootView());
+                float sat = vol ? VolumeFx.GLASS_SAT : kind == BUTTON ? Tune.satButton : Tune.sat;
+                if (!(under instanceof RuntimeShader) || underVol != vol) {
+                    underVol = vol;
                     u = GlassShader.create();
                     float r = Math.min(radius, Math.min(w, h) / 2f);
                     u.setFloatUniform("size", w, h);
@@ -2042,23 +2056,24 @@ public final class CcGlass {
                     u.setFloatUniform("disp", THICK_DISP_DP * dp);
                     u.setFloatUniform("dispersion", THICK_DISPERSION);
                     u.setFloatUniform("tone", kind == BUTTON ? BUTTON_TONE : Tune.tone);
-                    u.setFloatUniform("sat", kind == BUTTON ? Tune.satButton : Tune.sat);
+                    u.setFloatUniform("sat", sat);
                     u.setFloatUniform("darker", BIO_DARKER);
                     u.setFloatUniform("whiteMix", Tune.white);
                     u.setFloatUniform("edgeLift", BIO_EDGE_LIFT);
                     u.setFloatUniform("stretch", EDGE_STRETCH);
                     u.setFloatUniform("overshoot", Tune.edgeOver * dp);
                     u.setFloatUniform("edgeSat", Tune.edgeSat);
-                    u.setFloatUniform("mag", Tune.magnify);
+                    u.setFloatUniform("mag", vol ? VolumeFx.GLASS_MAG : Tune.magnify);
                     // Refracción del borde (lente de Kyant0/AndroidLiquidGlass), hasta la mitad del
                     // lado corto: los tiles altos doblan mucho, como en HyperLight. Los botones
                     // pequeños ya los frena lensScale.
                     float side = Math.min(w, h);
-                    float want = Tune.refrH * dp * GlassLook.lensScale(side, dp, false);
+                    float want = (vol ? VolumeFx.GLASS_REFR_H : Tune.refrH) * dp * GlassLook.lensScale(side, dp, false);
                     float lensH = Math.min(want, side / 2f);
                     u.setFloatUniform("refrH", lensH);
-                    u.setFloatUniform("refrAmt", Tune.refr * dp * GlassLook.lensScale(side, dp, true) * (lensH / Math.max(1f, want)));
-                    u.setFloatUniform("chroma", Tune.chroma);
+                    u.setFloatUniform("refrAmt", (vol ? VolumeFx.GLASS_REFR : Tune.refr) * dp
+                            * GlassLook.lensScale(side, dp, true) * (lensH / Math.max(1f, want)));
+                    u.setFloatUniform("chroma", vol ? VolumeFx.GLASS_CHROMA : Tune.chroma);
                     u.setFloatUniform("bevel", Tune.bevel);
                     u.setFloatUniform("depth", Tune.depth);
                     u.setFloatUniform("rimGain", 0f);          // el canto de luz va encima (overlay)
@@ -2071,7 +2086,7 @@ public final class CcGlass {
                 // La captura con el color ya hecho en la CPU (ver GlassShader.baked). Hasta que esté,
                 // la de siempre y el shader lo calcula: se ve igual, solo cuesta más.
                 final View hv = host;
-                Bitmap bk = GlassShader.baked(b, kind == BUTTON ? Tune.satButton : Tune.sat,
+                Bitmap bk = GlassShader.baked(b, sat,
                         kind == BUTTON ? BUTTON_TONE : Tune.tone, BIO_DARKER, Tune.white, new Runnable() {
                             @Override
                             public void run() {

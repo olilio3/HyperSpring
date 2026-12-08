@@ -45,6 +45,19 @@ import java.lang.ref.WeakReference;
  */
 public final class VolumeFx {
 
+    /**
+     * Cristal propio de la barra (lo pidió el usuario: bastante saturación, poco desenfoque y poca
+     * refracción). Valores fijos, sin deslizadores: el resto del cristal sigue con «Cristal líquido».
+     */
+    static final float GLASS_SAT = 1.85f, GLASS_BLUR_DP = 3f, GLASS_REFR = 6f, GLASS_REFR_H = 8f,
+            GLASS_CHROMA = 0.25f, GLASS_MAG = 0.01f;
+
+    /** ¿Es esta la ventana del volumen y está encendida la barra como iPhone? */
+    static boolean ownWindow(View root) {
+        View r = rootRef == null ? null : rootRef.get();
+        return enabled && r != null && r == root;
+    }
+
     /** Lo asigna telon.Tune.reload. */
     public static volatile boolean enabled = false;
     /** Vibrar en el tope (ajuste {@code telon_volume_haptic}). */
@@ -211,6 +224,23 @@ public final class VolumeFx {
             }
             if (g == dialog) break;
         }
+        // Los tres puntos (ampliar el panel): la pieza suelta que se puede pulsar. Se esconde del
+        // todo; el panel completo se abre manteniendo pulsada la barra (se «pulsa» por código).
+        View expand = null;
+        for (int i = 0; i < fades.size(); i++) {
+            View v = fades.get(i).ref.get();
+            if (v != null && v != icon && v.hasOnClickListeners()) {
+                expand = v;
+                fades.get(i).restore();
+                fades.remove(i);
+                break;
+            }
+        }
+        View oldExpand = expandRef == null ? null : expandRef.get();
+        if (oldExpand != null && oldExpand != expand) showExpand(oldExpand);
+        expandRef = new WeakReference<>(expand);
+        if (expand != null) names.append(" (botón de ampliar: ").append(nameOf(expand)).append(')');
+        watchLongPress(pill != null ? byName(pill, "volume_column_slider", 0) : null);
         String list = names.toString();
         if (!list.equals(fadeNames)) {
             fadeNames = list;
@@ -220,6 +250,84 @@ public final class VolumeFx {
     }
 
     private static String fadeNames;
+    private static WeakReference<View> expandRef, sliderRef;
+    private static boolean expandHidden;
+    private static View.OnTouchListener sliderOld;
+    private static volatile boolean touching;
+    private static float downX, downY;
+
+    private static void showExpand(View v) {
+        if (expandHidden && v.getVisibility() == View.INVISIBLE) v.setVisibility(View.VISIBLE);
+        expandHidden = false;
+    }
+
+    /**
+     * Mantener pulsada la barra abre el panel completo (en lugar de los tres puntos). Se escucha
+     * el toque del deslizador sin quedárselo: se le pasa a HyperOS igual que antes (y al listener
+     * que ya tuviera). Mientras se toca, la barra no se va.
+     */
+    private static void watchLongPress(View slider) {
+        View old = sliderRef == null ? null : sliderRef.get();
+        if (old == slider) return;
+        if (old != null) old.setOnTouchListener(sliderOld);
+        sliderRef = new WeakReference<>(slider);
+        sliderOld = null;
+        if (slider == null) return;
+        try {
+            Object li = XposedHelpers.getObjectField(slider, "mListenerInfo");
+            if (li != null) sliderOld = (View.OnTouchListener) XposedHelpers.getObjectField(li, "mOnTouchListener");
+        } catch (Throwable ignored) {
+        }
+        final View.OnTouchListener prev = sliderOld;
+        final float slop = android.view.ViewConfiguration.get(slider.getContext()).getScaledTouchSlop() * 1.5f;
+        slider.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, android.view.MotionEvent e) {
+                try {
+                    switch (e.getActionMasked()) {
+                        case android.view.MotionEvent.ACTION_DOWN:
+                            touching = true;
+                            downX = e.getRawX();
+                            downY = e.getRawY();
+                            MAIN.removeCallbacks(EXIT_LATER);
+                            MAIN.removeCallbacks(LONG_PRESS);
+                            if (enabled && shown) MAIN.postDelayed(LONG_PRESS, android.view.ViewConfiguration.getLongPressTimeout());
+                            break;
+                        case android.view.MotionEvent.ACTION_MOVE:
+                            if (Math.abs(e.getRawX() - downX) > slop || Math.abs(e.getRawY() - downY) > slop) {
+                                MAIN.removeCallbacks(LONG_PRESS);
+                            }
+                            break;
+                        case android.view.MotionEvent.ACTION_UP:
+                        case android.view.MotionEvent.ACTION_CANCEL:
+                            touching = false;
+                            MAIN.removeCallbacks(LONG_PRESS);
+                            if (shown) scheduleExit(EXIT_AFTER_KEY_MS);
+                            break;
+                    }
+                } catch (Throwable t) {
+                    fail("toque", t);
+                }
+                return prev != null && prev.onTouch(v, e);
+            }
+        });
+    }
+
+    private static final Runnable LONG_PRESS = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                View ex = expandRef == null ? null : expandRef.get();
+                if (ex == null || !shown) return;
+                haptic();
+                // performClick no mira si se ve: abre el panel igual que los puntos.
+                ex.performClick();
+                Log.i("volumen como iPhone: panel completo por toque largo");
+            } catch (Throwable t) {
+                fail("toque largo", t);
+            }
+        }
+    };
 
     private static String nameOf(View v) {
         String n = v.getClass().getSimpleName();
@@ -316,6 +424,11 @@ public final class VolumeFx {
                 ringerHidden = false;
             }
         }
+        View expand = expandRef == null ? null : expandRef.get();
+        if (expand != null && expand.getVisibility() == View.VISIBLE) {
+            expand.setVisibility(View.INVISIBLE);
+            expandHidden = true;
+        }
         // Salida: HyperOS la desvanece; se usa ese mismo avance para meterla en el borde.
         if (a > peak) peak = a;
         float r = peak > 0.05f && a < peak - 0.02f ? 1f - a / peak : 0f;
@@ -348,22 +461,39 @@ public final class VolumeFx {
         peak = 0f;
         retract = 0f;
         round(pillRef == null ? null : pillRef.get());
-        float w = Math.max(1, c.getWidth());
-        // Nace pegada al borde: estrecha, algo más baja y desplazada hacia fuera.
-        SX.set(0.32f, 0f);
-        SY.set(0.86f, 0f);
-        TX.set(0.5f * w, 0f);
+        // Distancia de la barra al borde de la pantalla: la pastilla nace pegada a ese borde (en
+        // la tecla) y de ahí se despega al crecer.
+        // Con el sitio del diseño (sin escalas ni desplazamientos, que pueden ser de la vez anterior).
+        View root = c.getRootView();
+        int[] ra = new int[2];
+        root.getLocationOnScreen(ra);
+        float left = ra[0];
+        for (View v = c; v != null && v != root; v = v.getParent() instanceof View ? (View) v.getParent() : null) left += v.getLeft();
+        edgeGap = Math.max(0f, side > 0 ? sw - (left + c.getWidth()) : left);
+        pop();
         STR.set(0f, 0f);
         PUSH.set(0f, 0f);
-        SX.target = SY.target = 1f;
-        TX.target = 0f;
         STR.target = 0f;
         limitPushes = 0;
-        SLIM.set(0f, 0f);
-        SLIM.target = 0f;
         ROT.set(0f, 0f);
-        scheduleSlim();
+        scheduleExit(EXIT_AFTER_SHOW_MS);
         animate();
+    }
+
+    /** Distancia de la barra al borde de la pantalla por el lado de los botones. */
+    private static float edgeGap;
+
+    /** Pastilla pequeña y borrosa pegada a la tecla, que crece hasta la barra grande. */
+    private static void pop() {
+        SX.set(SEED, 0f);
+        SY.set(SEED, 0f);
+        SX.target = SY.target = 1f;
+        TX.set(edgeGap, 0f);
+        TX.target = 0f;
+        OUT.set(0f, 0f);
+        OUT.target = 0f;
+        SLIM.set(0f, 0f);
+        SLIM.target = 0f;                              // sale grande
     }
 
     private static void hidden() {
@@ -376,8 +506,14 @@ public final class VolumeFx {
         PUSH.set(0f, 0f);
         SLIM.set(0f, 0f);
         SLIM.target = 0f;
+        OUT.set(0f, 0f);
+        OUT.target = 0f;
         ROT.set(0f, 0f);
-        MAIN.removeCallbacks(SLIM_LATER);
+        MAIN.removeCallbacks(EXIT_LATER);
+        MAIN.removeCallbacks(LONG_PRESS);
+        touching = false;
+        View ex = expandRef == null ? null : expandRef.get();
+        if (ex != null) showExpand(ex);                // el panel ampliado usa los puntos para cerrarse
         clipFrac = 1f;
         View pl = pillRef == null ? null : pillRef.get();
         if (pl != null && pl.getOutlineProvider() == PILL) pl.invalidateOutline();
@@ -388,6 +524,8 @@ public final class VolumeFx {
         View icon = iconRef == null ? null : iconRef.get();
         if (icon != null) icon.setRotation(0f);
         for (Fade f : fades) f.restore();
+        if (containerFade != null) containerFade.restore();
+        setBlur(0f);
         capRatio = 1f;
     }
 
@@ -422,6 +560,20 @@ public final class VolumeFx {
     }
 
     private static final java.util.ArrayList<Fade> fades = new java.util.ArrayList<>();
+    private static Fade containerFade;
+    private static float lastBlur = -1f;
+
+    /** Desenfoque de la barra entera (Android 12 o más). */
+    private static void setBlur(float px) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return;
+        float r = Math.round(px);
+        if (r == lastBlur) return;
+        View c = containerRef == null ? null : containerRef.get();
+        if (c == null) return;
+        lastBlur = r;
+        c.setRenderEffect(r < 1f ? null
+                : android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP));
+    }
 
     private static void reset(WeakReference<View> r) {
         View v = r == null ? null : r.get();
@@ -481,6 +633,9 @@ public final class VolumeFx {
         View ringer = ringerRef == null ? null : ringerRef.get();
         if (ringer != null && ringerHidden) ringer.setVisibility(View.VISIBLE);
         ringerHidden = false;
+        View ex = expandRef == null ? null : expandRef.get();
+        if (ex != null) showExpand(ex);
+        watchLongPress(null);                          // devuelve el listener que hubiera
     }
 
     // ------------------------------------------------------------------ teclas
@@ -522,9 +677,18 @@ public final class VolumeFx {
         if (active >= 0 ? stream != active : (flags >= 0 && (flags & 1) == 0)) return;
         lastKeyMs = SystemClock.uptimeMillis();
         try {
+            boolean back = false;
             if (shown) {
-                SLIM.target = 0f;                      // cada pulsación (o arrastre) la vuelve ancha
-                scheduleSlim();
+                if (OUT.target > 0f) {
+                    if (OUT.value < 0.35f) {
+                        OUT.target = 0f;               // se estaba yendo: vuelve sin saltos
+                    } else {
+                        pop();                         // ya se había ido: vuelve a salir de la tecla
+                        back = true;
+                    }
+                    animate();
+                }
+                scheduleExit(EXIT_AFTER_KEY_MS);
             }
             View root = rootRef == null ? null : rootRef.get();
             if (root == null) return;
@@ -540,12 +704,13 @@ public final class VolumeFx {
             lastEventMs = nowMs;
             lastEventStream = stream;
             lastEventIdx = idx;
-            if (dup) return;
+            if (dup || back) return;
             // La primera pulsación abre el panel: ya se mueve con la entrada.
             if (!shown || SystemClock.uptimeMillis() - shownAt < 160) return;
             if (last == Integer.MIN_VALUE || idx != last) {
                 int dir = last == Integer.MIN_VALUE ? 0 : (idx > last ? 1 : -1);
                 limitPushes = 0;
+                SLIM.target = 1f;                      // cambiando el volumen: versión chica
                 push(dir);
                 if ((idx == max && dir > 0) || (idx == min && dir < 0)) haptic();   // acaba de llegar al tope
             } else if (idx >= max || idx <= min) {
@@ -553,6 +718,7 @@ public final class VolumeFx {
                 // si llegó hasta aquí (3.10.42, buscando el cierre en el tope).
                 if (limitPushes == 0) Log.i("volumen como iPhone: tope " + (idx >= max ? "arriba" : "abajo")
                         + " (flujo " + stream + ", " + idx + " de " + min + "-" + max + ")");
+                SLIM.target = 1f;
                 limit(idx >= max ? 1 : -1);
             } else {
                 push(0);
@@ -676,29 +842,35 @@ public final class VolumeFx {
     }
 
     // Entrada: rebote apenas visible (como iOS). Empujón: más vivo. Goma: más blanda.
-    private static final Spring SX = new Spring(380f, 0.72f), SY = new Spring(380f, 0.78f), TX = new Spring(380f, 0.74f);
+    // Entrada como las notificaciones iOS 27: nace como una pastilla pequeña y borrosa en la tecla
+    // y crece con un muelle suelto (el ancho más suelto que el alto: se estira y vuelve).
+    private static final Spring SX = new Spring(150f, 0.5f), SY = new Spring(150f, 0.62f), TX = new Spring(150f, 0.7f);
+    /** Salida propia (0 = a la vista, 1 = metida en la tecla), sin rebote. */
+    private static final Spring OUT = new Spring(170f, 1f);
     private static final Spring PUSH = new Spring(520f, 0.55f), STR = new Spring(300f, 0.7f);
-    // Adelgazar: sin rebote (se posa). Temblor del icono: rápido y poco amortiguado.
-    private static final Spring SLIM = new Spring(220f, 1f), ROT = new Spring(900f, 0.28f);
-    /** Cuánto se estrecha en reposo (0,62 = queda al 38 % de su ancho). */
-    private static final float SLIM_AMOUNT = 0.62f;
-    /** Tiempo sin pulsar hasta quedarse fina (iOS: alrededor de un segundo). */
-    private static final long SLIM_AFTER_MS = 1100;
+    // Versión chica mientras se cambia el volumen: sin rebote. Temblor del icono: rápido.
+    private static final Spring SLIM = new Spring(260f, 0.85f), ROT = new Spring(900f, 0.28f);
+    /** Cuánto se estrecha la versión chica (0,55 = queda al 45 % de su ancho). */
+    private static final float SLIM_AMOUNT = 0.55f;
+    /** Sin tocar nada, se va: tras aparecer y tras la última pulsación. */
+    private static final long EXIT_AFTER_SHOW_MS = 1500, EXIT_AFTER_KEY_MS = 1200;
+    /** Escala de la pastilla en la tecla (al nacer y al irse), como la de las notificaciones. */
+    private static final float SEED = 0.14f;
 
-    private static void scheduleSlim() {
-        MAIN.removeCallbacks(SLIM_LATER);
-        MAIN.postDelayed(SLIM_LATER, SLIM_AFTER_MS);
+    private static void scheduleExit(long ms) {
+        MAIN.removeCallbacks(EXIT_LATER);
+        MAIN.postDelayed(EXIT_LATER, ms);
     }
 
-    private static final Runnable SLIM_LATER = new Runnable() {
+    private static final Runnable EXIT_LATER = new Runnable() {
         @Override
         public void run() {
             try {
-                if (!shown) return;
-                SLIM.target = 1f;
+                if (!shown || touching) return;
+                OUT.target = 1f;
                 animate();                             // el de la clase (no run(): ver RELEASE)
             } catch (Throwable t) {
-                fail("adelgazar", t);
+                fail("irse", t);
             }
         }
     };
@@ -726,6 +898,7 @@ public final class VolumeFx {
                 more |= PUSH.step(dt);
                 more |= STR.step(dt);
                 more |= SLIM.step(dt);
+                more |= OUT.step(dt);
                 more |= ROT.step(dt);
                 apply();
                 if (more && shown) Choreographer.getInstance().postFrameCallback(this);
@@ -752,10 +925,14 @@ public final class VolumeFx {
         // Estrecharse mucho (entrada, reposo, salida) se hace RECORTANDO la cápsula, no con escala:
         // con escala las puntas redondas quedaban aplastadas como un óvalo (se vio en la maqueta).
         // La escala solo lleva los cambios pequeños (empujón, goma), que no deforman a la vista.
-        float clip = SX.value * (1f - 0.62f * r) * (1f - SLIM_AMOUNT * slim);
+        float clip = (1f - 0.62f * r) * (1f - SLIM_AMOUNT * slim);
         clip = Math.max(0.06f, Math.min(1f, clip));
-        float sx = (1f + PUSH.value) * (1f - 0.4f * s);
-        float sy = SY.value * (1f + s) * (1f - 0.14f * r);
+        // Al irse vuelve a la pastilla pequeña de la tecla, borrosa y transparente.
+        float out = Math.max(0f, Math.min(1f, OUT.value));
+        float shrink = 1f - (1f - SEED) * out;
+        float qx = Math.max(0.02f, SX.value * shrink), qy = Math.max(0.02f, SY.value * shrink);
+        float sx = qx * (1f + PUSH.value) * (1f - 0.4f * s);
+        float sy = qy * (1f + s) * (1f - 0.14f * r);
         float k = Math.max(0.5f, Math.min(1f, size));    // más pequeña, como la de iOS
         sx *= k;
         sy *= k;
@@ -763,13 +940,17 @@ public final class VolumeFx {
         float px = side > 0 ? w : 0f, py = h / 2f;
         // La goma estira solo hacia el lado del tope: se compensa con un desplazamiento.
         float ty = -limitDir * s * h / 2f;
-        float tx = side * (TX.value + r * 0.42f * w);
+        float tx = side * (TX.value + r * 0.42f * w + out * edgeGap);
         c.setPivotX(px);
         c.setPivotY(py);
         c.setScaleX(sx);
         c.setScaleY(sy);
         c.setTranslationX(tx);
         c.setTranslationY(ty);
+        // Borrosa mientras es pequeña (como las notificaciones iOS 27); nítida a su tamaño.
+        setBlur(24f * Math.max(0f, Math.min(1f, (1f - Math.min(qx, qy)) / (1f - SEED))));
+        if (containerFade == null || containerFade.ref.get() != c) containerFade = new Fade(c);
+        containerFade.set(Math.max(0f, Math.min(1f, (1f - out) * 1.2f)));
         float ratio = sx / Math.max(0.01f, sy);
         if (clip != clipFrac || Math.abs(ratio - capRatio) > 0.002f) {
             clipFrac = clip;

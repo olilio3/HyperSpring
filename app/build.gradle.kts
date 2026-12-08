@@ -10,8 +10,8 @@ android {
         applicationId = "com.icehome.up"
         minSdk = 30
         targetSdk = 35
-        versionCode = 151
-        versionName = "3.10.47"
+        versionCode = 152
+        versionName = "3.10.48"
     }
 
     buildTypes {

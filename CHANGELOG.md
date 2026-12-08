@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.10.48
+
+**Changes** (iPhone-style volume bar, as asked after testing 3.10.47)
+- **Comes out of the volume key like the iOS 27 notifications**: born as a small, blurry pill against the screen edge by the key, it grows into the bar with a loose spring (the width overshoots a little and settles).
+- **Big when it appears, narrower while you change the volume**, and when left alone it **goes back into the key** (shrinks, blurs and fades) instead of staying as a thin line. Another press brings it out again.
+- **No three dots**: press and hold the bar to open the full panel. The dots come back when the full panel is open (they close it).
+- **Its own liquid glass**: quite saturated, little blur and little refraction (fixed values, only for this bar; the rest of the glass keeps the "Liquid glass" settings).
+- While you are touching the bar it does not leave.
+
 ## 3.10.47
 
 **Fixes** (found in a screen recording of 3.10.46)
