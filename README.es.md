@@ -6,7 +6,7 @@
 
 <p align="center">
   Animaciones y cristal líquido para HyperOS · módulo LSPosed<br>
-  <b>v3.10.51</b> · <a href="README.md">English</a>
+  <b>v3.10.52</b> · <a href="README.md">English</a>
 </p>
 
 <p align="center">

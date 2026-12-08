@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.52
+
+**Fixes**
+- **No glass on the iPhone-style volume bar**: the log from 3.10.51 showed the bar's glass marked as covered by a child (`why=hija`). The child was the slider, which fills the whole bar but has no glass of its own. In the volume window, a piece without glass no longer hides the glass of the piece around it.
+
 ## 3.10.51
 
 **Changes** (iPhone-style volume bar)

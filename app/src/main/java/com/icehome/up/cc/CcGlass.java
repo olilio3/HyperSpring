@@ -598,6 +598,10 @@ public final class CcGlass {
         s.syncMiBlur();
         s.outline();
         if (v instanceof TextView) return best;            // solo lleva contorno: no tapa a nadie
+        // En la barra de volumen como iPhone, una pieza sin cristal propio (la barra deslizante, que
+        // ocupa toda la cápsula pero no es apta) no tapa a la de fuera: la cápsula se quedaba sin
+        // cristal («why=hija», visto en el registro de la 3.10.51).
+        if ((!s.on || !s.eligible) && VolumeFx.ownWindow(v.getRootView())) return best;
         return sup ? best : Math.max(best, area);
     }
 
