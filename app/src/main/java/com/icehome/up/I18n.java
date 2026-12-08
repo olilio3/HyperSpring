@@ -90,6 +90,7 @@ final class I18n {
         s("Reloj de bloqueo", "Lock screen clock");
         s("Teclado PIN", "PIN pad");
         s("Volumen", "Volume");
+        s("Experimental", "Experimental");
         s("General", "General");
         s("Interior del cristal", "Inside the glass");
         s("Refracción del borde", "Edge refraction");
@@ -214,10 +215,12 @@ final class I18n {
         i("telon_pin_light", "Light on press", "How much a key glows when you press it (the circle brightens and a light appears under your finger); it fades out slowly when you let go, like iOS. 0 removes it.");
         i("telon_pin_ios", "iOS layout", "Rearranges the keys into a grid of big circles with iOS spacing (3 columns, the 0 centred). Off keeps the HyperOS layout.");
         i("telon_pin_appear", "Keys pop in with a bounce", "When the PIN keypad appears, the keys fly out from the centre of the keypad to their places like a wave and bounce a little as they land, like iOS. If you touch during the entrance it stops instantly.");
-        i("telon_volume_ios", "iPhone-style volume bar", "The volume bar is born small and blurry at the key and grows with a spring, like the iOS 27 notifications. While you change the volume it gets narrower; at the limit it stretches like rubber. Left alone, it goes back into the key and leaves. No three dots: press and hold the bar to open the full panel. It has its own glass: very saturated, little blur and little refraction. The expanded panel is left as it is. In testing.");
+        i("telon_volume_ios", "iPhone-style volume bar", "The volume bar is born small and blurry at the key and grows with a spring, like the iOS 27 notifications. While you change the volume it stays as a thin line; touch it and it grows so you can drag it. At the limit it stretches like rubber. Left alone, it goes back into the key and leaves. No three dots: press and hold the bar to open the full panel. It has its own liquid glass, very saturated, with a light rim that glows more while it moves and a see-through white fill, like iOS. In testing.");
         i("telon_volume_haptic", "Vibrate at the limit", "A short, crisp vibration when the volume reaches its maximum or minimum and on every extra press, so you feel you cannot go further. Follows the system touch vibration setting.");
         i("telon_volume_size", "Bar size", "Size of the bar compared with HyperOS's. Smaller looks more like iOS. The ends are always fully rounded.");
         i("telon_volume_hide_buttons", "Hide silent and do not disturb", "Hides the two round buttons (silent and do not disturb) above the bar, like iOS. They are still in the control center.");
+        i("telon_volume_drop", "Comes out like a drop", "When it appears, the bar sticks to the screen edge for a moment, stretches like a drop and comes off with a little wobble. Off, it just grows.");
+        i("telon_volume_wave", "Light wave when the volume opens", "When the volume bar appears, a soft wave of light comes out of the screen edge next to the key and fades away. Only near the bar, never over the whole screen.");
         i("telon_volume_stretch", "Stretch amount", "How much the bar lengthens when you keep pressing at the limit. 1 = like iOS; 0 does not stretch.");
         i("telon_pin_dots", "iOS-style dots and error", "Typing a digit makes the row of dots hop slightly. If the code is wrong, the dots shake from side to side and the phone plays the error vibration, like iOS.");
         i("telon_pin_scale", "Key size",

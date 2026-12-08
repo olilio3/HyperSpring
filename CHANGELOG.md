@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.10.57
+
+**New**
+- **Experimental section** in the settings: eye-catching effects that may tire your eyes or that you might turn off after a few days. They come off and have a short note on top.
+- **Light wave when the volume opens** (Experimental): a soft ring of light comes out of the screen edge next to the volume bar and fades. It stays near the bar and never reaches the edges of the volume window, so it is never cut off.
+- **The volume bar comes out like a drop** (on by default, can be turned off): its edge side stays stuck to the screen edge while it comes out, stretches, then comes off with a small wobble. The icon is not stretched.
+
+**Fixes**
+- **Invisible touch area after the volume bar left**: HyperOS keeps its window for a while after our bar is gone, and touches there did not reach the app below. Once the bar is fully gone, touches now pass through; the window takes touches again as soon as the bar comes back.
+- The volume bar's setting description was out of date (it said "little refraction" and did not mention touching the thin line, the light rim or the see-through fill).
+
+**Docs**
+- Test list (`docs/PRUEBAS.md`) for the iPhone-style volume bar.
+
 ## 3.10.56
 
 **Fixes** (iPhone-style volume bar)

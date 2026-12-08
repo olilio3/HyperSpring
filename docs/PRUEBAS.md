@@ -35,6 +35,21 @@ no sirve), y con **Borrar** en la página del registro para empezar limpio.
 - [ ] **Panel de volumen** con los botones: esquinas redondas, sin cuadrados.
 - [ ] **Captura de pantalla**: la animación sale bien.
 
+## 3b. Barra de volumen como iPhone (si está activada)
+
+- [ ] Pulsar una tecla de volumen: la barra sale pequeña desde el borde, crece (con la gota: se
+      queda pegada al borde, se estira y se despega con un temblor) y el cristal entra con fundido.
+- [ ] Subir y bajar: se queda en una línea fina con puntas redondas. En el tope se estira como una
+      goma y vibra (si está activado), sin estirones raros a mitad de volumen.
+- [ ] Tocar la línea fina: se hace grande mientras tienes el dedo; arrastrar cambia el volumen;
+      al soltar vuelve a ser fina y se va.
+- [ ] Mantener pulsada la barra grande: se abre el panel completo de sonido.
+- [ ] Cuando la barra se ha ido, tocar justo donde estaba: el toque llega a la app de debajo.
+- [ ] Probar con música, en una llamada, con una alarma sonando y con la pantalla bloqueada.
+- [ ] En horizontal (un vídeo a pantalla completa): la barra sale del lado de las teclas.
+- [ ] Con el iOS Control Center de Kashi: el panel de volumen no se rompe.
+- [ ] En el registro, «volumen como iPhone: cristal …» pone `why=ok` en la cápsula.
+
 ## 4. Registro
 
 Con todo lo anterior hecho, en **Acerca de → Registro**:

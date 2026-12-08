@@ -68,11 +68,14 @@ public final class Tune {
             {"telon_pin_sheet", "Ficha de cristal al deslizar", 0f, 1f, 1f, -1, "Al deslizar hacia arriba en la pantalla de bloqueo para sacar el teclado PIN, la pantalla sube como una ficha siguiendo el dedo, con un borde de cristal líquido en sus bordes, como en iOS 26. Necesita el teclado PIN de cristal."},
             {"telon_pin_sheet_move", "Subir el reloj con la ficha", 0f, 1f, 1f, -1, "Mientras la ficha de cristal sigue al dedo, el reloj, la fecha y el resto de la pantalla de bloqueo suben con ella exactamente lo mismo que el dedo, como una tarjeta de iOS. Necesita la ficha de cristal."},
             {"#", "Volumen"},
-            {"telon_volume_ios", "Barra de volumen como iPhone", 0f, 1f, 0f, -1, "La barra de volumen nace pequeña y borrosa en la tecla y crece con un muelle, como las notificaciones iOS 27. Mientras cambias el volumen se hace más estrecha; en el tope se estira como una goma. Sin tocar nada, vuelve a la tecla y se va. Sin los tres puntos: mantén pulsada la barra para abrir el panel completo. Lleva su propio cristal: muy saturado, poco desenfoque y poca refracción. Con el panel ampliado no cambia nada. En pruebas."},
+            {"telon_volume_ios", "Barra de volumen como iPhone", 0f, 1f, 0f, -1, "La barra de volumen nace pequeña y borrosa en la tecla y crece con un muelle, como las notificaciones iOS 27. Mientras cambias el volumen se queda en una línea fina; tócala y se hace grande para arrastrarla con el dedo. En el tope se estira como una goma. Sin tocar nada, vuelve a la tecla y se va. Sin los tres puntos: mantén pulsada la barra para abrir el panel completo. Lleva su propio cristal líquido, muy saturado, con un borde de luz que brilla más al moverse y el relleno blanco translúcido, como en iOS. En pruebas."},
             {"telon_volume_haptic", "Vibrar en el tope", 0f, 1f, 1f, -1, "Una vibración corta y seca al llegar al volumen máximo o mínimo y en cada pulsación de más, para que notes que no puedes subir más. Respeta el ajuste de vibrar al tocar del sistema."},
             {"telon_volume_stretch", "Cuánto se estira", 0f, 2f, 1f, 2, "Cuánto se alarga la barra al seguir pulsando en el tope. 1 = como en iOS; 0 no se estira."},
             {"telon_volume_size", "Tamaño de la barra", 0.6f, 1f, 0.82f, 2, "Tamaño de la barra respecto a la de HyperOS. Más pequeña se parece más a la de iOS. Los bordes van siempre redondos del todo."},
             {"telon_volume_hide_buttons", "Ocultar silencio y no molestar", 0f, 1f, 1f, -1, "Esconde los dos botones redondos (silencio y no molestar) que salen encima de la barra, como en iOS. Siguen en el centro de control."},
+            {"telon_volume_drop", "Sale como una gota", 0f, 1f, 1f, -1, "Al aparecer, la barra se queda pegada un momento al borde de la pantalla, se estira como una gota y se despega con un pequeño temblor. Apagado, crece sin más."},
+            {"#", "Experimental"},
+            {"telon_volume_wave", "Ola de luz al abrir el volumen", 0f, 1f, 0f, -1, "Al aparecer la barra de volumen, una onda de luz suave sale del borde de la pantalla, junto a la tecla, y se desvanece. Solo cerca de la barra, nunca en toda la pantalla."},
     };
 
     /**
@@ -133,6 +136,8 @@ public final class Tune {
         com.icehome.up.cc.VolumeFx.stretch = f(c, "telon_volume_stretch");
         com.icehome.up.cc.VolumeFx.size = f(c, "telon_volume_size");
         com.icehome.up.cc.VolumeFx.hideButtons = f(c, "telon_volume_hide_buttons") >= 0.5f;
+        com.icehome.up.cc.VolumeFx.drop = f(c, "telon_volume_drop") >= 0.5f;
+        com.icehome.up.cc.VolumeFx.wave = f(c, "telon_volume_wave") >= 0.5f;
         com.icehome.up.cc.PinGlass.retune();   // el cristal de las teclas se recrea con los ajustes nuevos
         com.icehome.up.cc.LockClock.glass = f(c, "telon_lockclock_glass");
         com.icehome.up.cc.LockClock.edge = f(c, "telon_lockclock_edge");

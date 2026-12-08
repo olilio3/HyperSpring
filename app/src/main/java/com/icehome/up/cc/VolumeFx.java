@@ -83,6 +83,10 @@ public final class VolumeFx {
     public static volatile float size = 0.82f;
     /** Esconder los botones de silencio y no molestar (ajuste {@code telon_volume_hide_buttons}). */
     public static volatile boolean hideButtons = true;
+    /** Sale como una gota pegada al borde (ajuste {@code telon_volume_drop}). */
+    public static volatile boolean drop = true;
+    /** Ola de luz al aparecer (ajuste {@code telon_volume_wave}, en «Experimental»). */
+    public static volatile boolean wave = false;
     /**
      * Hasta cuándo (uptime) no se hace nada: los primeros segundos tras arrancar la interfaz son
      * los más delicados (3.10.39, tras dos bucles de reinicio con la 3.10.38).
@@ -687,6 +691,12 @@ public final class VolumeFx {
         for (View v = c; v != null && v != root; v = v.getParent() instanceof View ? (View) v.getParent() : null) left += v.getLeft();
         edgeGap = Math.max(0f, side > 0 ? sw - (left + c.getWidth()) : left);
         pop();
+        if (drop && edgeGap > 2f) {
+            NECK.set(1f, 0f);
+            NECK.target = 1f;
+            neckHeld = true;
+        }
+        if (wave) startWave();
         STR.set(0f, 0f);
         PUSH.set(0f, 0f);
         STR.target = 0f;
@@ -737,6 +747,10 @@ public final class VolumeFx {
         OUT.target = 0f;
         SLIM.set(0f, 0f);
         SLIM.target = 0f;                              // sale grande
+        NECK.set(0f, 0f);
+        NECK.target = 0f;
+        neckHeld = false;
+        touchable(true);
     }
 
     private static void hidden() {
@@ -752,6 +766,11 @@ public final class VolumeFx {
         OUT.set(0f, 0f);
         OUT.target = 0f;
         ROT.set(0f, 0f);
+        NECK.set(0f, 0f);
+        NECK.target = 0f;
+        neckHeld = false;
+        stopWave();
+        touchable(true);                               // HyperOS la vuelve a usar la próxima vez
         MAIN.removeCallbacks(EXIT_LATER);
         MAIN.removeCallbacks(LONG_PRESS);
         MAIN.removeCallbacks(GLASS_CHECK);
@@ -766,7 +785,10 @@ public final class VolumeFx {
         reset(containerRef);
         reset(shadowRef);
         View icon = iconRef == null ? null : iconRef.get();
-        if (icon != null) icon.setRotation(0f);
+        if (icon != null) {
+            icon.setRotation(0f);
+            icon.setScaleX(1f);
+        }
         for (Fade f : fades) f.restore();
         if (containerFade != null) containerFade.restore();
         setBlur(0f);
@@ -938,6 +960,8 @@ public final class VolumeFx {
     private static void restore() {
         unround(pillRef == null ? null : pillRef.get());
         unfill();
+        touchable(true);
+        stopWave();
         View ringer = ringerRef == null ? null : ringerRef.get();
         if (ringer != null && ringerHidden) ringer.setVisibility(View.VISIBLE);
         ringerHidden = false;
@@ -990,6 +1014,7 @@ public final class VolumeFx {
                 if (OUT.target > 0f) {
                     if (OUT.value < 0.35f) {
                         OUT.target = 0f;               // se estaba yendo: vuelve sin saltos
+                        touchable(true);
                     } else {
                         pop();                         // ya se había ido: vuelve a salir de la tecla
                         back = true;
@@ -1162,6 +1187,13 @@ public final class VolumeFx {
     private static final Spring PUSH = new Spring(520f, 0.55f), STR = new Spring(300f, 0.7f);
     // Versión chica mientras se cambia el volumen: sin rebote. Temblor del icono: rápido.
     private static final Spring SLIM = new Spring(260f, 0.85f), ROT = new Spring(900f, 0.28f);
+    /**
+     * Gota (3.10.57): 1 = el lado de la pared sigue pegado al borde de la pantalla, 0 = suelta.
+     * Al soltarse pasa un poco de 0 (blando): la barra se encoge y tiembla un momento.
+     */
+    private static final Spring NECK = new Spring(380f, 0.32f);
+    /** La gota sigue pegada (aún no se ha despegado en esta aparición). */
+    private static boolean neckHeld;
     /** Cuánto se estrecha la versión chica (0,7 = queda al 30 % de su ancho; antes 45 %). */
     private static final float SLIM_AMOUNT = 0.7f;
     /** Sin tocar nada, se va: tras aparecer y tras la última pulsación. */
@@ -1212,7 +1244,9 @@ public final class VolumeFx {
                 more |= SLIM.step(dt);
                 more |= OUT.step(dt);
                 more |= ROT.step(dt);
+                more |= NECK.step(dt);
                 apply();
+                more |= waveFrame();
                 if (more && shown) Choreographer.getInstance().postFrameCallback(this);
                 else running = false;
             } catch (Throwable t) {
@@ -1257,8 +1291,25 @@ public final class VolumeFx {
         // le sobra a cada lado: así la línea fina sigue pegada al borde de la pantalla.
         View pl = pillRef == null ? null : pillRef.get();
         float pw = pl != null && pl.getWidth() > 0 ? pl.getWidth() : w;
+        // Gota: el lado de la pared se queda pegado al borde de la pantalla mientras la barra sale,
+        // estirándose hacia él; al pasar el 80 % del camino se despega y tiembla (NECK pasa de 0).
+        // El estirón se hace con escala desde el lado de la pared, y luego se lleva todo hacia la
+        // pared lo mismo que creció: así el lado de fuera no se mueve y el de la pared llega al borde.
+        if (neckHeld && TX.value < edgeGap * 0.2f) {
+            neckHeld = false;
+            NECK.target = 0f;
+        }
+        float vw = pw * clip * sx;                     // ancho visible en pantalla, sin la gota
+        float ex = 1f;
+        if (NECK.value != 0f && vw > 1f) {
+            float gap = Math.max(0f, edgeGap - TX.value);
+            ex = Math.max(0.85f, Math.min(2.5f, 1f + NECK.value * gap / vw));
+            sx *= ex;
+            // Como un líquido: al estirarse adelgaza un poco, al encogerse engorda.
+            sy *= Math.max(0.8f, Math.min(1.06f, 1f - 0.3f * (ex - 1f)));
+        }
         float centerShift = pw * (1f - clip) / 2f * sx;
-        float tx = side * (TX.value + r * 0.42f * w + out * edgeGap + centerShift);
+        float tx = side * (TX.value + r * 0.42f * w + out * edgeGap + centerShift + vw * (ex - 1f));
         c.setPivotX(px);
         c.setPivotY(py);
         c.setScaleX(sx);
@@ -1293,7 +1344,13 @@ public final class VolumeFx {
         float vis = Math.max(0f, Math.min(1f, (clip - 0.55f) / 0.35f));
         for (Fade f : fades) f.set(vis);
         View icon = iconRef == null ? null : iconRef.get();
-        if (icon != null) icon.setRotation(ROT.value);
+        if (icon != null) {
+            icon.setRotation(ROT.value);
+            icon.setScaleX(1f / ex);                   // el icono no se deforma con la gota
+        }
+        // Ya se ha ido del todo: la ventana de HyperOS sigue ahí un rato, invisible, y se comía
+        // los toques en ese sitio. Se deja pasar los toques hasta que vuelva a salir.
+        if (OUT.target >= 1f && out > 0.9f) touchable(false);
         // La sombra (pieza aparte, detrás) sigue la misma forma; su desplazamiento lateral es de HyperOS.
         View sh = shadowRef == null ? null : shadowRef.get();
         if (sh != null && sh.getWidth() > 0) {
@@ -1310,6 +1367,153 @@ public final class VolumeFx {
             sh.setTranslationY(ty);
         }
     }
+
+    // ------------------------------------------------------------------ toques tras irse
+
+    private static boolean untouchable;
+
+    /**
+     * Deja pasar (false) o no (true) los toques a través de la ventana del volumen. Se cambian las
+     * propias medidas de la ventana (las mismas que usa HyperOS), así cuando HyperOS las vuelva a
+     * poner no queda nada nuestro.
+     */
+    private static void touchable(boolean on) {
+        if (on != untouchable) return;                // ya está así
+        try {
+            View root = rootRef == null ? null : rootRef.get();
+            if (root == null || !(root.getLayoutParams() instanceof WindowManager.LayoutParams)) {
+                untouchable = false;
+                return;
+            }
+            if (!on && !root.isAttachedToWindow()) return;
+            // Las medidas se cambian siempre (también con la ventana ya quitada: HyperOS las vuelve
+            // a usar al ponerla), y solo se avisa al sistema si la ventana está puesta.
+            WindowManager.LayoutParams lp = (WindowManager.LayoutParams) root.getLayoutParams();
+            if (on) lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            else lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            untouchable = !on;
+            if (root.isAttachedToWindow()) {
+                WindowManager wm = (WindowManager) root.getContext().getSystemService(Context.WINDOW_SERVICE);
+                wm.updateViewLayout(root, lp);
+            }
+            if (!on && !loggedPass) {
+                loggedPass = true;
+                Log.i("volumen como iPhone: tras irse, los toques pasan a la app de debajo");
+            }
+        } catch (Throwable t) {
+            untouchable = false;
+            fail("toques", t);
+        }
+    }
+
+    private static boolean loggedPass;
+
+    // ------------------------------------------------------------------ ola de luz
+
+    private static final long WAVE_MS = 750;
+    private static long waveStart;
+    private static boolean waveOn;
+    private static float waveX, waveY, waveR;
+    private static boolean waveLogged;
+
+    /**
+     * Ola de luz (experimental): un anillo de luz suave que sale del borde de la pantalla junto a
+     * la barra y se apaga. Se queda dentro de la ventana del volumen, y su radio nunca llega a
+     * sus bordes (si no, se vería cortada en recto).
+     */
+    private static void startWave() {
+        try {
+            View root = rootRef == null ? null : rootRef.get();
+            View pill = pillRef == null ? null : pillRef.get();
+            if (root == null || pill == null || root.getWidth() <= 0) return;
+            float d = root.getResources().getDisplayMetrics().density;
+            int sw = root.getResources().getDisplayMetrics().widthPixels;
+            int[] ra = new int[2], pa = new int[2];
+            root.getLocationOnScreen(ra);
+            pill.getLocationInWindow(pa);
+            int[] rw = new int[2];
+            root.getLocationInWindow(rw);
+            float rwid = root.getWidth(), rh = root.getHeight();
+            waveX = side > 0 ? sw - ra[0] : -ra[0];    // el borde de la pantalla, en la ventana
+            waveY = pa[1] - rw[1] + pill.getHeight() / 2f;
+            float room = Math.min(Math.min(waveY, rh - waveY), side > 0 ? waveX : rwid - waveX);
+            waveR = Math.min(200f * d, room);
+            if (!waveLogged) {
+                waveLogged = true;
+                Log.i("volumen como iPhone: ola de luz en ventana " + Math.round(rwid) + "x" + Math.round(rh)
+                        + ", radio " + Math.round(waveR) + " px" + (waveR < 60f * d ? " (poco sitio: sin ola)" : ""));
+            }
+            if (waveR < 60f * d) return;
+            WAVE.setBounds(0, 0, Math.round(rwid), Math.round(rh));
+            root.getOverlay().remove(WAVE);
+            root.getOverlay().add(WAVE);
+            waveStart = SystemClock.uptimeMillis();
+            waveOn = true;
+        } catch (Throwable t) {
+            fail("ola", t);
+        }
+    }
+
+    private static void stopWave() {
+        if (!waveOn) return;
+        waveOn = false;
+        try {
+            View root = rootRef == null ? null : rootRef.get();
+            if (root != null) root.getOverlay().remove(WAVE);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Un fotograma de la ola; true si sigue. */
+    private static boolean waveFrame() {
+        if (!waveOn) return false;
+        if (SystemClock.uptimeMillis() - waveStart > WAVE_MS) {
+            stopWave();
+            return false;
+        }
+        WAVE.invalidateSelf();
+        return true;
+    }
+
+    private static final Drawable WAVE = new Drawable() {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        @Override
+        public void draw(Canvas c) {
+            try {
+                if (!waveOn) return;
+                float t = Math.min(1f, (SystemClock.uptimeMillis() - waveStart) / (float) WAVE_MS);
+                float d = Resources.getSystem().getDisplayMetrics().density;
+                float thick = 26f * d * (0.6f + 0.4f * t);
+                float e = 1f - (1f - t) * (1f - t) * (1f - t);   // sale deprisa y frena
+                float rr = Math.max(1f, (waveR - thick) * e);
+                // Entra en 90 ms y se apaga mientras crece.
+                float a = Math.min(1f, t * 750f / 90f) * (float) Math.pow(1f - t, 1.6f) * 0.34f;
+                if (a <= 0.003f) return;
+                float outer = rr + thick, inner = Math.max(0f, rr - thick);
+                int white = Math.round(255 * a);
+                paint.setShader(new android.graphics.RadialGradient(waveX, waveY, outer,
+                        new int[]{0x00FFFFFF, 0x00FFFFFF, (white << 24) | 0xFFFFFF, 0x00FFFFFF},
+                        new float[]{0f, inner / outer, rr / outer, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(waveX, waveY, outer, paint);
+            } catch (Throwable t) {
+                fail("ola", t);
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter cf) {
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
+    };
 
     // ------------------------------------------------------------------ fallos
 
