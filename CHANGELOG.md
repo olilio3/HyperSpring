@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.32
+
+**Changes**
+- **Glass on transparent icons, sharper**: no blur at all (it refracts a sharp copy of the wallpaper, one sample per dp, prepared only when icon glass is on) and the colour separation is almost nothing (5 % of the folders'). Folders keep their blur.
+- **Log page**: the buttons are now at the top and the log is in a fixed-height box with its own scrolling. It starts at the end (the newest lines) and has a bar on the right that can be dragged to jump anywhere.
+
 ## 3.10.31
 
 **Fixes**

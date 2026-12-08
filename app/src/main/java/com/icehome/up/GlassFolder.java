@@ -97,6 +97,12 @@ final class GlassFolder {
     private static boolean shaderBroken;
     /** volatile: lo escribe el hilo del fondo y lo lee el dibujo. */
     private static volatile android.graphics.Bitmap wall;
+    /**
+     * El mismo fondo sin desenfoque y con más detalle (una muestra por dp): para los cristales
+     * {@link Glass#sharp} (iconos transparentes, 3.10.32). Solo se prepara si alguno lo pide.
+     */
+    private static volatile android.graphics.Bitmap wallSharp;
+    private static volatile boolean wantSharp;
     private static volatile int wallId = Integer.MIN_VALUE;
     /** Hilo para leer y desenfocar el fondo (pesado: no puede ir en el hilo principal). */
     private static android.os.Handler wallHandler;
@@ -373,10 +379,24 @@ final class GlassFolder {
                             next = GlassShader.shrinkBlur(b, screenPerSrc, sampleDp() * dm.density, blurDp * dm.density);
                         }
                     }
+                    android.graphics.Bitmap sharp = null;
+                    if (wantSharp && next != null) {
+                        Drawable d = wm.getDrawable();
+                        android.graphics.Bitmap b = d instanceof android.graphics.drawable.BitmapDrawable
+                                ? ((android.graphics.drawable.BitmapDrawable) d).getBitmap() : null;
+                        if (b != null) {
+                            android.util.DisplayMetrics dm = app.getResources().getDisplayMetrics();
+                            int sw = Math.max(dm.widthPixels, 1), sh = Math.max(dm.heightPixels, 1);
+                            float screenPerSrc = Math.max((float) sw / b.getWidth(), (float) sh / b.getHeight());
+                            sharp = GlassShader.shrinkBlur(b, screenPerSrc, dm.density, 0f);
+                        }
+                    }
                     wall = next;
+                    wallSharp = sharp;
                     wallId = id;
                 } catch (Throwable t) {
                     wall = null;
+                    wallSharp = null;
                 }
                 MAIN.post(new Runnable() {
                     @Override
@@ -503,6 +523,20 @@ final class GlassFolder {
          * que en una carpeta grande se come medio icono. Los iconos la bajan (ver IconGlass).
          */
         float lensScale = 1f, chromaScale = 1f;
+        /**
+         * Sin desenfoque: refracta el fondo nítido ({@link #wallSharp}) en vez del desenfocado de
+         * las carpetas. Lo usan los iconos transparentes (lo pidió el usuario: «0 desenfoque»).
+         */
+        boolean sharp;
+
+        /** Pide el fondo nítido (la primera vez obliga a volver a leer el fondo). */
+        void useSharp() {
+            sharp = true;
+            if (!wantSharp) {
+                wantSharp = true;
+                wallId = Integer.MIN_VALUE;
+            }
+        }
         // Brillo al tocar: posición del dedo, intensidad actual (0..1) y a la que va.
         private final Paint glowFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glowRim = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -761,6 +795,7 @@ final class GlassFolder {
         /** Fondo, refracción y canto teñido. Devuelve false si no hay lente (sin fondo o sin AGSL). */
         private boolean drawRefraction(Canvas canvas, float w, float h, float r) {
             android.graphics.Bitmap bmp = wall;
+            if (sharp && wallSharp != null) bmp = wallSharp;
             if (bmp == null || shaderBroken || android.os.Build.VERSION.SDK_INT < 33
                     || !canvas.isHardwareAccelerated()) return false;
             try {

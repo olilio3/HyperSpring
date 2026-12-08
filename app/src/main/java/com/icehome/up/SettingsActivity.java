@@ -324,7 +324,7 @@ public class SettingsActivity extends Activity {
         }
         if (pages.size() > 1) {
             final ScrollView top = pages.remove(pages.size() - 1);
-            if (top == logPage) logText = null;
+            if (top == logPage) { logText = null; logBox = null; logThumb = null; }
             anim.commit(new PredictiveBack.Done() {
                 @Override
                 public void run() {
@@ -683,7 +683,7 @@ public class SettingsActivity extends Activity {
                 stack.removeView(top);
             }
         }).start();
-        if (top == logPage) logText = null;
+        if (top == logPage) { logText = null; logBox = null; logThumb = null; }
         syncBack();
     }
 
@@ -2202,19 +2202,20 @@ public class SettingsActivity extends Activity {
     private TextView logText;
     private ScrollView logPage;
 
+    /** Caja del texto del registro (altura fija, con su propio desplazamiento). */
+    private ScrollView logBox;
+    private View logThumb;
+
+    /**
+     * El registro: los botones arriba (siempre a mano) y el texto en una caja de altura fija con
+     * su propio desplazamiento. A la derecha, una barra que se puede arrastrar para ir rápido a
+     * cualquier parte (antes la página crecía con el registro y había que deslizar mucho para
+     * llegar a «Copiar»).
+     */
     private ScrollView logPage() {
         LinearLayout c = column();
         c.addView(space(16));
-        LinearLayout k = card();
-        logText = text("", 11.5f, text2);
-        logText.setTypeface(Typeface.MONOSPACE);
-        logText.setTextIsSelectable(true);
-        logText.setLineSpacing(0, 1.2f);
-        logText.setPadding(px(18), px(16), px(18), px(16));
-        k.addView(logText);
-        c.addView(k);
         LinearLayout b = new LinearLayout(this);
-        b.setPadding(0, px(16), 0, 0);
         b.addView(button(I18n.t("Borrar", "Clear"), false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -2231,7 +2232,7 @@ public class SettingsActivity extends Activity {
         c.addView(b);
         // Copiar solo una parte: el registro entero no cabe en un mensaje y se corta al pegarlo.
         LinearLayout b2 = new LinearLayout(this);
-        b2.setPadding(0, px(10), 0, 0);
+        b2.setPadding(0, px(10), 0, px(16));
         b2.addView(button(I18n.t("Copiar inicio", "Copy launcher"), false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -2245,9 +2246,81 @@ public class SettingsActivity extends Activity {
             }
         }), weight(0));
         c.addView(b2);
+
+        LinearLayout k = card();
+        FrameLayout frame = new FrameLayout(this);
+        int boxH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.6f);
+        frame.setLayoutParams(new LinearLayout.LayoutParams(-1, boxH));
+        final ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);          // la barra es la nuestra (se puede arrastrar)
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        logText = text("", 11.5f, text2);
+        logText.setTypeface(Typeface.MONOSPACE);
+        logText.setTextIsSelectable(true);
+        logText.setLineSpacing(0, 1.2f);
+        logText.setPadding(px(18), px(16), px(30), px(16));
+        sv.addView(logText);
+        frame.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+        final View thumb = new View(this);
+        thumb.setBackground(round(accent, px(3)));
+        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(px(5), px(48), Gravity.TOP | Gravity.END);
+        tl.setMargins(0, px(6), px(8), px(6));
+        frame.addView(thumb, tl);
+        k.addView(frame);
+        c.addView(k);
+        logBox = sv;
+        logThumb = thumb;
+
+        sv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override
+            public void onScrollChange(View v, int x, int y, int ox, int oy) {
+                placeLogThumb();
+            }
+        });
+        // Dentro de la página, que también se desplaza: la caja se queda el gesto. En la franja de
+        // la derecha, el dedo arrastra la barra y la caja salta a esa altura.
+        sv.setOnTouchListener(new View.OnTouchListener() {
+            private boolean dragging;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) {
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                    dragging = e.getX() > v.getWidth() - px(36);
+                }
+                if (!dragging) return false;
+                int range = Math.max(0, sv.getChildAt(0).getHeight() - sv.getHeight());
+                float f = Math.max(0f, Math.min(1f, (e.getY() - px(30)) / Math.max(1f, sv.getHeight() - px(60))));
+                sv.scrollTo(0, Math.round(f * range));
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) dragging = false;
+                return true;
+            }
+        });
         refreshLog();
         logPage = page(I18n.t("Registro", "Log"), null, true, c);
         return logPage;
+    }
+
+    /** Coloca la barra de la caja del registro según lo desplazado (más corta cuanto más texto). */
+    private void placeLogThumb() {
+        ScrollView sv = logBox;
+        View t = logThumb;
+        if (sv == null || t == null || sv.getChildCount() == 0) return;
+        int content = sv.getChildAt(0).getHeight(), h = sv.getHeight();
+        int track = h - px(12);
+        if (content <= h || track <= 0) {
+            t.setVisibility(View.INVISIBLE);
+            return;
+        }
+        t.setVisibility(View.VISIBLE);
+        int th = Math.max(px(36), Math.round(track * (float) h / content));
+        if (t.getLayoutParams().height != th) {
+            t.getLayoutParams().height = th;
+            t.requestLayout();
+        }
+        float f = (float) sv.getScrollY() / (content - h);
+        t.setTranslationY(f * (track - th));
     }
 
     private void refreshLog() {
@@ -2255,6 +2328,17 @@ public class SettingsActivity extends Activity {
         String l = readLog();
         logText.setText(l.isEmpty() ? I18n.t("Vacío. Abre y cierra alguna app (o cambia de pantalla dentro de una) y vuelve aquí.",
                 "Empty. Open and close an app (or switch screens inside one) and come back here.") : l);
+        // Lo último está abajo: la caja empieza al final.
+        final ScrollView sv = logBox;
+        if (sv != null) {
+            sv.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (sv.getChildCount() > 0) sv.scrollTo(0, sv.getChildAt(0).getHeight());
+                    placeLogThumb();
+                }
+            });
+        }
         bar.invalidate();
     }
 

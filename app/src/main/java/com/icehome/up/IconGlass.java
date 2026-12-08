@@ -102,7 +102,7 @@ final class IconGlass {
     // Contadores para una sola línea de registro, la primera vez que hay muestra suficiente.
     private static int seen, glassy;
     /** Lente de los iconos respecto a la de las carpetas, y su separación de colores. */
-    static final float ICON_LENS = 0.45f, ICON_CHROMA = 0.2f;
+    static final float ICON_LENS = 0.45f, ICON_CHROMA = 0.05f;
 
     // ---- Diagnóstico (3.10.21): en el launcher de Kashi con el tema Super26 no salía el cristal y
     // el registro no decía en qué paso se quedaba. Se cuentan los pasos y, a los 8 s del primer
@@ -712,6 +712,7 @@ final class IconGlass {
                     // estrecha y menos desplazada, y la separación de colores casi nada.
                     glass.lensScale = ICON_LENS;
                     glass.chromaScale = ICON_CHROMA;
+                    glass.useSharp();       // sin desenfoque: el fondo nítido detrás del icono
                     glass.setCallback(this);
                     glass.track();          // solo aquí: un icono opaco nunca se engancha al seguimiento
                 }
