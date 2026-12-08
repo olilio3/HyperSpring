@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.54
+
+**Fixes** (iPhone-style volume bar)
+- **Press-and-hold did not open the full sound panel**: the fake tap went straight to the hidden expand button, which HyperOS does not handle there. It now goes to the whole window at the button's place, like a real tap, with the button briefly made touchable (still invisible). The log says whether something took the tap.
+- **The white fill still looked solid**: HyperOS can put the fill's opacity back when it draws, so it is now set again every frame, and a bit more see-through (65 %). If the fill ignores its opacity, the whole slider is made see-through instead. The log describes how the slider is drawn.
+
 ## 3.10.53
 
 **Changes** (iPhone-style volume bar)

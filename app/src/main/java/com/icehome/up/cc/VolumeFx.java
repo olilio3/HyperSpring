@@ -64,7 +64,7 @@ public final class VolumeFx {
      * Opacidad del relleno blanco del deslizador (0-255). Como en iOS, el relleno es una capa
      * blanca translúcida: debajo se sigue viendo el cristal y lo que dobla, también en la parte llena.
      */
-    static final int FILL_ALPHA = 190;
+    static final int FILL_ALPHA = 165;
 
     /** ¿Es esta la ventana del volumen y está encendida la barra como iPhone? */
     static boolean ownWindow(View root) {
@@ -270,25 +270,33 @@ public final class VolumeFx {
     private static int fillOldAlpha = 255;
     private static String fillNote;
 
+    private static WeakReference<View> sliderRef;
+    /** El relleno no hace caso de setAlpha: se usa la transparencia de toda la barra deslizante. */
+    private static boolean fillByView;
+    private static float sliderOldAlpha = 1f;
+
     /**
      * Relleno del deslizador translúcido (iOS): la capa «progress» del dibujo de la barra se deja
      * al {@link #FILL_ALPHA}. Se hace mutate() antes, para no cambiar otras barras que compartan
-     * el mismo dibujo. Si HyperOS pinta el relleno de otra forma, solo se anota en el registro.
+     * el mismo dibujo. En la 3.10.53 no se vio translúcido: ahora se vuelve a poner en cada
+     * fotograma (HyperOS puede devolverle la opacidad al dibujar), y si el dibujo no hace caso
+     * de setAlpha, se baja la de toda la barra deslizante. El registro describe el dibujo entero.
      */
     private static void glassFill(View slider) {
         try {
+            sliderRef = new WeakReference<>(slider);
             Drawable fill = null;
-            String what;
+            StringBuilder what = new StringBuilder();
             if (slider instanceof android.widget.ProgressBar) {
                 Drawable pd = ((android.widget.ProgressBar) slider).getProgressDrawable();
                 if (pd != null) pd = pd.mutate();
                 if (pd instanceof android.graphics.drawable.LayerDrawable) {
                     fill = ((android.graphics.drawable.LayerDrawable) pd).findDrawableByLayerId(android.R.id.progress);
                 }
-                what = (pd == null ? "sin dibujo" : pd.getClass().getSimpleName())
-                        + (fill != null ? " → capa " + fill.getClass().getSimpleName() : " (sin capa de progreso)");
+                what.append(slider.getClass().getSimpleName()).append(": ");
+                describe(pd, what, 0);
             } else {
-                what = slider == null ? "sin deslizador" : "no es una barra: " + slider.getClass().getSimpleName();
+                what.append(slider == null ? "sin deslizador" : "no es una barra: " + slider.getClass().getName());
             }
             Drawable old = fillRef == null ? null : fillRef.get();
             if (old != null && old != fill) old.setAlpha(fillOldAlpha);
@@ -298,28 +306,77 @@ public final class VolumeFx {
             } else if (fill == null) {
                 fillRef = null;
             }
-            if (fill != null && fill.getAlpha() != FILL_ALPHA) {
-                fill.setAlpha(FILL_ALPHA);
-                slider.invalidate();
-            }
-            if (!what.equals(fillNote)) {
-                fillNote = what;
-                Log.i("volumen como iPhone: relleno " + what + (fill != null ? ", alfa " + fillOldAlpha + " → " + FILL_ALPHA : ""));
+            keepFill();
+            if (fill != null) what.append(" | capa de progreso ").append(fill.getClass().getSimpleName())
+                    .append(" alfa ").append(fillOldAlpha).append(" → ").append(fill.getAlpha());
+            if (fillByView) what.append(" | no hace caso: transparencia de toda la barra");
+            String w = what.toString();
+            if (!w.equals(fillNote)) {
+                fillNote = w;
+                Log.i("volumen como iPhone: relleno " + w);
             }
         } catch (Throwable t) {
             fail("relleno", t);
         }
     }
 
+    /** Cada fotograma: el relleno sigue translúcido aunque HyperOS le cambie la opacidad. */
+    private static void keepFill() {
+        View slider = sliderRef == null ? null : sliderRef.get();
+        if (slider == null) return;
+        Drawable fill = fillRef == null ? null : fillRef.get();
+        if (fill != null && !fillByView) {
+            if (fill.getAlpha() != FILL_ALPHA) {
+                fill.setAlpha(FILL_ALPHA);
+                if (fill.getAlpha() != FILL_ALPHA) {
+                    fillByView = true;           // getAlpha no cambia: este dibujo no la usa
+                    sliderOldAlpha = slider.getAlpha();
+                }
+                slider.invalidate();
+            }
+        } else if (fill == null && !fillByView) {
+            fillByView = true;
+            sliderOldAlpha = slider.getAlpha();
+        }
+        if (fillByView && slider.getAlpha() != FILL_ALPHA / 255f) slider.setAlpha(FILL_ALPHA / 255f);
+    }
+
+    /** Árbol de un dibujo (clase y opacidad), para el registro. */
+    private static void describe(Drawable d, StringBuilder sb, int depth) {
+        if (d == null) {
+            sb.append("nada");
+            return;
+        }
+        sb.append(d.getClass().getSimpleName()).append('(').append(d.getAlpha());
+        if (d instanceof android.graphics.drawable.LayerDrawable && depth < 3) {
+            android.graphics.drawable.LayerDrawable l = (android.graphics.drawable.LayerDrawable) d;
+            for (int i = 0; i < l.getNumberOfLayers(); i++) {
+                sb.append(i == 0 ? ": " : ", ");
+                int id = l.getId(i);
+                if (id == android.R.id.progress) sb.append("progress=");
+                else if (id == android.R.id.background) sb.append("background=");
+                else if (id == android.R.id.secondaryProgress) sb.append("secondary=");
+                describe(l.getDrawable(i), sb, depth + 1);
+            }
+        } else if (d instanceof android.graphics.drawable.DrawableWrapper && depth < 3) {
+            sb.append(": ");
+            describe(((android.graphics.drawable.DrawableWrapper) d).getDrawable(), sb, depth + 1);
+        }
+        sb.append(')');
+    }
+
     private static void unfill() {
         Drawable f = fillRef == null ? null : fillRef.get();
         if (f != null) f.setAlpha(fillOldAlpha);
         fillRef = null;
+        View sl = sliderRef == null ? null : sliderRef.get();
+        if (sl != null && fillByView) sl.setAlpha(sliderOldAlpha);
+        fillByView = false;
     }
 
     private static String fadeNames;
     private static WeakReference<View> expandRef;
-    private static boolean expandHidden;
+    private static boolean expandHidden, expandTapping;
     private static volatile boolean touching;
     /** El toque largo ya abrió el panel: el resto de ese toque no llega a HyperOS. */
     private static boolean longFired;
@@ -403,7 +460,11 @@ public final class VolumeFx {
                             if (shown) scheduleExit(EXIT_AFTER_KEY_MS);
                             break;
                     }
-                    if (longFired) {
+                    if (longFired && e.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL) {
+                        // El toque de mentira del toque largo cancela este: HyperOS tiene que
+                        // recibir el «cancelar» para soltar la barra.
+                        longFired = false;
+                    } else if (longFired) {
                         // El panel ya se abrió: HyperOS recibe un «cancelar» en vez del soltar, para
                         // que el toque no acabe en un clic (en el icono, silenciaba el volumen).
                         if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
@@ -437,26 +498,54 @@ public final class VolumeFx {
                 }
                 longFired = true;
                 haptic();
+                String how;
                 if (ex.hasOnClickListeners()) {
                     ex.performClick();                  // no mira si se ve
+                    how = "clic";
                 } else {
-                    // Sin OnClickListener (HyperOS lo atiende en su propio toque): un toque de
-                    // mentira en su centro, directo a la pieza (así no importa que esté escondida).
+                    // Sin OnClickListener: en la 3.10.52 un toque directo al botón no abría nada
+                    // (HyperOS lo atiende más arriba, en la ventana). Ahora el toque de mentira va
+                    // a la ventana entera, en el sitio del botón, como uno de verdad. Mientras, el
+                    // botón se pone visible (transparente): los escondidos no reciben toques.
+                    View root = ex.getRootView();
+                    int[] at = new int[2], ra = new int[2];
+                    ex.getLocationInWindow(at);
+                    root.getLocationInWindow(ra);
+                    float cx = at[0] - ra[0] + ex.getWidth() / 2f, cy = at[1] - ra[1] + ex.getHeight() / 2f;
+                    float oldAlpha = ex.getAlpha();
+                    int oldVis = ex.getVisibility();
+                    expandTapping = true;
+                    ex.setAlpha(0f);
+                    ex.setVisibility(View.VISIBLE);
                     long t = SystemClock.uptimeMillis();
-                    float cx = ex.getWidth() / 2f, cy = ex.getHeight() / 2f;
                     android.view.MotionEvent down = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, cx, cy, 0);
                     android.view.MotionEvent up = android.view.MotionEvent.obtain(t, t + 40, android.view.MotionEvent.ACTION_UP, cx, cy, 0);
-                    ex.dispatchTouchEvent(down);
-                    ex.dispatchTouchEvent(up);
+                    boolean took = root.dispatchTouchEvent(down);
+                    root.dispatchTouchEvent(up);
                     down.recycle();
                     up.recycle();
+                    expandTapping = false;
+                    ex.setVisibility(oldVis);
+                    ex.setAlpha(oldAlpha);
+                    how = "toque en la ventana en " + Math.round(cx) + "," + Math.round(cy)
+                            + (took ? ", atendido" : ", nadie lo atendió")
+                            + (ex.isClickable() ? "" : ", botón no pulsable") + (touchListener(ex) ? ", con listener de toque" : "");
                 }
-                Log.i("volumen como iPhone: panel completo por toque largo (" + (ex.hasOnClickListeners() ? "clic" : "toque") + ")");
+                Log.i("volumen como iPhone: panel completo por toque largo (" + how + ")");
             } catch (Throwable t) {
                 fail("toque largo", t);
             }
         }
     };
+
+    private static boolean touchListener(View v) {
+        try {
+            Object li = XposedHelpers.getObjectField(v, "mListenerInfo");
+            return li != null && XposedHelpers.getObjectField(li, "mOnTouchListener") != null;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 
     private static String nameOf(View v) {
         String n = v.getClass().getSimpleName();
@@ -549,8 +638,9 @@ public final class VolumeFx {
                 ringerHidden = false;
             }
         }
+        keepFill();
         View expand = expandRef == null ? null : expandRef.get();
-        if (expand != null && expand.getVisibility() == View.VISIBLE) {
+        if (expand != null && expand.getVisibility() == View.VISIBLE && !expandTapping) {
             expand.setVisibility(View.INVISIBLE);
             expandHidden = true;
         }
