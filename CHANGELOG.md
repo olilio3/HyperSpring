@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.30
+
+**Diagnostics**
+- **Icon that stays small after closing an app, third step**: the 3.10.29 log showed that none of the icon's own values change (its drawing scale stays 1.0). The log now also notes old-style view animations and animation matrices (they shrink a view while drawing without changing its scale), the icon's inner objects one level deep, whether the genie is still on screen, and it looks more often (0.06 to 1.3 s).
+
 ## 3.10.29
 
 **Diagnostics**

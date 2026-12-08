@@ -80,11 +80,11 @@ final class CloseDiag {
                             b.append(b.length() == 0 ? "" : ", ").append(e.getKey()).append('=').append(e.getValue());
                         }
                     }
-                    if (b.length() > 0) Log.i("cierre: campos del icono: " + b);
+                    if (b.length() > 0) Log.i("cierre: campos del icono: " + (b.length() > 1500 ? b.substring(0, 1500) : b));
                 }
             }
         });
-        for (final long at : new long[]{150, 500, 1000}) {
+        for (final long at : new long[]{60, 150, 300, 500, 700, 850, 1000, 1300}) {
             MAIN.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -154,7 +154,17 @@ final class CloseDiag {
      */
     private static Map<String, String> fields(View v) {
         Map<String, String> m = new LinkedHashMap<>();
-        for (Class<?> k = v.getClass(); k != null && !k.getName().startsWith("android."); k = k.getSuperclass()) {
+        collect(v, "", m, 0);
+        return m;
+    }
+
+    /**
+     * Campos de un objeto del launcher. Los objetos del launcher (animadores, la imagen del
+     * icono…) se miran un nivel más por dentro, con su nombre delante («mIcon.mScale»); de los
+     * demás se apunta solo qué objeto es, para ver si MIUI lo cambia.
+     */
+    private static void collect(Object o, String prefix, Map<String, String> m, int depth) {
+        for (Class<?> k = o.getClass(); k != null && !k.getName().startsWith("android.") && !k.getName().startsWith("java."); k = k.getSuperclass()) {
             Field[] fs;
             try {
                 fs = k.getDeclaredFields();
@@ -164,25 +174,32 @@ final class CloseDiag {
             for (Field f : fs) {
                 try {
                     if (Modifier.isStatic(f.getModifiers())) continue;
-                    Class<?> t = f.getType();
-                    if (!(t.isPrimitive() || Rect.class == t || RectF.class == t || Drawable.class.isAssignableFrom(t))) continue;
                     f.setAccessible(true);
-                    Object o = f.get(v);
+                    Object x = f.get(o);
+                    String name = prefix + f.getName();
                     String val;
-                    if (o instanceof Drawable) {
-                        Drawable d = (Drawable) o;
+                    if (x == null) {
+                        val = "null";
+                    } else if (x instanceof Drawable) {
+                        Drawable d = (Drawable) x;
                         val = d.getClass().getSimpleName() + d.getBounds().toShortString() + " a" + d.getAlpha();
-                    } else if (o instanceof Float) {
-                        val = String.valueOf(Math.round((Float) o * 1000f) / 1000f);
+                    } else if (x instanceof Float) {
+                        val = String.valueOf(Math.round((Float) x * 1000f) / 1000f);
+                    } else if (f.getType().isPrimitive() || x instanceof Rect || x instanceof RectF
+                            || x instanceof CharSequence || x instanceof android.graphics.Matrix) {
+                        val = String.valueOf(x);
                     } else {
-                        val = String.valueOf(o);
+                        val = x.getClass().getSimpleName() + "@" + Integer.toHexString(System.identityHashCode(x));
+                        if (depth == 0 && x.getClass().getName().startsWith("com.miui.") && !(x instanceof View)) {
+                            collect(x, name + ".", m, depth + 1);
+                        }
                     }
-                    m.put(f.getName(), val);
+                    if (val.length() > 80) val = val.substring(0, 80);
+                    m.put(name, val);
                 } catch (Throwable ignored) {
                 }
             }
         }
-        return m;
     }
 
     /** Lo que cambió en el icono desde el fin del genio. */
@@ -215,6 +232,16 @@ final class CloseDiag {
                 .append(v.getVisibility() == View.VISIBLE ? " visible" : " no visible");
         Rect ib = new Rect();
         if (IconGlass.iconBounds(v, ib)) b.append(", dibujo ").append(ib.toShortString());
+        // Animación «a la antigua» (startAnimation) o matriz de animación: encogen al dibujar sin
+        // cambiar la escala de la vista.
+        android.view.animation.Animation an = v.getAnimation();
+        if (an != null) {
+            b.append(", animación ").append(an.getClass().getSimpleName())
+                    .append(an.hasEnded() ? " acabada" : an.hasStarted() ? " en marcha" : " sin empezar");
+        }
+        if (v.getAnimationMatrix() != null) b.append(", matriz ").append(v.getAnimationMatrix().toShortString());
+        if (Genie.hasSession()) b.append(", hay genio");
+        if (Genie.hasGhost()) b.append(", genio suelto");
         if (v.getTranslationX() != 0f || v.getTranslationY() != 0f) {
             b.append(" desplazado ").append(Math.round(v.getTranslationX())).append(',').append(Math.round(v.getTranslationY()));
         }
