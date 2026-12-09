@@ -514,6 +514,7 @@ final class GlRenderer {
         context = EGL14.EGL_NO_CONTEXT;
         java.util.Arrays.fill(programs, null);
         main = null;
+        probeProgram = probeFbo = probeTex = 0;              // eran del contexto que se va
     }
 
     private static boolean createContext() {
@@ -596,6 +597,113 @@ final class GlRenderer {
                 return null;
             }
         }
+    }
+
+    // ------------------------------------------------------------------ captura vacía (issue #73)
+
+    /**
+     * Lado de la muestra: la captura se dibuja en un cuadrado de 8×8 píxeles y se leen esos
+     * 64 puntos. Basta para saber si hay algo y leer tan poco no frena a la GPU (menos de 1 ms).
+     */
+    private static final int PROBE = 8;
+    /** Por debajo de esta opacidad (0-255) en todos los puntos, la captura está vacía. */
+    private static final int PROBE_MIN_ALPHA = 8;
+    private static final String PROBE_VERTEX =
+            "attribute vec2 aPos;\n"
+            + "varying vec2 uv;\n"
+            + "void main() {\n"
+            + "  uv = aPos;\n"
+            + "  gl_Position = vec4(aPos * 2.0 - 1.0, 0.0, 1.0);\n"
+            + "}\n";
+    static final String PROBE_FRAGMENT =
+            "#extension GL_OES_EGL_image_external : require\n"
+            + "precision mediump float;\n"
+            + "uniform samplerExternalOES content;\n"
+            + "varying vec2 uv;\n"
+            + "void main() {\n"
+            + "  gl_FragColor = texture2D(content, uv);\n"
+            + "}\n";
+    /** Programa, su atributo y su uniforme; búfer de 8×8 donde se dibuja (0 = aún no creados). */
+    private static int probeProgram, probePos, probeContent, probeFbo, probeTex;
+    private static final FloatBuffer probeQuad = (FloatBuffer) ByteBuffer.allocateDirect(8 * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer().put(new float[]{0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f}).position(0);
+    private static final ByteBuffer probePixels = ByteBuffer.allocateDirect(PROBE * PROBE * 4).order(ByteOrder.nativeOrder());
+
+    /**
+     * Hilo de dibujo, justo después de {@link #consume}: la captura que acaba de entrar en la
+     * textura de la ventana es transparente del todo.
+     *
+     * Por qué (issue #73): en algunos móviles con Android 16, la captura tomada al empezar el
+     * gesto de cerrar llega a tiempo y sin error, pero vacía. Es probable que el compositor aún
+     * no hubiera metido la app en la capa que el sistema le acaba de dar al launcher. Al cerrar
+     * no se vuelve a capturar, así que el genio se encogía entero sin contenido (solo el contorno).
+     * Con esto se nota y se pide otra captura.
+     *
+     * Ante cualquier fallo devuelve false: se usa la captura como siempre.
+     */
+    static boolean windowEmpty() {
+        Content c = main;
+        if (c == null || window == EGL14.EGL_NO_SURFACE) return false;
+        try {
+            makeCurrent();
+            if (probeProgram == 0) makeProbe();
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, probeFbo);
+            GLES20.glViewport(0, 0, PROBE, PROBE);
+            GLES20.glDisable(GLES20.GL_BLEND);              // copiar tal cual, sin mezclar
+            GLES20.glUseProgram(probeProgram);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, c.windowTexture);
+            GLES20.glUniform1i(probeContent, 0);
+            probeQuad.position(0);
+            GLES20.glEnableVertexAttribArray(probePos);
+            GLES20.glVertexAttribPointer(probePos, 2, GLES20.GL_FLOAT, false, 0, probeQuad);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+            GLES20.glDisableVertexAttribArray(probePos);
+            probePixels.position(0);
+            GLES20.glReadPixels(0, 0, PROBE, PROBE, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, probePixels);
+            int max = 0;
+            for (int i = 3; i < PROBE * PROBE * 4; i += 4) max = Math.max(max, probePixels.get(i) & 255);
+            return max < PROBE_MIN_ALPHA;
+        } catch (Throwable e) {
+            Log.e("genio: no se pudo mirar la captura", e);
+            return false;
+        } finally {
+            // El genio dibuja en la pantalla (búfer 0); beginFrame vuelve a poner tamaño y mezcla.
+            try {
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** Crea el programa y el búfer de 8×8 de {@link #windowEmpty} (con el contexto actual). */
+    private static void makeProbe() {
+        int id = GLES20.glCreateProgram();
+        GLES20.glAttachShader(id, Program.compile(GLES20.GL_VERTEX_SHADER, PROBE_VERTEX));
+        GLES20.glAttachShader(id, Program.compile(GLES20.GL_FRAGMENT_SHADER, PROBE_FRAGMENT));
+        GLES20.glLinkProgram(id);
+        int[] ok = new int[1];
+        GLES20.glGetProgramiv(id, GLES20.GL_LINK_STATUS, ok, 0);
+        if (ok[0] == 0) throw new IllegalStateException("link: " + GLES20.glGetProgramInfoLog(id));
+        int[] names = new int[1];
+        GLES20.glGenTextures(1, names, 0);
+        int tex = names[0];
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex);
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, PROBE, PROBE, 0,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST);
+        GLES20.glGenFramebuffers(1, names, 0);
+        int fbo = names[0];
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
+        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, tex, 0);
+        int status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
+        if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) throw new IllegalStateException("framebuffer " + status);
+        probePos = GLES20.glGetAttribLocation(id, "aPos");
+        probeContent = GLES20.glGetUniformLocation(id, "content");
+        probeTex = tex;
+        probeFbo = fbo;
+        probeProgram = id;                                   // el último: solo si todo salió bien
     }
 
     /**

@@ -132,6 +132,11 @@ final class Genie {
     private static final float CAPTURE_IDLE = 1.5f;
     /** Primera captura al cerrar, más pequeña para que llegue antes (luego vienen las buenas). */
     private static final float FIRST_CLOSE_SCALE = 0.35f;
+    /**
+     * Al cerrar, capturas vacías que se descartan como mucho (issue #73: la precargada llegaba
+     * transparente en algunos Android 16). Si siguen vacías, se usa la última, como antes.
+     */
+    private static final int EMPTY_RETRIES = 2;
     // Listo: 1,25 refrescos tras el primer dibujo, para que el compositor ya lo tenga (Session.vsync).
     /**
      * Presupuesto de capturas (cada una ocupa al compositor 25-80 ms en un móvil modesto y es lo
@@ -1080,6 +1085,11 @@ final class Genie {
         private int captures, failed;
         /** La última captura al cerrar fue la primera, a baja resolución: toca otra buena. */
         private volatile boolean lowResShot;
+        /** Al cerrar, la última captura llegó vacía y se descartó: toca otra ya (ver {@link #gotShot}). */
+        private volatile boolean emptyShot;
+        /** Capturas vacías descartadas, y si la precargada fue una de ellas (para el registro). */
+        private int emptyShots;
+        private boolean preloadedEmpty;
         private long captureNs;
         private boolean layerExcluded;
         private volatile boolean preloaded, iconPreloaded, contentPreloaded;
@@ -1466,7 +1476,9 @@ final class Genie {
                 preloaded = true;                                 // tomada al empezar el gesto
             } else {
                 float scale = Math.min(CAPTURE_MAX_SCALE, GlRenderer.scale);
-                lowResShot = captures == 0 && !startedOpen && FIRST_CLOSE_SCALE < scale;
+                // La primera al cerrar (o la que sustituye a una vacía) va pequeña, para llegar antes.
+                lowResShot = (captures == 0 || emptyShot) && !startedOpen && FIRST_CLOSE_SCALE < scale;
+                emptyShot = false;
                 if (lowResShot) scale = FIRST_CLOSE_SCALE;
                 shot = Hidden.capture(window, c, scale, exclusions());
                 long cost = System.nanoTime() - t0;
@@ -1485,6 +1497,22 @@ final class Genie {
             requestRender();
         }
 
+        /**
+         * Hilo de dibujo: una captura de esta animación acaba de entrar en la textura. Se usa,
+         * salvo la primera al cerrar si llega vacía (issue #73): entonces se pide otra en cuanto se
+         * pueda y, mientras, se sigue viendo la ventana real de MIUI (el genio aún no se enseña).
+         */
+        private void gotShot() {
+            if (!startedOpen && !fromWindow && emptyShots < EMPTY_RETRIES && GlRenderer.windowEmpty()) {
+                if (preloaded && emptyShots == 0) preloadedEmpty = true;   // la primera era la precargada
+                emptyShots++;
+                emptyShot = true;
+                if (leash != null && captureQueued.compareAndSet(false, true)) captureHandler().post(captureTask);
+                return;
+            }
+            fromWindow = true;
+        }
+
         /** Toca capturar: la primera siempre; luego según el sentido, "en vivo" y lo que cuestan. */
         boolean captureDue() {
             if (lastCaptureMs == 0) return true;
@@ -1495,7 +1523,7 @@ final class Genie {
             // (un tirón de toda la pantalla): solo se repite si la primera salió a baja resolución,
             // y entonces cuanto antes, mientras la ventana aún es grande. Antes se refrescaba cada
             // 700 ms, cuando la ventana ya casi era el icono y el refresco solo daba un tirón.
-            if (!open && !lowResShot) return false;
+            if (!open && !lowResShot && !emptyShot) return false;
             long budget = open ? (live ? (captures < OPEN_EARLY_SHOTS ? OPEN_EARLY_MS : OPEN_LIVE_MS)
                     : (captures < OPEN_EARLY_SHOTS ? OPEN_EARLY_MS : Long.MAX_VALUE))
                     : 0;
@@ -1556,7 +1584,7 @@ final class Genie {
                 return false;
             }
             boolean hadWindow = fromWindow;
-            if (GlRenderer.consume() == this) fromWindow = true;
+            if (GlRenderer.consume() == this) gotShot();
             // Al abrir, la primera captura entra fundida sobre la pantalla provisional.
             if (fromWindow && !hadWindow && startedOpen && posted > 0) windowSinceNs = System.nanoTime();
             if (!fromWindow && !startedOpen && lastCaptureMs == 0) {
@@ -1566,10 +1594,10 @@ final class Genie {
                     boolean q = GlRenderer.queue(pre.buffer, pre.colorSpace, this);
                     release(pre);
                     if (q && GlRenderer.consume() == this) {
-                        fromWindow = true;
                         preloaded = true;
                         captures++;
                         lastCaptureMs = SystemClock.uptimeMillis();
+                        gotShot();
                     }
                 }
             }
@@ -1776,7 +1804,7 @@ final class Genie {
         private boolean begin() {
             if (!GlRenderer.ensure(root, Math.round(full.width()), Math.round(full.height()))) return false;
             // Una captura en espera: si es de esta animación (al cerrar se pide antes de la capa), sirve.
-            if (GlRenderer.hasQueued() && GlRenderer.consume() == this) fromWindow = true;
+            if (GlRenderer.hasQueued() && GlRenderer.consume() == this) gotShot();
             SurfaceControl l = GlRenderer.layer;
             SurfaceControl.Transaction t = new SurfaceControl.Transaction();
             GlRenderer.attach(t, root);                        // por si el launcher rehízo su superficie
@@ -1881,7 +1909,8 @@ final class Genie {
                     !shown ? "no llegó a verse" : !startedOpen ? "al cerrar" : shownEarly ? "desde el icono" : "tarde",
                     captures == 0 ? 0f : captureNs / 1e6f / captures, failed, captures,
                     posted == 0 ? 0f : drawNs / 1e6f / posted,
-                    (preloaded ? "; captura precargada" : "") + (iconPreloaded ? "; icono precargado" : "")
+                    (preloaded ? (preloadedEmpty ? "; captura precargada vacía" : "; captura precargada") : "")
+                            + (emptyShots > 0 ? "; " + emptyShots + " vacías descartadas" : "") + (iconPreloaded ? "; icono precargado" : "")
                             + (contentPreloaded ? "; con su última imagen" : ""), at50, at90, at99, why,
                     jankWhy[0], jankWhy[1], jankWhy[2], jankWhy[3], jankWhy[4]));
             autoQuality(janks, posted);
