@@ -251,7 +251,10 @@ final class GlRenderer {
             // Lo que se mueve este punto: mezcla de la velocidad de los bordes según dónde está.
             // Así, al crecer, cada borde se desenfoca hacia fuera (un zoom) y el centro casi nada.
             // Altura dentro de la app: la misma s, o (iOS 26) al ancho desde arriba.
-            + "  float sc = fit > 0.0 ? min(s * h / (wE * fit), 1.0) : s;\n"
+            // Con el ancho total de la forma (cur, el lado ancho), no el de la fila: en el lado
+            // estrecho h/wE pasaba de la proporción de la pantalla y se repetía la última fila.
+            + "  float wF = max(cur.z - cur.x, 1.0);\n"
+            + "  float sc = fit > 0.0 ? min(s * h / (wF * fit), 1.0) : s;\n"
             + "  vec2 mv = vec2(mix(vel.x, vel.z, u), mix(vel.y, vel.w, s));\n"
             + "  float ml = length(mv);\n"
             // El borde también se desenfoca: el antialias se ensancha con la estela.
@@ -278,16 +281,21 @@ final class GlRenderer {
             // forma acaba siendo solo el icono (rellenarlo con el color del borde dejaba franjas oscuras).
             + "  if (iconMix > 0.0) {\n"
             // iOS 26: el icono, del ancho de la forma y arriba (como la app); debajo sigue la app.
-            + "    vec2 qm = fit > 0.0 ? vec2(u, s * h / max(wE, 1.0))\n"
+            + "    vec2 qm = fit > 0.0 ? vec2(u, s * h / wF)\n"
             + "        : (vec2(u, s) - 0.5) * vec2(wE, h) / max(min(wE, h), 1.0) + 0.5;\n"
             + "    vec4 ik = vec4(0.0);\n"
-            + "    bool inIcon = qm.x >= 0.0 && qm.x <= 1.0 && qm.y >= 0.0 && qm.y <= 1.0;\n"
-            + "    if (inIcon) ik = texture2D(iconTex, qm);\n"
+            // (Un píxel de margen abajo: con el redondeo, h/wF puede pasar de 1 por muy poco y el
+            // antialias del borde cogía el color de la app, una raya al posarse con apps oscuras.)
+            + "    bool inIcon = qm.x >= 0.0 && qm.x <= 1.0 && qm.y >= 0.0 && qm.y <= 1.0 + 1.0 / wF;\n"
+            + "    if (inIcon) ik = texture2D(iconTex, clamp(qm, 0.0, 1.0));\n"
             // Temas con iconos de cristal (semitransparentes, #56): el genio salía translúcido.
             // En el icono se ve como el del tema; según se aleja de él pasa a opaco. La forma
             // (esquinas, borde suave) se conserva: solo sube la opacidad de lo que ya se ve.
             + "    vec4 op = ik.a > 0.004 ? vec4(ik.rgb / ik.a, 1.0) * min(1.0, ik.a * 4.0) : vec4(0.0);\n"
             + "    ik = mix(ik, op, 1.0 - iconMix);\n"
+            // iOS 26: con la forma ya más alta que el icono, el icono va encima de la app (no en su
+            // lugar): en sus esquinas redondeadas (transparentes) se veía el escritorio, como mordiscos.
+            + "    if (fit > 0.0) ik += col * (1.0 - ik.a) * clamp((h / wF - 1.0) * 10.0, 0.0, 1.0);\n"
             + "    col = mix(col, ik, (fit > 0.0 && !inIcon) ? 0.0 : iconMix);\n"
             + "  }\n"
             // (iOS: en el borde con antialias, la sombra por debajo, para que no quede una raya clara.)

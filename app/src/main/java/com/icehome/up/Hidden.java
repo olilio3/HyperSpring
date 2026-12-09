@@ -20,6 +20,8 @@ final class Hidden {
     private static Constructor<?> argsBuilder;
     private static Method setCrop, setScale, setChildrenOnly, setExclude, build, capture, colorSpace, hardwareBuffer;
     private static Method attachAndQueue;
+    /** containsSecureLayers de la captura (Android 12+); null si no está. */
+    private static Method secureLayers;
     private static Method relativeLayer, matrix;
     private static boolean resolved, ok;
 
@@ -54,6 +56,11 @@ final class Hidden {
             attachAndQueue = Surface.class.getMethod("attachAndQueueBufferWithColorSpace",
                     HardwareBuffer.class, ColorSpace.class);
             hardwareBuffer = capture.getReturnType().getMethod("getHardwareBuffer");
+            try {
+                secureLayers = capture.getReturnType().getMethod("containsSecureLayers");
+            } catch (Throwable ignored) {
+                // Sin él no se sabe si la app es protegida: el genio va como siempre.
+            }
             relativeLayer = SurfaceControl.Transaction.class.getMethod("setRelativeLayer",
                     SurfaceControl.class, SurfaceControl.class, int.class);
             matrix = SurfaceControl.Transaction.class.getMethod("setMatrix",
@@ -96,10 +103,16 @@ final class Hidden {
     static final class Shot {
         final HardwareBuffer buffer;
         final ColorSpace colorSpace;
+        /**
+         * La captura tenía capas protegidas (FLAG_SECURE: bancos, contraseñas…). SurfaceFlinger
+         * las pinta de negro en las capturas, aunque en pantalla se vean bien.
+         */
+        final boolean secure;
 
-        Shot(HardwareBuffer buffer, ColorSpace colorSpace) {
+        Shot(HardwareBuffer buffer, ColorSpace colorSpace, boolean secure) {
             this.buffer = buffer;
             this.colorSpace = colorSpace;
+            this.secure = secure;
         }
     }
 
@@ -117,9 +130,17 @@ final class Hidden {
             Object shot = capture.invoke(null, build.invoke(b));
             if (shot == null) return null;
             HardwareBuffer hb = (HardwareBuffer) hardwareBuffer.invoke(shot);
-            return hb == null ? null : new Shot(hb, (ColorSpace) colorSpace.invoke(shot));
+            return hb == null ? null : new Shot(hb, (ColorSpace) colorSpace.invoke(shot), secure(shot));
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    private static boolean secure(Object shot) {
+        try {
+            return secureLayers != null && (Boolean) secureLayers.invoke(shot);
+        } catch (Throwable t) {
+            return false;
         }
     }
 

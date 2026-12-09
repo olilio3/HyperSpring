@@ -7,6 +7,10 @@
 - The previous iOS style is now called **iOS 27 (legacy)**. It works the same.
 
 **Fixes**
+- iOS 26: when closing, the icon now appears smaller (about 1.5 times its size, as in iOS) and lands in about a tenth of a second, with its own spring, instead of slowly shrinking from almost three times its size.
+- iOS 26: dragging with the finger, the bottom edge stays under the finger and the shape stays straight (it used to float above the finger and switch sides).
+- iOS 26: no more see-through bites at the icon's corners while it fades into the app, no stretched last row on the narrow side, and no jump when the genie takes over the window while closing.
+- Apps protected against screenshots (banking, passwords…) showed a black shape in the genie, because their screenshots come out black. The genie now notices and leaves those apps to the normal HyperOS animation.
 - Genie close on some Android 16 phones (Xiaomi 17 Ultra, HyperOS 3.0.303): after ~20 seconds it showed an empty window outline. The screenshot taken at the start of the gesture sometimes arrived empty; now it is checked and retaken (#73).
 
 ## 3.6.0
