@@ -78,7 +78,9 @@ final class Springs {
         // iOS: la ventana se mueve con el muelle del boceto (mucho más rápido que el de MIUI, que
         // tardaba ~470 ms en llegar al 90 %); Velocidad y Rebote siguen valiendo encima.
         boolean ios = Genie.draws() && Genie.style == Genie.STYLE_IOS;
-        if (in == null || (s == 1f && b == 0f && !ios)) return null;
+        // iOS 26: los muelles medidos en su vídeo, uno para abrir y otro para cerrar.
+        boolean ios26 = Genie.draws() && Genie.style == Genie.STYLE_IOS26;
+        if (in == null || (s == 1f && b == 0f && !ios && !ios26)) return null;
         Object out = Array.newInstance(param, in.length);
         for (int i = 0; i < in.length; i++) {
             Object sp = in[i];
@@ -89,6 +91,9 @@ final class Springs {
             if (ios && isGeometry(k)) {
                 d = Math.min(Genie.IOS_DAMPING, 1f - b);
                 r = Genie.IOS_RESPONSE / s;
+            } else if (ios26 && isGeometry(k)) {
+                d = Math.min(open ? Genie.IOS26_OPEN_DAMPING : Genie.IOS26_CLOSE_DAMPING, 1f - b);
+                r = (open ? Genie.IOS26_OPEN_RESPONSE : Genie.IOS26_CLOSE_RESPONSE) / s;
             } else if (b > 0f && isGeometry(k)) d = Math.min(d, 1f - b);
             Array.set(out, i, make.newInstance(k, d, r, impulse.getFloat(sp)));
         }

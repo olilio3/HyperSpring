@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**New**
+- **iOS 26 style** for opening and closing apps, measured frame by frame from iOS 26: the icon grows in place and stretches into a pill with very round corners until it fills the screen, with the app fitted to the width (not squashed). The icon side is a little narrower and leans towards the icon (more with **Strength**), the home screen dims behind, and it has its own springs (a tiny bounce when opening, none when closing). **Speed** and **Bounce** still apply on top. The **iOS 26** system mode now uses it.
+- The previous iOS style is now called **iOS 27 (legacy)**. It works the same.
+
+**Fixes**
+- Genie close on some Android 16 phones (Xiaomi 17 Ultra, HyperOS 3.0.303): after ~20 seconds it showed an empty window outline. The screenshot taken at the start of the gesture sometimes arrived empty; now it is checked and retaken (#73).
+
 ## 3.6.0
 
 **New**

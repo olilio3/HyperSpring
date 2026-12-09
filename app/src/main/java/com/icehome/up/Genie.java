@@ -183,9 +183,22 @@ final class Genie {
      * abrir se retrasan las cercanas al icono (ese lado sale más estrecho, un genio suave); al
      * cerrar, algo las lejanas. En la zona del centro, recta (dibujo del usuario, ver
      * {@link #flipFor}). Sombra suave alrededor; el desenfoque del escritorio lo pone HyperOS con
-     * «texturas avanzadas». ex/ex2 = sus 4 esquinas; cup 3.
+     * «texturas avanzadas». ex/ex2 = sus 4 esquinas; cup 3. En ajustes se llama «iOS 27 (legacy)»
+     * desde que está iOS 26.
      */
     static final int STYLE_IOS = 10;
+    /**
+     * iOS 26, medido fotograma a fotograma en un vídeo de iOS 26 a cámara lenta. La ventana
+     * sale del icono como una «pastilla»: el rectángulo de MIUI da el ancho y el centro, pero el
+     * alto va de la proporción del icono (cuadrado) a la de la pantalla, en línea recta con el
+     * avance. Así, al principio parece que el icono crece en su sitio y luego se alarga hasta
+     * llenar la pantalla. La app y el icono van ajustados al ancho y pegados arriba (lo que no
+     * cabe abajo se recorta, no se aplasta). Esquinas muy redondas a mitad de camino. El lado del
+     * icono, un poco más estrecho y desplazado hacia él. El escritorio se oscurece detrás. Muelles
+     * propios: abrir con un rebote mínimo, cerrar sin rebote (ver {@link Springs}). Ver
+     * {@link #ios26}.
+     */
+    static final int STYLE_IOS26 = 11;
     /**
      * HyperOS (3.1.2): la animación del sistema de verdad, dibujada por MIUI (no por nosotros): su
      * ventana en vivo, su icono, su radio y sus transparencias. Solo se cambian sus muelles
@@ -198,7 +211,13 @@ final class Genie {
      * Carta 7 e Iris 9) pasan a iOS, el más parecido a todos ellos (sale del icono sin cola).
      */
     static int migrate(int stored) {
-        return stored == STYLE_CLASSIC || stored == STYLE_DEPTH || stored == STYLE_HYPEROS ? stored : STYLE_IOS;
+        return stored == STYLE_CLASSIC || stored == STYLE_DEPTH || stored == STYLE_HYPEROS || stored == STYLE_IOS26
+                ? stored : STYLE_IOS;
+    }
+
+    /** Uno de los dos estilos de iOS: sin estela, con las zonas del icono (arriba, centro, abajo). */
+    static boolean ios(int style) {
+        return style == STYLE_IOS || style == STYLE_IOS26;
     }
 
     /** Hay genio que dibujar: activado y con un estilo que no sea el nativo de HyperOS. */
@@ -239,6 +258,30 @@ final class Genie {
      * funde en IOS_BAND para que no salte.
      */
     private static final float IOS_TOP = 0.33f, IOS_BOTTOM = 0.67f, IOS_BAND = 0.08f, IOS_CENTER = 0.25f;
+    // iOS 26: medidas del vídeo (Calendario y Archivos arriba, Atajos en el centro, Safari y
+    // Ajustes en el dock), en fracción del ancho de la ventana salvo que se diga otra cosa.
+    /** Muelles (periodo en s y amortiguación): abrir con un rebote de ~1 %, cerrar sin rebote. */
+    static final float IOS26_OPEN_RESPONSE = 0.31f, IOS26_OPEN_DAMPING = 0.82f;
+    static final float IOS26_CLOSE_RESPONSE = 0.27f, IOS26_CLOSE_DAMPING = 1f;
+    /** Radio de las esquinas al salir del icono, y lo que se añade a mitad de camino (llega a ~0,4). */
+    private static final float IOS26_R_ICON = 0.225f, IOS26_R_BULGE = 0.22f;
+    /**
+     * Lado del icono: hasta un 10 % más estrecho y desplazado hacia él hasta un 5,5 % (con el icono
+     * en un borde de la pantalla; menos cuanto más centrado). Las dos cosas se quedan así hasta
+     * IOS26_SHAPE_END del final y luego se van apagando hasta la pantalla completa; al salir del
+     * icono entran en IOS26_SHAPE_IN.
+     */
+    private static final float IOS26_TAPER = 0.10f, IOS26_SKEW = 0.055f;
+    private static final float IOS26_SHAPE_END = 0.45f, IOS26_SHAPE_IN = 0.1f;
+    /**
+     * Fundido del icono a la app (avance): al abrir, el icono crece entero hasta 0,25 (casi el
+     * doble de su tamaño) y se funde con la app hasta 0,45; al cerrar, el icono empieza a volver a
+     * 0,42 y a 0,25 ya está entero, antes de llegar a su sitio.
+     */
+    private static final float IOS26_MIX_OPEN_START = 0.25f, IOS26_MIX_OPEN_END = 0.45f;
+    private static final float IOS26_MIX_CLOSE_START = 0.25f, IOS26_MIX_CLOSE_END = 0.42f;
+    /** El escritorio se oscurece con el avance (a la mitad, ~22 %; tapado al llegar a pantalla completa). */
+    private static final float IOS26_DIM = 0.45f;
     /** Avance (anchura, 0 = icono) en el que la inclinación llega a tope al salir del icono. */
     private static final float DEPTH_RISE = 0.06f;
     /** Desde este avance la hoja se endereza, y llega recta a pantalla completa. */
@@ -834,7 +877,7 @@ final class Genie {
 
     /** Oscurecido del escritorio detrás de la ventana (solo Profundidad): va con lo abierta que está. */
     private static float dimFor(float pw) {
-        float k = style == STYLE_DEPTH ? DEPTH_DIM : 0f;
+        float k = style == STYLE_DEPTH ? DEPTH_DIM : style == STYLE_IOS26 ? IOS26_DIM : 0f;
         return k * Math.max(0f, Math.min(1f, pw));
     }
 
@@ -1631,7 +1674,7 @@ final class Genie {
             // Estela en genio y Profundidad (solo se mide la velocidad si está puesta). Profundidad la
             // mide en el rectángulo de MIUI (su hoja se mueve con él); el genio, en la forma dibujada
             // (abajo), porque su punta lejana va mucho más deprisa que MIUI. iOS no lleva (el boceto tampoco).
-            boolean blur = depthBlur > 0f && style != STYLE_IOS;
+            boolean blur = depthBlur > 0f && !ios(style);
             if (blur && style == STYLE_DEPTH) drawVelocity(cur);
             shape(cur, icon, full, dir, ramp, lift, radius, bend, flip, iconReady, velNow, geoNow);
             if (blur && style != STYLE_DEPTH) drawVelocity(geoNow.cur);   // se usa en el siguiente fotograma
@@ -2062,6 +2105,11 @@ final class Genie {
         java.util.Arrays.fill(out.ex, 0f);
         java.util.Arrays.fill(out.ex2, 0f);
         java.util.Arrays.fill(out.vel, 0f);
+        out.fit = 0f;
+        if (style == STYLE_IOS26) {
+            ios26(cur, icon, full, dir, radius, iconReady, pw, out);
+            return;
+        }
         if (style == STYLE_DEPTH) {
             depth(cur, icon, full, dir, ramp, radius, iconReady, vel, pw, out);
             return;
@@ -2115,6 +2163,50 @@ final class Genie {
     }
 
     /**
+     * iOS 26 (ver {@link #STYLE_IOS26}): la «pastilla» a partir del rectángulo de MIUI. Va por el
+     * camino de las 4 esquinas del shader (cup 3, como iOS 27), pero sin muelles en las esquinas:
+     * la forma sale directamente del avance, como en el vídeo.
+     */
+    private static void ios26(RectF cur, RectF icon, RectF full, float dir, float radius, boolean iconReady,
+                              float pw, GlRenderer.Geo out) {
+        float w = Math.max(1f, cur.width()), cx = cur.centerX(), cy = cur.centerY();
+        // Alto: de la proporción del icono a la de la pantalla, en línea recta con el avance.
+        float aIcon = icon.height() / Math.max(1f, icon.width()), aFull = full.height() / Math.max(1f, full.width());
+        if (!(aIcon > 0.5f && aIcon < 2f)) aIcon = 1f;           // un icono raro (o vacío): cuadrado
+        float h = w * lerp(aIcon, aFull, pw);
+        // Lado del icono (arriba, abajo o ninguno en el centro): más estrecho y desplazado hacia él.
+        float zone = flipFor(icon, full);                         // -1 arriba, 0 centro, 1 abajo
+        float env = (float) Math.sqrt(Math.min(1f, (1f - pw) / IOS26_SHAPE_END)) * smooth(pw / IOS26_SHAPE_IN);
+        float k = Math.abs(zone) * env * strength / 2.2f;         // con la intensidad de serie, lo del vídeo
+        float side = clamp(Math.abs(icon.centerX() - full.centerX()) / Math.max(1f, full.width() * 0.5f))
+                * Math.signum(icon.centerX() - full.centerX());
+        float nearHalf = w * 0.5f * (1f - IOS26_TAPER * k), farHalf = w * 0.5f;
+        float nearX = cx + IOS26_SKEW * side * k * w;
+        float top = cy - h * 0.5f, bottom = cy + h * 0.5f;
+        boolean iconAbove = zone < 0f;
+        float topHalf = iconAbove ? nearHalf : farHalf, bottomHalf = iconAbove ? farHalf : nearHalf;
+        float topX = iconAbove ? nearX : cx, bottomX = iconAbove ? cx : nearX;
+        out.ex[0] = topX - topHalf; out.ex[1] = top; out.ex[2] = topX + topHalf; out.ex[3] = top;
+        out.ex2[0] = bottomX + bottomHalf; out.ex2[1] = bottom; out.ex2[2] = bottomX - bottomHalf; out.ex2[3] = bottom;
+        out.cur.set(cx - farHalf, top, cx + farHalf, bottom);
+        out.icon.set(icon);
+        out.pw = pw;
+        out.cup = 3f;
+        out.lead = 0f;                                            // sin sombra (g.y)
+        out.lag = 0f;
+        // Esquinas: del icono a las de MIUI (la pantalla al final, sin salto al dar la ventana
+        // real), mucho más redondas por el camino.
+        out.radius = lerp(IOS26_R_ICON * w, radius, smooth(pw)) + IOS26_R_BULGE * w * 4f * pw * (1f - pw);
+        float start = lerp(IOS26_MIX_OPEN_START, IOS26_MIX_CLOSE_START, dir);
+        float end = lerp(IOS26_MIX_OPEN_END, IOS26_MIX_CLOSE_END, dir);
+        out.iconMix = iconReady ? 1f - smooth((pw - start) / (end - start)) : 0f;
+        out.fit = aFull;                                          // app e icono: al ancho, arriba
+        out.splashIcon = 0f;
+        out.bend = 0f;
+        out.flip = 0f;
+    }
+
+    /**
      * Cuánto es icono (1) y cuánto app (0) el genio con esta apertura; {@code dir} 0 = abrir,
      * 1 = cerrar (en medio, al interrumpir). Ver {@link #OPEN_MIX_START}.
      */
@@ -2130,7 +2222,7 @@ final class Genie {
      */
     private static float flipFor(RectF icon, RectF full) {
         float y = (icon.centerY() - full.top) / Math.max(1f, full.height());
-        if (style == STYLE_IOS) return smooth((y - IOS_BOTTOM) / IOS_BAND + 0.5f) - smooth((IOS_TOP - y) / IOS_BAND + 0.5f);
+        if (ios(style)) return smooth((y - IOS_BOTTOM) / IOS_BAND + 0.5f) - smooth((IOS_TOP - y) / IOS_BAND + 0.5f);
         return smooth((FLIP_HI - y) / (FLIP_HI - FLIP_LO));
     }
 

@@ -2044,7 +2044,7 @@ public class SettingsActivity extends Activity {
                     @Override
                     public void run() {
                         int style = Genie.migrate(Math.round(stored(item(Tune.ITEMS, "icehome_genie_style"))));
-                        boolean genie = style == Genie.STYLE_CLASSIC || style == Genie.STYLE_IOS;   // la intensidad
+                        boolean genie = style == Genie.STYLE_CLASSIC || Genie.ios(style);   // la intensidad
                         boolean show = taper ? style == Genie.STYLE_DEPTH : glOnly ? style != Genie.STYLE_HYPEROS : genie;
                         row.setVisibility(show ? View.VISIBLE : View.GONE);
                     }
@@ -3108,13 +3108,14 @@ public class SettingsActivity extends Activity {
 
     private String[] styleNames() {
         return new String[]{I18n.t("Genio clásico", "Classic genie"), I18n.t("Profundidad", "Depth"),
-                "iOS 27", "HyperOS"};
+                "iOS 26", "iOS 27 (legacy)", "HyperOS"};
     }
 
     private String[] styleHints() {
         return new String[]{
                 I18n.t("Sale del icono con cola, como en un Mac", "Comes out of the icon with a tail, like on a Mac"),
                 I18n.t("Sale del icono inclinada y se endereza, con estela", "Leaves the icon tilted and straightens, with a trail"),
+                I18n.t("El icono crece y se alarga hasta llenar la pantalla", "The icon grows and stretches to fill the screen"),
                 I18n.t("La app sale del icono en pequeño y crece", "The app comes out of the icon in miniature and grows"),
                 I18n.t("La del sistema, con tu velocidad y rebote", "The system one, with your speed and bounce")};
     }
@@ -3146,7 +3147,8 @@ public class SettingsActivity extends Activity {
             "icehome_genie_quality", "icehome_genie_auto", "icehome_genie_fps", "icehome_genie_physics", "icehome_genie_live");
 
     /** Valor guardado de cada estilo del selector. */
-    private static final int[] STYLE_VALUES = {Genie.STYLE_CLASSIC, Genie.STYLE_DEPTH, Genie.STYLE_IOS, Genie.STYLE_HYPEROS};
+    private static final int[] STYLE_VALUES = {Genie.STYLE_CLASSIC, Genie.STYLE_DEPTH, Genie.STYLE_IOS26, Genie.STYLE_IOS,
+            Genie.STYLE_HYPEROS};
 
     /** Selector de estilo del genio: cada opción guarda su número de siempre, no su posición. */
     private View styleRow(final Object[] it) {

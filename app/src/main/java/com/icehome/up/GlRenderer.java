@@ -185,6 +185,10 @@ final class GlRenderer {
             + "uniform vec4 ex;\n"
             + "uniform vec4 ex2;\n"
             + "uniform float fullHalf;\n"
+            // iOS 26: 0 = el contenido se estira a la forma (los demás estilos); si no, la
+            // proporción (alto/ancho) de la pantalla: app e icono van al ancho y pegados arriba, y lo
+            // que no cabe abajo se recorta (la forma es más baja que la pantalla).
+            + "uniform float fit;\n"
             + "varying vec2 vE;\n"
             + "varying vec2 vD;\n"
             + PERSP
@@ -246,6 +250,8 @@ final class GlRenderer {
             + "  }\n"
             // Lo que se mueve este punto: mezcla de la velocidad de los bordes según dónde está.
             // Así, al crecer, cada borde se desenfoca hacia fuera (un zoom) y el centro casi nada.
+            // Altura dentro de la app: la misma s, o (iOS 26) al ancho desde arriba.
+            + "  float sc = fit > 0.0 ? min(s * h / (wE * fit), 1.0) : s;\n"
             + "  vec2 mv = vec2(mix(vel.x, vel.z, u), mix(vel.y, vel.w, s));\n"
             + "  float ml = length(mv);\n"
             // El borde también se desenfoca: el antialias se ensancha con la estela.
@@ -254,7 +260,7 @@ final class GlRenderer {
             + "  if (a <= 0.0) { gl_FragColor = cup > 2.5 ? vec4(0.0, 0.0, 0.0, g.y * exp(d / max(g.z, 1.0))) : vec4(0.0); return; }\n"
             + "  vec4 col;\n"
             + "  if (ml * scale < 1.5) {\n"
-            + "    col = CONTENT(u, s);\n"
+            + "    col = CONTENT(u, sc);\n"
             + "  } else {\n"
             // Desenfoque de movimiento: 8 muestras a lo largo de la estela, centradas en el punto
             // (de −0,5 a +0,5 del recorrido). Es lo que haría una cámara con el obturador abierto.
@@ -262,7 +268,7 @@ final class GlRenderer {
             + "    col = vec4(0.0);\n"
             + "    for (int i = 0; i < 8; i++) {\n"
             + "      float t = float(i) / 7.0 - 0.5;\n"
-            + "      col += CONTENT(clamp(u - duv.x * t, 0.0, 1.0), clamp(s - duv.y * t, 0.0, 1.0));\n"
+            + "      col += CONTENT(clamp(u - duv.x * t, 0.0, 1.0), clamp(sc - duv.y * t, 0.0, 1.0));\n"
             + "    }\n"
             + "    col *= 0.125;\n"
             + "  }\n"
@@ -271,15 +277,18 @@ final class GlRenderer {
             // estiraba a toda la forma); lo que sobra arriba y abajo se desvanece a transparente, así la
             // forma acaba siendo solo el icono (rellenarlo con el color del borde dejaba franjas oscuras).
             + "  if (iconMix > 0.0) {\n"
-            + "    vec2 qm = (vec2(u, s) - 0.5) * vec2(wE, h) / max(min(wE, h), 1.0) + 0.5;\n"
+            // iOS 26: el icono, del ancho de la forma y arriba (como la app); debajo sigue la app.
+            + "    vec2 qm = fit > 0.0 ? vec2(u, s * h / max(wE, 1.0))\n"
+            + "        : (vec2(u, s) - 0.5) * vec2(wE, h) / max(min(wE, h), 1.0) + 0.5;\n"
             + "    vec4 ik = vec4(0.0);\n"
-            + "    if (qm.x >= 0.0 && qm.x <= 1.0 && qm.y >= 0.0 && qm.y <= 1.0) ik = texture2D(iconTex, qm);\n"
+            + "    bool inIcon = qm.x >= 0.0 && qm.x <= 1.0 && qm.y >= 0.0 && qm.y <= 1.0;\n"
+            + "    if (inIcon) ik = texture2D(iconTex, qm);\n"
             // Temas con iconos de cristal (semitransparentes, #56): el genio salía translúcido.
             // En el icono se ve como el del tema; según se aleja de él pasa a opaco. La forma
             // (esquinas, borde suave) se conserva: solo sube la opacidad de lo que ya se ve.
             + "    vec4 op = ik.a > 0.004 ? vec4(ik.rgb / ik.a, 1.0) * min(1.0, ik.a * 4.0) : vec4(0.0);\n"
             + "    ik = mix(ik, op, 1.0 - iconMix);\n"
-            + "    col = mix(col, ik, iconMix);\n"
+            + "    col = mix(col, ik, (fit > 0.0 && !inIcon) ? 0.0 : iconMix);\n"
             + "  }\n"
             // (iOS: en el borde con antialias, la sombra por debajo, para que no quede una raya clara.)
             + "  gl_FragColor = col * a + (cup > 2.5 ? vec4(0.0, 0.0, 0.0, g.y * (1.0 - a)) : vec4(0.0));\n"
@@ -338,6 +347,8 @@ final class GlRenderer {
         float cup;
         /** Con captura: 1 = solo la captura; menos, fundida con la pantalla provisional. */
         float fade = 1f;
+        /** iOS 26: proporción alto/ancho de la pantalla (app e icono al ancho, arriba); 0 = estirados. */
+        float fit;
         /** Profundidad: inclinación (1/px), curvatura (1/px²) y empuje hacia el fondo de la lámina (ver PERSP). 0 = plana. */
         float tilt, curl, push;
         /** Profundidad: cuánto más lejos está arriba que abajo (ver Genie.applyTilt). */
@@ -842,6 +853,7 @@ final class GlRenderer {
             GLES20.glUniform4f(p.vel, g.vel[0], g.vel[1], g.vel[2], g.vel[3]);
             GLES20.glUniform4f(p.ex, g.ex[0], g.ex[1], g.ex[2], g.ex[3]);
             GLES20.glUniform4f(p.ex2, g.ex2[0], g.ex2[1], g.ex2[2], g.ex2[3]);
+            GLES20.glUniform1f(p.fit, g.fit);
             mesh.position(0);
             GLES20.glEnableVertexAttribArray(p.pos);
             GLES20.glVertexAttribPointer(p.pos, 2, GLES20.GL_FLOAT, false, 0, mesh);
@@ -914,7 +926,7 @@ final class GlRenderer {
     /** Un programa con sus uniformes. */
     private static final class Program {
         final int id, pos, content, texM, iconTex, splash, fade, bend, flip, cup, buf, cur, icon, g, iconMix, fullHalf, bg, scale, bufH,
-                persp, vel, ex, ex2;
+                persp, vel, ex, ex2, fit;
 
         Program(String fragment) {
             id = GLES20.glCreateProgram();
@@ -946,6 +958,7 @@ final class GlRenderer {
             vel = u("vel");
             ex = u("ex");
             ex2 = u("ex2");
+            fit = u("fit");
         }
 
         private int u(String name) {
