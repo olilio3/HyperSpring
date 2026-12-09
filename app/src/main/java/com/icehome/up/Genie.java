@@ -266,12 +266,13 @@ final class Genie {
     /** Radio de las esquinas al salir del icono, y lo que se añade a mitad de camino (llega a ~0,4). */
     private static final float IOS26_R_ICON = 0.225f, IOS26_R_BULGE = 0.22f;
     /**
-     * Lado del icono: hasta un 10 % más estrecho y desplazado hacia él hasta un 5,5 % (con el icono
-     * en un borde de la pantalla; menos cuanto más centrado). Las dos cosas se quedan así hasta
-     * IOS26_SHAPE_END del final y luego se van apagando hasta la pantalla completa; al salir del
-     * icono entran en IOS26_SHAPE_IN.
+     * Lado del icono: hasta un 18 % más estrecho y desplazado hacia él hasta un 10 % (con el icono
+     * en un borde de la pantalla; menos cuanto más centrado). En el vídeo era un 10 % y un 5,5 %; el
+     * usuario lo prefiere más doblado. Las dos cosas se quedan así hasta IOS26_SHAPE_END del final
+     * y luego se van apagando hasta la pantalla completa; al salir del icono entran en
+     * IOS26_SHAPE_IN. Mientras se ve el icono, nada (el icono no se deforma).
      */
-    private static final float IOS26_TAPER = 0.10f, IOS26_SKEW = 0.055f;
+    private static final float IOS26_TAPER = 0.18f, IOS26_SKEW = 0.10f;
     private static final float IOS26_SHAPE_END = 0.45f, IOS26_SHAPE_IN = 0.1f;
     /**
      * Fundido del icono a la app (avance): al abrir, el icono crece entero hasta 0,25 (casi el
@@ -2173,11 +2174,17 @@ final class Genie {
         // Alto: de la proporción del icono a la de la pantalla, en línea recta con el avance.
         float aIcon = icon.height() / Math.max(1f, icon.width()), aFull = full.height() / Math.max(1f, full.width());
         if (!(aIcon > 0.5f && aIcon < 2f)) aIcon = 1f;           // un icono raro (o vacío): cuadrado
-        float h = w * lerp(aIcon, aFull, pw);
+        // Cuánto se ve el icono (se funde con la app a mitad de camino).
+        float start = lerp(IOS26_MIX_OPEN_START, IOS26_MIX_CLOSE_START, dir);
+        float end = lerp(IOS26_MIX_OPEN_END, IOS26_MIX_CLOSE_END, dir);
+        float mix = iconReady ? 1f - smooth((pw - start) / (end - start)) : 0f;
+        // Mientras se ve el icono, la forma es la suya (cuadrada): si fuera más alta, debajo del
+        // icono asomaba la app (con tema oscuro, una mancha negra redonda).
+        float h = w * lerp(lerp(aIcon, aFull, pw), aIcon, mix);
         // Lado del icono (arriba, abajo o ninguno en el centro): más estrecho y desplazado hacia él.
         float zone = flipFor(icon, full);                         // -1 arriba, 0 centro, 1 abajo
         float env = (float) Math.sqrt(Math.min(1f, (1f - pw) / IOS26_SHAPE_END)) * smooth(pw / IOS26_SHAPE_IN);
-        float k = Math.abs(zone) * env * strength / 2.2f;         // con la intensidad de serie, lo del vídeo
+        float k = Math.abs(zone) * env * (1f - mix) * strength / 2.2f;
         float side = clamp(Math.abs(icon.centerX() - full.centerX()) / Math.max(1f, full.width() * 0.5f))
                 * Math.signum(icon.centerX() - full.centerX());
         float nearHalf = w * 0.5f * (1f - IOS26_TAPER * k), farHalf = w * 0.5f;
@@ -2196,10 +2203,10 @@ final class Genie {
         out.lag = 0f;
         // Esquinas: del icono a las de MIUI (la pantalla al final, sin salto al dar la ventana
         // real), mucho más redondas por el camino.
-        out.radius = lerp(IOS26_R_ICON * w, radius, smooth(pw)) + IOS26_R_BULGE * w * 4f * pw * (1f - pw);
-        float start = lerp(IOS26_MIX_OPEN_START, IOS26_MIX_CLOSE_START, dir);
-        float end = lerp(IOS26_MIX_OPEN_END, IOS26_MIX_CLOSE_END, dir);
-        out.iconMix = iconReady ? 1f - smooth((pw - start) / (end - start)) : 0f;
+        // Con el icono a la vista, las esquinas del icono.
+        float r = lerp(IOS26_R_ICON * w, radius, smooth(pw)) + IOS26_R_BULGE * w * 4f * pw * (1f - pw);
+        out.radius = lerp(r, IOS26_R_ICON * w, mix);
+        out.iconMix = mix;
         out.fit = aFull;                                          // app e icono: al ancho, arriba
         out.splashIcon = 0f;
         out.bend = 0f;
