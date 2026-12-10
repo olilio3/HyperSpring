@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.6.1
+
+**Improvements**
+- **iOS 27 style: curved sides.** While the window grows out of its icon or shrinks back into it, its sides now follow a smooth curve instead of straight lines: the wide end stays wide for longer and the window narrows softly towards the icon, with the sides upright at the corners, like iOS. When the window settles the sides are straight again.
+
 ## 3.6.0
 
 **New**
