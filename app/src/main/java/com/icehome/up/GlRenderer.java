@@ -192,6 +192,16 @@ final class GlRenderer {
             + "varying vec2 vE;\n"
             + "varying vec2 vD;\n"
             + PERSP
+            // iOS: dónde está cada lado a la altura v (0 arriba, 1 abajo), de 0 (x de la esquina
+            // de arriba) a 1 (x de la de abajo). t va del extremo ancho (0) al estrecho (1): la
+            // potencia (1,35) deja ancho más tramo y el smoothstep pone los lados verticales en
+            // las esquinas. Con 1.0 y sin smoothstep sería la línea recta de antes.
+            + "float iosEdge(float v, float wide) {\n"
+            + "  float t = clamp(mix(1.0 - v, v, wide), 0.0, 1.0);\n"
+            + "  float b = pow(t, 1.35);\n"
+            + "  float e = b * b * (3.0 - 2.0 * b);\n"
+            + "  return mix(1.0 - e, e, wide);\n"
+            + "}\n"
             + "void main() {\n"
             + "  vec2 p = vec2(gl_FragCoord.x, bufH - gl_FragCoord.y) / scale;\n"
             + "  float wE, h, u, s, d;\n"
@@ -213,13 +223,29 @@ final class GlRenderer {
             + "      vv = (-k1 - w) / (2.0 * k2);\n"
             + "      if (vv < -0.5 || vv > 1.5) vv = (-k1 + w) / (2.0 * k2);\n"
             + "    }\n"
-            + "    vec2 den = e + gq * vv, num = hv - f * vv;\n"
-            + "    float uu = abs(den.x) > abs(den.y) ? num.x / den.x : num.y / den.y;\n"
-            + "    wE = max(length(mix(q1, q2, vv) - mix(q0, q3, vv)), 1.0);\n"
+            // Lados curvos (3.6.1): con lados rectos el cambio de anchura de arriba abajo era una
+            // línea (un trapecio). En iOS la anchura cambia en curva: el lado ancho sigue ancho
+            // casi hasta la mitad y la ventana se estrecha suave hacia el icono, con los lados
+            // verticales en las dos esquinas (forma de genio suave). Solo se curva la x de cada
+            // lado (iosEdge); la altura de cada fila no cambia, así que el vv de la bilineal sirve.
+            // Sin diferencia de anchura entre arriba y abajo (ventana quieta) no se nota nada.
+            + "    float wide = step(length(q2 - q3), length(q1 - q0));\n"
+            + "    float ev = iosEdge(vv, wide);\n"
+            + "    float evn = iosEdge(vv + 0.002, wide);\n"
+            + "    vec2 lp = vec2(mix(q0.x, q3.x, ev), mix(q0.y, q3.y, vv));\n"
+            + "    vec2 rp = vec2(mix(q1.x, q2.x, ev), mix(q1.y, q2.y, vv));\n"
+            + "    vec2 rw = rp - lp;\n"
+            + "    float uu = dot(p - lp, rw) / max(dot(rw, rw), 1.0);\n"
+            + "    wE = max(length(rw), 1.0);\n"
             + "    h = max(length(mix(q3, q2, uu) - mix(q0, q1, uu)), 1.0);\n"
             + "    u = clamp(uu, 0.0, 1.0);\n"
             + "    s = clamp(vv, 0.0, 1.0);\n"
-            + "    float dx = min(uu, 1.0 - uu) * wE, dy = min(vv, 1.0 - vv) * h;\n"
+            // Antialias de un píxel también donde el lado va inclinado: la distancia en
+            // horizontal se corrige con la pendiente de cada lado en esta fila.
+            + "    float hy = max(abs(q3.y - q0.y), 1.0) * 0.002;\n"
+            + "    float sl = (q3.x - q0.x) * (evn - ev) / hy, sr = (q2.x - q1.x) * (evn - ev) / hy;\n"
+            + "    float dx = min(uu * inversesqrt(1.0 + sl * sl), (1.0 - uu) * inversesqrt(1.0 + sr * sr)) * wE;\n"
+            + "    float dy = min(vv, 1.0 - vv) * h;\n"
             + "    float rad = min(g.w, min(wE * 0.5, h * 0.5));\n"
             + "    d = (dx < rad && dy < rad) ? rad - length(vec2(rad - dx, rad - dy)) : min(dx, dy);\n"
             + "  } else if (cup > 1.5) {\n"
