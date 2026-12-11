@@ -1,6 +1,5 @@
 package com.icehome.up;
 
-import android.animation.ValueAnimator;
 import android.appwidget.AppWidgetHostView;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -31,9 +30,9 @@ final class IconPush {
     /** A qué distancia (fracción del ancho) el empuje cae a 1/e: los lejanos apenas se mueven. */
     private static final float FALLOFF = 0.63f;
     /** Sin fotogramas durante este tiempo con el launcher delante: la animación se cortó. */
-    private static final long STALE_MS = 300;
-    /** Lo que tardan en volver a su sitio si la animación se cortó. */
-    private static final long RESET_MS = 320;
+    private static final long STALE_MS = 120;
+    /** Con el dedo quieto en la pantalla MIUI no manda fotogramas: se espera esto. */
+    private static final long DRAG_STALE_MS = 5000;
 
     static volatile float strength = 0.4f;
     /**
@@ -43,7 +42,7 @@ final class IconPush {
      */
     static volatile float wave = 0.5f;
     /** Muelle de los iconos pegados a la app (rad/s): sigue a la ventana casi sin retraso. */
-    private static final float OMEGA = 26f;
+    private static final float OMEGA = 40f;
     /** Cuánto más lento va el muelle por cada FALLOFF de distancia, con la ola al máximo. */
     private static final float LAG = 2.2f;
 
@@ -53,6 +52,8 @@ final class IconPush {
     private static volatile float wanted, centerX = -1f, centerY = -1f, screenW = 1080f;
     private static volatile long lastFrameMs;
     private static volatile boolean posted;
+    /** El dedo lleva la ventana: no hay icono y {@link #centerX} es el de otra animación. */
+    private static volatile boolean drag;
     private static volatile WeakReference<View> root = new WeakReference<>(null);
 
     // Solo en el hilo principal.
@@ -61,7 +62,6 @@ final class IconPush {
     private static boolean gaveUp, stepping;
     private static volatile boolean snap;
     private static long lastStepNs;
-    private static ValueAnimator reset;
     private static WeakReference<ViewTreeObserver> watched = new WeakReference<>(null);
 
     /**
@@ -122,12 +122,13 @@ final class IconPush {
         // Lo que ha crecido la ventana, media de ancho y alto, de 0 (icono) a 1 (pantalla).
         float p = ((cur.width() - iw) / Math.max(1f, full.width() - iw)
                 + (cur.height() - ih) / Math.max(1f, full.height() - ih)) * 0.5f;
-        wanted = p < 0f ? 0f : Math.min(p, 1f);
         screenW = Math.max(1f, full.width());
         if (hasIcon) {
             centerX = icon.centerX();
             centerY = icon.centerY();
         }
+        drag = icon == null;
+        wanted = p < 0f ? 0f : Math.min(p, 1f);       // lo último: el principal no mezcla con el centro viejo
         lastFrameMs = SystemClock.uptimeMillis();
         if (posted) return;
         posted = true;
@@ -162,10 +163,6 @@ final class IconPush {
     private static void apply() {
         posted = false;
         try {
-            if (reset != null) {
-                reset.cancel();
-                reset = null;
-            }
             apply(on() ? wanted : 0f);
         } catch (Throwable e) {
             Log.e("empujar iconos", e);
@@ -194,7 +191,9 @@ final class IconPush {
             startStepping();
             return;
         }
-        if (moved.isEmpty()) {
+        boolean first = moved.isEmpty();
+        if (first) {
+            if (drag) return;                  // aún no se sabe a qué icono va
             if (gaveUp) return;                // ya se buscó en esta animación y no había nada
             if (!collect()) {
                 gaveUp = true;
@@ -222,7 +221,9 @@ final class IconPush {
                 m.d = d;
                 m.target = (float) Math.exp(-d / fall) * push;
             }
-            if (!springs) {
+            // Al cerrar una app que no se abrió desde aquí (recientes, notificación) la ventana aún lo
+            // tapa todo: ya apartados, en vez de empezar a apartarse mientras se encoge.
+            if (!springs || (first && f > 0.7f)) {
                 m.k = m.target;
                 m.kv = 0f;
                 write(m, v);
@@ -270,9 +271,12 @@ final class IconPush {
         public void doFrame(long now) {
             stepping = false;
             try {
-                float dt = lastStepNs == 0 ? 1f / 60f : Math.min(1f / 30f, (now - lastStepNs) / 1e9f);
+                float dt = lastStepNs == 0 ? 1f / 60f : Math.min(0.1f, (now - lastStepNs) / 1e9f);
                 lastStepNs = now;
                 float wv = Math.max(0f, Math.min(1f, wave));
+                int steps = Math.max(2, (int) Math.ceil(dt / 0.004f));
+                float h = dt / steps;                        // pasos cortos: estable aunque vaya a tirones
+                float omega = OMEGA / Math.max(0.3f, Genie.timeScale);   // al ritmo de la ventana
                 float zeta = 1f - 0.55f * wv;                // menos amortiguado = más rebote
                 boolean settled = true, home = true;
                 for (int i = moved.size() - 1; i >= 0; i--) {
@@ -282,9 +286,8 @@ final class IconPush {
                         moved.remove(i);
                         continue;
                     }
-                    float w = OMEGA / (1f + LAG * wv * m.d / fall);
-                    for (int s = 0; s < 2; s++) {            // dos subpasos: estable aunque vaya a 30 fps
-                        float h = dt * 0.5f;
+                    float w = omega / (1f + LAG * wv * m.d / fall);
+                    for (int s = 0; s < steps; s++) {
                         m.kv += (w * w * (m.target - m.k) - 2f * zeta * w * m.kv) * h;
                         m.k += m.kv * h;
                     }
@@ -426,36 +429,39 @@ final class IconPush {
         });
     }
 
+    /** MIUI ha terminado o cancelado su animación: si se cortó a medias, los iconos vuelven. */
+    static void ended() {
+        MAIN.removeCallbacks(CHECK);
+        MAIN.postDelayed(CHECK, STALE_MS);
+    }
+
+    /** El icono que se toca, ya en su sitio: MIUI mide ahora dónde está para salir de él. */
+    static void home(View icon) {
+        for (Moved m : moved) {
+            if (m.view.get() != icon) continue;
+            m.k = m.kv = m.target = 0f;
+            write(m, icon);
+        }
+    }
+
     private static final Runnable CHECK = new Runnable() {
         @Override
         public void run() {
-            if (moved.isEmpty() || reset != null || applied <= 0.002f) return;
+            gaveUp = false;
+            if (moved.isEmpty() || applied <= 0.002f) return;
             View r = root.get();
             if (r == null || !r.hasWindowFocus()) return;
-            if (SystemClock.uptimeMillis() - lastFrameMs < STALE_MS) {      // sigue animando
+            if (SystemClock.uptimeMillis() - lastFrameMs < (drag ? DRAG_STALE_MS : STALE_MS)) {      // sigue animando
                 MAIN.postDelayed(this, STALE_MS);
                 return;
             }
             Log.i("empujar iconos: la animación se cortó; los iconos vuelven a su sitio");
-            ValueAnimator a = ValueAnimator.ofFloat(applied, 0f);
-            a.setDuration(RESET_MS);
-            a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator va) {
-                    if (reset != va) return;
-                    try {
-                        apply((Float) va.getAnimatedValue());
-                        if (va.getAnimatedFraction() >= 1f) reset = null;
-                    } catch (Throwable e) {
-                        Log.e("empujar iconos: vuelta", e);
-                        reset = null;
-                        va.cancel();
-                        restore();
-                    }
-                }
-            });
-            reset = a;
-            a.start();
+            try {
+                apply(0f);                             // con el muelle de siempre
+            } catch (Throwable e) {
+                Log.e("empujar iconos: vuelta", e);
+                restore();
+            }
         }
     };
 

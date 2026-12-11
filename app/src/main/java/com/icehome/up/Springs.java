@@ -60,6 +60,7 @@ final class Springs {
                         protected void afterHookedMethod(MethodHookParam p) {
                             try {
                                 float in = (Float) p.args[0], out = (Float) p.getResult();
+                                Log.i("DBG resp " + in + " -> " + out);
                                 float t = in > 0f ? out / in / speed : 0f;
                                 if (t > 0f) Genie.timeScale = Math.max(0.05f, Math.min(1f, t));   // NaN o 0: se deja como está
                             } catch (Throwable ignored) {
@@ -87,9 +88,12 @@ final class Springs {
             // El rebote solo en posición y tamaño (como iOS): si el radio o la transparencia se
             // pasan y vuelven, las esquinas "laten" y la ventana parpadea.
             if (ios && isGeometry(k)) {
-                d = Math.min(Genie.IOS_DAMPING, 1f - b);
-                r = Genie.IOS_RESPONSE / s;
+                d = Math.min(open ? Genie.IOS_DAMPING : Genie.IOS_CLOSE_DAMPING, 1f - b);
+                r = Math.min(r, Genie.IOS_RESPONSE / s);     // los móviles modestos ya van más rápido
+            } else if (ios && ("Radius".equals(k) || "RadiusRatio".equals(k))) {
+                r = Math.min(r, Genie.IOS_RESPONSE / s);     // las esquinas, a la vez que la ventana
             } else if (b > 0f && isGeometry(k)) d = Math.min(d, 1f - b);
+            Log.i("DBG muelle " + k + " " + damping.getFloat(sp) + "/" + response.getFloat(sp) + " -> " + d + "/" + r);
             Array.set(out, i, make.newInstance(k, d, r, impulse.getFloat(sp)));
         }
         return out;

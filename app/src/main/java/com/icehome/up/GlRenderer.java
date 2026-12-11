@@ -190,7 +190,7 @@ final class GlRenderer {
             + PERSP
             + "void main() {\n"
             + "  vec2 p = vec2(gl_FragCoord.x, bufH - gl_FragCoord.y) / scale;\n"
-            + "  float wE, h, u, s, d;\n"
+            + "  float wE, h, u, s, d, crop = 1.0;\n"
             // iOS (cup 3): cuadrilátero de esquinas q0 arriba-izq., q1 arriba-der., q2 abajo-der.,
             // q3 abajo-izq. (copa hacia el icono, ver Genie.shapeOnly). Cada píxel se lleva a (u, s)
             // con la inversa de la interpolación bilineal (el contenido se deforma con la forma); la
@@ -218,6 +218,8 @@ final class GlRenderer {
             + "    float dx = min(uu, 1.0 - uu) * wE, dy = min(vv, 1.0 - vv) * h;\n"
             + "    float rad = min(g.w, min(wE * 0.5, h * 0.5));\n"
             + "    d = (dx < rad && dy < rad) ? rad - length(vec2(rad - dx, rad - dy)) : min(dx, dy);\n"
+            // El contenido no se aplasta: a escala del ancho, pegado arriba y cortado por abajo.
+            + "    crop = min(1.0, (cur.w - cur.y) / max(cur.z - cur.x, 1.0) * 2.0 * fullHalf * scale / bufH);\n"
             + "  } else if (cup > 1.5) {\n"
             // Profundidad: de la pantalla al punto de la lámina (y0, x0), y allí, como siempre,
             // la distancia al borde redondeado. Se pasa a píxeles de pantalla con la escala de
@@ -254,7 +256,7 @@ final class GlRenderer {
             + "  if (a <= 0.0) { gl_FragColor = cup > 2.5 ? vec4(0.0, 0.0, 0.0, g.y * exp(d / max(g.z, 1.0))) : vec4(0.0); return; }\n"
             + "  vec4 col;\n"
             + "  if (ml * scale < 1.5) {\n"
-            + "    col = CONTENT(u, s);\n"
+            + "    col = CONTENT(u, s * crop);\n"
             + "  } else {\n"
             // Desenfoque de movimiento: 8 muestras a lo largo de la estela, centradas en el punto
             // (de −0,5 a +0,5 del recorrido). Es lo que haría una cámara con el obturador abierto.

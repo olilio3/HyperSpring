@@ -21,6 +21,9 @@ final class WallpaperZoom {
     /** 0 = como MIUI lo tenga; 1 = lo de MIUI en los móviles potentes; más = más zoom. */
     static volatile float strength = 1f;
 
+    /** iOS: al ritmo de su ventana (MIUI: 0,6-0,7 s, el escritorio seguía moviéndose al acabar). */
+    private static final float IOS_RESPONSE = 0.4f;
+
     static void install(ClassLoader cl) {
         XposedBridge.hookAllMethods(XposedHelpers.findClass("com.miui.launcher.utils.ComputilityConfig$WallpaperStrategy", cl),
                 "isSceneSupport", new XC_MethodHook() {
@@ -41,11 +44,13 @@ final class WallpaperZoom {
             protected void afterHookedMethod(MethodHookParam p) throws Throwable {
                 float k = strength;
                 Object r = p.getResult();
-                if (r == null || k <= 0f || k == 1f) return;
+                boolean ios = Genie.draws() && Genie.style == Genie.STYLE_IOS;
+                if (r == null || k <= 0f || (k == 1f && !ios)) return;
                 float d = (Float) base.invoke(p.thisObject);
                 float z = (Float) zoom.invoke(r);
                 float extra = z / Math.max(0.01f, d) - 1f;              // 0,14 al abrir, 0,06 en recientes
-                p.setResult(make.newInstance(d * (1f + extra * k), damping.invoke(r), response.invoke(r)));
+                p.setResult(make.newInstance(d * (1f + extra * k), damping.invoke(r),
+                        ios ? Math.min((Float) response.invoke(r), IOS_RESPONSE / Springs.speed) : response.invoke(r)));
             }
         };
         XposedHelpers.findAndHookMethod(companion, "getAppStateParams", scale);

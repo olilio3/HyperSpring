@@ -93,7 +93,7 @@ public final class LockClock {
         return main;
     }
 
-    private static Handler worker() {
+    static Handler worker() {
         if (worker == null) worker = com.icehome.up.Threads.start("HyperSpring-lockclock",
                 android.os.Process.THREAD_PRIORITY_BACKGROUND);
         return worker;
@@ -208,6 +208,9 @@ public final class LockClock {
         private java.lang.ref.WeakReference<View> anchor;
         private int anchorX, anchorY;
         private volatile int bakeGen;
+        // Minuto que enseña el cristal, y si en el fotograma anterior se enseñaba.
+        private long bakedMinute;
+        private boolean wasActive;
         private boolean bakePending;
 
         private static java.lang.reflect.Field toAod;
@@ -226,9 +229,31 @@ public final class LockClock {
         };
 
         private void follow() {
+                // Bloqueo oculto (móvil en uso) o función apagada: nada que hacer en cada fotograma.
+                if (!isShown() || (!enabled && !wasActive && hidden.isEmpty())) return;
+                boolean now = active();
+                if (now != wasActive) {
+                    wasActive = now;
+                    bakeGen++;                              // el molde a medio hacer es de antes: no vale
+                    if (now) {
+                        // Vuelta del AOD con la hora cambiada: hasta tener cristal nuevo, el reloj de serie.
+                        if (bakedMinute != System.currentTimeMillis() / 60000) baked = null;
+                        requestBake(400);
+                        // Otro con la animación de encender ya acabada (color y alfa no salen en la firma).
+                        postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                requestBake(0);
+                            }
+                        }, 1200);
+                    }
+                    // Sin repintar, en el AOD seguía el último cristal dibujado (dos relojes) y al
+                    // encender no había ninguno hasta el siguiente molde.
+                    invalidate();
+                }
                 syncStock();
                 // El reloj de serie se ha movido o ha cambiado de tamaño: cristal nuevo.
-                if (active()) {
+                if (now) {
                     String s = signature();
                     if (!s.equals(lastSig)) {
                         lastSig = s;
@@ -237,7 +262,7 @@ public final class LockClock {
                     // Solo se ha movido (desbloqueo, notificaciones): el cristal lo sigue sin rehacerse.
                     View a = anchor != null ? anchor.get() : null;
                     if (a != null) {
-                        a.getLocationOnScreen(tmpLoc);
+                        place(a);
                         int dx = tmpLoc[0] - anchorX, dy = tmpLoc[1] - anchorY;
                         int al = Math.round(255 * effectiveAlpha(a));
                         if (dx != followX || dy != followY || al != followA) {
@@ -265,8 +290,89 @@ public final class LockClock {
                 }
                 // El reloj de serie también recibe el aviso y cambia la hora: después, el molde nuevo.
                 requestBake(400);
+                if (FluidClock.enabled) {
+                    // Y las cifras del reloj fluido; otra vez con la animación de encender acabada.
+                    postDelayed(fluid, 500);
+                    postDelayed(fluid, 1300);
+                }
             }
         };
+
+        private final Runnable fluid = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    FluidClock.prepare(ClockView.this);
+                } catch (Throwable t) {
+                    com.icehome.up.telon.Log.e("reloj fluido: preparar", t);
+                }
+            }
+        };
+
+        // ---- para el reloj fluido (FluidClock)
+
+        Bitmap glassImage() {
+            return active() ? baked : null;
+        }
+
+        // Dónde está el cristal dentro de la imagen que da stockImage.
+        int glassX() {
+            return bakedX + followX;
+        }
+
+        int glassY() {
+            return bakedY + followY;
+        }
+
+        /** El reloj de serie pintado en una imagen del tamaño de esta vista; {@code at}, su esquina en pantalla. */
+        Bitmap stockImage(int[] at) {
+            if (getWidth() == 0 || getHeight() == 0) return null;
+            getLocationOnScreen(at);
+            Bitmap mask = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);
+            return paintStock(mask, at) ? mask : null;
+        }
+
+        /** Pinta el reloj de serie en {@code mask} (esquina {@code at} en pantalla). */
+        private boolean paintStock(Bitmap mask, int[] at) {
+            Canvas mc = new Canvas(mask);
+            boolean drawn = false;
+            for (View ch : stock()) {
+                ch.getLocationOnScreen(tmpLoc);
+                // getLocationOnScreen ya incluye su desplazamiento (translation); draw() no lo aplica.
+                int save = mc.save();
+                mc.translate(tmpLoc[0] - at[0], tmpLoc[1] - at[1]);
+                try {
+                    ch.draw(mc);                            // dibuja aunque esté escondida
+                    drawn = true;
+                } catch (Throwable t) {
+                    // p. ej. una imagen HARDWARE, que no se puede pintar en una imagen normal
+                }
+                mc.restoreToCount(save);
+            }
+            return drawn;
+        }
+
+        /** La pieza más grande del reloj de serie (la que se sigue). */
+        View biggest() {
+            View big = null;
+            for (View ch : stock()) if (big == null || ch.getWidth() * ch.getHeight() > big.getWidth() * big.getHeight()) big = ch;
+            return big;
+        }
+
+        /** Cuánto se ve ahora el reloj (contando a todos sus padres). */
+        float shownAlpha() {
+            View a = biggest();
+            float al = 1f;
+            for (View p = a != null ? a : this; p != null; p = p.getParent() instanceof View ? (View) p.getParent() : null) {
+                al *= p.getAlpha();
+            }
+            return al;
+        }
+
+        /** Esconde el reloj sin tocar su alfa, que la lleva HyperOS. */
+        void fluidHide(boolean hide) {
+            for (ViewGroup g : groups()) g.setTransitionAlpha(hide ? 0f : 1f);
+        }
 
         ClockView(Context c, FrameLayout container) {
             super(c);
@@ -367,6 +473,25 @@ public final class LockClock {
         /** Dónde está y qué tamaño tiene cada pieza del reloj de serie. */
         private int followX, followY, followA = 255;
 
+        private final android.graphics.Matrix mine = new android.graphics.Matrix(), its = new android.graphics.Matrix();
+        private final float[] pt = new float[2];
+
+        /**
+         * Dónde está la pieza dentro de esta vista (en tmpLoc). No en pantalla: al deslizar para
+         * desbloquear, HyperOS encoge el contenedor de las dos y el cristal se movía el doble.
+         */
+        private void place(View a) {
+            mine.reset();
+            its.reset();
+            transformMatrixToGlobal(mine);
+            a.transformMatrixToGlobal(its);
+            pt[0] = pt[1] = 0f;
+            its.mapPoints(pt);
+            if (mine.invert(its)) its.mapPoints(pt);
+            tmpLoc[0] = Math.round(pt[0]);
+            tmpLoc[1] = Math.round(pt[1]);
+        }
+
         /** Transparencia de la pieza contando la de sus padres hasta el contenedor. */
         private float effectiveAlpha(View v) {
             float a = 1f;
@@ -456,33 +581,17 @@ public final class LockClock {
             }
             getLocationOnScreen(loc);
             final Bitmap mask = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);
-            Canvas mc = new Canvas(mask);
-            int drawn = 0;
-            for (View ch : stock()) {
-                ch.getLocationOnScreen(tmpLoc);
-                // getLocationOnScreen ya incluye su desplazamiento (translation); draw() no lo aplica.
-                int save = mc.save();
-                mc.translate(tmpLoc[0] - loc[0], tmpLoc[1] - loc[1]);
-                try {
-                    ch.draw(mc);                            // dibuja aunque esté escondida
-                    drawn++;
-                } catch (Throwable t) {
-                    // p. ej. una imagen HARDWARE, que no se puede pintar en una imagen normal
-                }
-                mc.restoreToCount(save);
-            }
-            if (drawn == 0) {                              // no se pudo pintar: vuelve el reloj de serie
+            if (!paintStock(mask, loc)) {                       // no se pudo pintar: vuelve el reloj de serie
                 baked = null;
                 syncStock();
                 return;
             }
             // La pieza que se seguirá: la más grande (el reloj), con su posición de ahora.
-            View big = null;
-            for (View ch : stock()) if (big == null || ch.getWidth() * ch.getHeight() > big.getWidth() * big.getHeight()) big = ch;
+            final View big = biggest();
             final View anchorNow = big;
             final int ax, ay;
             if (big != null) {
-                big.getLocationOnScreen(tmpLoc);
+                place(big);
                 ax = tmpLoc[0];
                 ay = tmpLoc[1];
             } else {
@@ -492,6 +601,7 @@ public final class LockClock {
             final float density = getResources().getDisplayMetrics().density;
             final float g = glass;
             final int gen = ++bakeGen;
+            final long minute = System.currentTimeMillis() / 60000;
             worker().post(new Runnable() {
                 @Override
                 public void run() {
@@ -508,6 +618,7 @@ public final class LockClock {
                             public void run() {
                                 if (gen != bakeGen) return;            // ya hay una más nueva en camino
                                 baked = out;
+                                bakedMinute = minute;
                                 bakedX = at[0];
                                 bakedY = at[1];
                                 anchor = anchorNow != null ? new java.lang.ref.WeakReference<>(anchorNow) : null;
@@ -516,6 +627,7 @@ public final class LockClock {
                                 followX = followY = 0;
                                 syncStock();
                                 invalidate();
+                                fluid.run();               // que vuele el cristal nuevo
                             }
                         });
                     } catch (Throwable t) {

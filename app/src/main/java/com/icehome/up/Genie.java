@@ -171,14 +171,13 @@ final class Genie {
      */
     static final int STYLE_CLASSIC = 0, STYLE_DEPTH = 3;
     /**
-     * iOS 27 (3.4.0), copia del boceto aprobado (con los ajustes del usuario: deformación 100 %,
-     * rebote 4 %, muelle de 0,26 s, sin cristal lechoso). La ventana, opaca, sigue al rectángulo de
-     * MIUI, al que se le pone el muelle del boceto ({@link Springs}; con Velocidad y Rebote encima,
-     * y el dedo al cerrar). Cada esquina va con su propio muelle ({@link Session#iosStep}): al
-     * abrir se retrasan las cercanas al icono (ese lado sale más estrecho, un genio suave); al
-     * cerrar, algo las lejanas. En la zona del centro, recta (dibujo del usuario, ver
-     * {@link #flipFor}). Sombra suave alrededor; el desenfoque del escritorio lo pone HyperOS con
-     * «texturas avanzadas». ex/ex2 = sus 4 esquinas; cup 3.
+     * iOS 26-27, medida en vídeos de iPhone. La ventana se suelta del icono: sigue el tamaño del
+     * rectángulo de MIUI (con el muelle de {@link Springs}: Velocidad y Rebote encima), pero su
+     * centro va casi en seguida al de la pantalla, es menos alta que la pantalla encogida y su
+     * contenido no se aplasta (se recorta por abajo). El lado del icono es más estrecho al
+     * principio (una copa de lados rectos); en la zona del centro, recta (ver {@link #flipFor}).
+     * Todo depende solo de cuánto ha crecido: al cerrar es lo mismo al revés. Sombra alrededor; el
+     * desenfoque del escritorio lo pone HyperOS. ex/ex2 = sus 4 esquinas; cup 3.
      */
     static final int STYLE_IOS = 10;
     /**
@@ -217,23 +216,24 @@ final class Genie {
      * </ul>
      * Lo regulan {@link #depthTaper} (cuánto más estrecha arriba) y {@link #depthBlur} (la estela).
      */
-    /**
-     * iOS: retraso de cada esquina, constante de su muelle en s: IOS_T0 + IOS_T × intensidad/2,2 ×
-     * retraso (0-1). Con la intensidad de serie es la deformación al 100 % del boceto.
-     */
-    private static final float IOS_T0 = 0.02f, IOS_T = 0.20f;
-    /** iOS: muelle de la ventana del boceto (periodo en s y amortiguación: rebote del 4 %). */
-    static final float IOS_RESPONSE = 0.26f, IOS_DAMPING = 0.96f;
-    /** iOS: avance por debajo del cual se ve el icono (se va en seguida al abrir, vuelve al final al cerrar). */
-    private static final float IOS_ICON = 0.10f;
+    /** iOS: con cuánta ventaja llega el centro al de la pantalla, y cuánto se retrasa la altura. */
+    private static final float IOS_FLY = 4.5f, IOS_TALL = 1.3f;
+    /** iOS: cuánto más estrecho es el lado del icono (con la intensidad de serie, 2,2). */
+    private static final float IOS_CUP = 0.42f;
+    /** iOS: lo que espera la ventana encima del icono de MIUI al abrir, y lo que tarda en soltarse (s). */
+    private static final float IOS_HOLD_S = 0.02f, IOS_LOOSE_S = 0.06f;
+    /** iOS: muelle de la ventana (periodo en s y amortiguación, al abrir y al cerrar: el icono se pasa un poco). */
+    static final float IOS_RESPONSE = 0.26f, IOS_DAMPING = 0.96f, IOS_CLOSE_DAMPING = 0.85f;
+    /** iOS: avance en el que el icono empieza a fundirse con la app y cuánto dura (al abrir, al cerrar algo antes). */
+    private static final float IOS_ICON = 0.06f, IOS_ICON_LEN = 0.10f, IOS_ICON_CLOSE = 0.14f;
     /** iOS: sombra alrededor de la ventana: fuerza y largo (fracción del ancho de la pantalla). */
     private static final float IOS_SHADOW = 0.3f, IOS_SHADOW_LEN = 0.061f;
     /**
      * iOS: zonas del icono (altura en la pantalla): por encima de IOS_TOP y por debajo de
-     * IOS_BOTTOM, genio suave; en medio, muy sutil (IOS_CENTER de la deformación). Cada frontera se
+     * IOS_BOTTOM, copa; en medio, recta. Cada frontera se
      * funde en IOS_BAND para que no salte.
      */
-    private static final float IOS_TOP = 0.33f, IOS_BOTTOM = 0.67f, IOS_BAND = 0.08f, IOS_CENTER = 0.25f;
+    private static final float IOS_TOP = 0.33f, IOS_BOTTOM = 0.67f, IOS_BAND = 0.08f;
     /** Avance (anchura, 0 = icono) en el que la inclinación llega a tope al salir del icono. */
     private static final float DEPTH_RISE = 0.06f;
     /** Desde este avance la hoja se endereza, y llega recta a pantalla completa. */
@@ -553,8 +553,7 @@ final class Genie {
             @Override
             public void run() {
                 if (session != s || s.lastFrameMs > at) return;
-                if (s.ownTail && SystemClock.uptimeMillis() - at < 1500) renderHandler().postDelayed(this, 16);
-                else stop("fin");
+                stop("fin");
             }
         }, GRACE_MS);
     }
@@ -708,7 +707,7 @@ final class Genie {
         if (!s.open && (s.shown || s.pwNow > CLOSE_ICON_HIDE_PW)) return 0f;
         // El genio ya es el icono. El de MIUI (encima del genio) se quita un refresco después de
         // que se vea el genio: van en transacciones distintas y nunca debe haber un fotograma vacío.
-        if (s.iconReady) return s.shown && SystemClock.elapsedRealtimeNanos() - s.shownNs > 2 * s.vsync ? 0f : 1f;
+        if (s.iconReady) return s.shown && SystemClock.elapsedRealtimeNanos() - s.shownNs > (style == STYLE_IOS ? s.vsync / 2 : 2 * s.vsync) ? 0f : 1f;
         if (s.open && s.shown && !s.shownEarly) return 0f;
         return 1f - s.layerAlpha();
     }
@@ -1032,7 +1031,9 @@ final class Genie {
         private float lampX, lampY, lampVx, lampVy, lampW;
         private long lampNs;
         private boolean lampInit;
-        private float pendingBend, pendingLift, pendingFlip;
+        private float pendingBend, pendingLift, pendingFlip, pendingFree;
+        /** iOS: 0 con el dedo (la ventana va pegada a él), 1 volando por su cuenta. */
+        private float freeNow;
         private float flipNow;
         private long flipNs;
         // Velocidad de los bordes del rectángulo de MIUI (px/s): para que el genio suelto siga
@@ -1094,13 +1095,6 @@ final class Genie {
         // Solo en el hilo de dibujo.
         private final RectF cur = new RectF(), icon = new RectF();
         private final GlRenderer.Geo geoNow = new GlRenderer.Geo();
-        /** iOS: las esquinas aún se mueven con sus muelles; el fin de MIUI espera a que lleguen. */
-        volatile boolean ownTail;
-        /** iOS: destino, posición y velocidad de cada esquina (x, y ×4). */
-        private final float[] iosTarget = new float[8], iosPos = new float[8], iosVel = new float[8];
-        /** iOS: cuánto se deforma según la zona del icono (0 en el centro, 1 arriba o abajo). */
-        private float iosZone;
-        private long iosNs;
         private long firstNs, firstPostMs, drawNs, lastDrawNs, maxGapNs;
         private int janks;
         /**
@@ -1316,6 +1310,9 @@ final class Genie {
             // Genio al derecho o al revés (iOS: su zona): con el dedo, al derecho e iOS recta (el dedo es el extremo
             // cercano, abajo); al soltar, cambia poco a poco hacia la que pide el icono.
             float flipTarget = following ? 0f : flipFor(f.hasIcon ? f.icon : iconNow, full);
+            float freeTarget = following ? 0f : 1f;
+            if (flipNs == 0) freeNow = freeTarget;
+            else freeNow += (freeTarget - freeNow) * (1f - (float) Math.exp(-(nowNs - flipNs) / 1e9f / (FLIP_S * timeScale)));
             if (flipNs == 0) flipNow = flipTarget;
             else flipNow += (flipTarget - flipNow) * (1f - (float) Math.exp(-(nowNs - flipNs) / 1e9f / (FLIP_S * timeScale)));
             flipNs = nowNs;
@@ -1352,6 +1349,7 @@ final class Genie {
                 pendingRadius = f.radius;
                 pendingDir = dirNow;
                 pendingFlip = flipNow;
+                pendingFree = freeNow;
                 // Destino de la predicción: nunca se adelanta más allá de él.
                 pendingHasGoal = open || f.hasIcon;
                 if (open) pendingGoal.set(full);
@@ -1525,7 +1523,7 @@ final class Genie {
          */
         boolean render(long frameNs) {
             if (finishing) return false;
-            float radius, dir, bend, lift, flip;
+            float radius, dir, bend, lift, flip, free;
             boolean moved, fresh;
             synchronized (lock) {
                 // MIUI lleva un rato sin muestras: ha acabado o el dedo está quieto. Se para el
@@ -1533,6 +1531,7 @@ final class Genie {
                 fresh = frameNs - sampleNs < KEEP_TICKING_PERIODS * periodNs();
                 moved = predict(frameNs, cur);
                 flip = pendingFlip;
+                free = pendingFree;
                 icon.set(pendingIcon);
                 radius = pendingRadius;
                 dir = pendingDir;
@@ -1584,6 +1583,17 @@ final class Genie {
             if (firstNs == 0) firstNs = now;
             // Entrada progresiva solo si el genio empieza sobre la ventana normal (al arrastrar).
             float ramp = startedOpen ? 1f : smooth((now - firstNs) / 1e9f / RAMP_IN_S);
+            float hold = 0f;
+            if (style == STYLE_IOS) {
+                ramp *= free;
+                if (startedOpen) {
+                    // Los primeros fotogramas, encima del icono flotante de MIUI, que tarda en quitarse
+                    // (va en otra transacción): si se soltara ya, se verían dos.
+                    float t = shown ? (SystemClock.elapsedRealtimeNanos() - shownNs) / 1e9f : 0f;
+                    ramp *= smooth((t - IOS_HOLD_S) / IOS_LOOSE_S);
+                    hold = 1f - smooth(t / (IOS_HOLD_S + IOS_LOOSE_S * 0.5f));
+                }
+            }
             if (posted == 0 && startedOpen && !fromWindow && preparedPkg != null && preparedFor(icon)
                     && GlRenderer.windowOwner() == PREPARED_CONTENT) {
                 // Al abrir una app que sigue en recientes: su última imagen desde el primer fotograma.
@@ -1606,19 +1616,16 @@ final class Genie {
             boolean blur = depthBlur > 0f && style != STYLE_IOS;
             if (blur && style == STYLE_DEPTH) drawVelocity(cur);
             shape(cur, icon, full, dir, ramp, lift, radius, bend, flip, iconReady, velNow, geoNow);
+            if (iconReady) geoNow.iconMix = Math.max(geoNow.iconMix, hold);
             if (blur && style != STYLE_DEPTH) drawVelocity(geoNow.cur);   // se usa en el siguiente fotograma
             geoNow.fade = windowSinceNs == 0 ? 1f : smooth((System.nanoTime() - windowSinceNs) / 1e9f / (CONTENT_FADE_S * timeScale));
             if (geoNow.fade < 1f) dirty = true;                  // seguir dibujando hasta acabar el fundido
-            // iOS: cada esquina con su muelle, después de shape() (que pone sus destinos).
-            // (geoNow.cup: si el estilo cambia a mitad, este fotograma aún no trae esquinas de iOS.)
-            ownTail = style == STYLE_IOS && geoNow.cup > 2.5f && iosStep(icon, full, dir);
-            if (ownTail) dirty = true;
             // Entrega temprana: al abrir, en cuanto la forma ya es la pantalla (a menos de 1,5 px) y
             // no queda fundido, vuelve la ventana real, en vivo y nítida. Antes se esperaba al
             // final del muelle de MIUI, cuya cola dura hasta 1 s, enseñando una captura vieja a
-            // media resolución. Genio e iOS (con las esquinas ya quietas); Profundidad no llega plana.
+            // media resolución. Genio e iOS; Profundidad no llega plana.
             if (startedOpen && open && dir == 0f && !following && fromWindow && geoNow.fade >= 1f
-                    && style != STYLE_DEPTH && !ownTail
+                    && style != STYLE_DEPTH && pwNow > 0.998f      // la muestra de MIUI, no la prevista
                     && Math.abs(geoNow.cur.left - full.left) < 1.5f && Math.abs(geoNow.cur.right - full.right) < 1.5f
                     && Math.abs(geoNow.cur.top - full.top) < 1.5f && Math.abs(geoNow.cur.bottom - full.bottom) < 1.5f
                     && Math.abs(geoNow.bend) < 0.5f) {
@@ -1690,61 +1697,6 @@ final class Genie {
         }
 
         /**
-         * iOS, como el boceto: cada esquina sigue a la del rectángulo de MIUI (puesta por
-         * {@link #shapeOnly} en ex/ex2) con un muelle críticamente amortiguado (sin rebote propio:
-         * el rebote es el de la ventana). Al abrir se retrasan las esquinas cercanas al icono (ese
-         * lado sale más estrecho); al cerrar, algo las lejanas. Con el dedo, casi 1:1. El muelle se
-         * resuelve exacto (x = (A + Bt)·e^(−ωt)), no paso a paso: es estable con cualquier fotograma.
-         * {@code dir}: 0 abrir, 1 cerrar, y en medio al interrumpir (se funde en DIR_BLEND_S): así el
-         * retraso de cada esquina cambia poco a poco y la forma no salta al dar la vuelta.
-         * Devuelve si alguna esquina aún no ha llegado (hay que seguir dibujando).
-         */
-        private boolean iosStep(RectF icon, RectF full, float dir) {
-            float[] t = iosTarget;
-            System.arraycopy(geoNow.ex, 0, t, 0, 4);
-            System.arraycopy(geoNow.ex2, 0, t, 4, 4);
-            long now = System.nanoTime();
-            if (iosNs == 0) {
-                // La zona se decide al empezar: con el dedo el icono se mueve y no debe cambiar.
-                iosZone = lerp(IOS_CENTER, 1f, Math.abs(flipFor(icon, full)));
-                System.arraycopy(t, 0, iosPos, 0, 8);
-                java.util.Arrays.fill(iosVel, 0f);
-                iosNs = now;
-                return true;
-            }
-            float dt = Math.min(0.05f, (now - iosNs) / 1e9f) / timeScale;
-            iosNs = now;
-            // Cercanía de cada esquina al icono (1 la más cercana, 0 la más lejana).
-            // Esquinas: 0 arriba-izq., 1 arriba-der., 2 abajo-der., 3 abajo-izq.
-            float cx = icon.centerX(), cy = icon.centerY(), lo = Float.MAX_VALUE, hi = 0f;
-            float[] dist = iosDist;
-            for (int i = 0; i < 4; i++) {
-                dist[i] = (float) Math.hypot(t[2 * i] - cx, t[2 * i + 1] - cy);
-                lo = Math.min(lo, dist[i]);
-                hi = Math.max(hi, dist[i]);
-            }
-            boolean moving = false;
-            for (int i = 0; i < 4; i++) {
-                float near = 1f - (dist[i] - lo) / Math.max(1f, hi - lo);
-                float lag = lerp(near, 0.5f * (1f - near), dir) * iosZone;
-                float w = (float) (2 * Math.PI / (IOS_T0 + IOS_T * strength / 2.2f * lag));
-                float e = (float) Math.exp(-w * dt);
-                for (int k = 2 * i; k < 2 * i + 2; k++) {
-                    float a = iosPos[k] - t[k], b = iosVel[k] + w * a;
-                    iosPos[k] = t[k] + (a + b * dt) * e;
-                    iosVel[k] = (b - w * (a + b * dt)) * e;
-                    if (Math.abs(iosPos[k] - t[k]) > 0.5f || Math.abs(iosVel[k]) > 20f) moving = true;
-                }
-            }
-            if (!moving) System.arraycopy(t, 0, iosPos, 0, 8);   // quietas: justo en su sitio
-            System.arraycopy(iosPos, 0, geoNow.ex, 0, 4);
-            System.arraycopy(iosPos, 4, geoNow.ex2, 0, 4);
-            return moving;
-        }
-
-        private final float[] iosDist = new float[4];
-
-        /**
          * Hora del fotograma para el que MIUI calculó su muelle (System.nanoTime), no la de llegada
          * del hook, que llega 5-20 ms tarde según la carga: mezclarlas hacía temblar la predicción.
          * Si el hilo no está dentro de un fotograma, la hora actual.
@@ -1756,10 +1708,13 @@ final class Genie {
             return now - t >= -1_000_000L && now - t < 50_000_000L ? Math.min(t, now) : now;
         }
 
-        /** Un borde previsto que no cruza su destino (si lo hay): se queda en él. */
+        /** Un borde previsto que no cruza su destino (si lo hay): se acerca frenando. */
         private float towards(float from, float to, float goal) {
             if (!pendingHasGoal) return to;
-            return (from - goal) * (to - goal) < 0f ? goal : to;
+            float left = goal - from, step = to - from;
+            if (left * step <= 0f) return to;
+            // Como un muelle: al acercarse frena. En línea recta llegaba antes que MIUI y volvía atrás.
+            return goal - left * (float) Math.exp(-step / left);
         }
 
         /** Este genio en el fotograma en curso (hilo de dibujo). */
@@ -2038,7 +1993,16 @@ final class Genie {
             return;
         }
         if (style == STYLE_IOS) {
-            // Las 4 esquinas, las del rectángulo de MIUI: en una sesión les da su muelle iosStep.
+            float raw = Math.max(-0.05f, Math.min(1f, (cur.width() - icon.width()) / Math.max(1f, full.width() - icon.width())));
+            // Sin tope en 0: al cerrar, el muelle se pasa y el icono «cae» un poco y vuelve.
+            float fly = (1f - (float) Math.pow(1f - raw, IOS_FLY) - raw) * ramp;
+            float dx = (full.centerX() - icon.centerX()) * fly, dy = (full.centerY() - icon.centerY()) * fly;
+            float dh = ((float) Math.pow(pw, IOS_TALL) - ph) * (full.height() - icon.height()) * ramp * 0.5f;
+            cur.set(cur.left + dx, cur.top + dy - dh, cur.right + dx, cur.bottom + dy + dh);
+            float w = cur.width();
+            // El lado del icono, más estrecho: a tope al soltarse de él y recto a media pantalla.
+            float cup = Math.min(0.7f, IOS_CUP * strength / 2.2f) * ramp * smooth(pw / 0.15f) * (1f - smooth((pw - 0.2f) / 0.5f));
+            float in0 = w * 0.5f * cup * Math.max(0f, -flip), in1 = w * 0.5f * cup * Math.max(0f, flip);
             out.cur.set(cur);
             out.icon.set(icon);
             out.pw = pw;
@@ -2046,14 +2010,15 @@ final class Genie {
             out.lead = IOS_SHADOW * smooth(pw * 3f);
             out.lag = IOS_SHADOW_LEN * full.width();
             out.cup = 3f;
-            out.radius = radius;
-            // El icono se va en seguida al abrir y vuelve en el último tramo al cerrar.
-            out.iconMix = iconReady ? 1f - smooth(pw / IOS_ICON) : 0f;
+            // Esquinas muy redondas a mitad de camino (28 % del ancho al soltarse, 25 % a media pantalla).
+            out.radius = lerp(radius, w * lerp(0.30f, 0.24f, clamp(pw * 2f)),
+                    ramp * smooth(pw / 0.12f) * (1f - smooth((pw - 0.55f) / 0.4f)));
+            out.iconMix = iconReady ? 1f - smooth((pw - IOS_ICON) / lerp(IOS_ICON_LEN, IOS_ICON_CLOSE, dir)) : 0f;
             out.splashIcon = 0f;
             out.bend = 0f;
             out.flip = 0f;
-            out.ex[0] = cur.left; out.ex[1] = cur.top; out.ex[2] = cur.right; out.ex[3] = cur.top;
-            out.ex2[0] = cur.right; out.ex2[1] = cur.bottom; out.ex2[2] = cur.left; out.ex2[3] = cur.bottom;
+            out.ex[0] = cur.left + in0; out.ex[1] = cur.top; out.ex[2] = cur.right - in0; out.ex[3] = cur.top;
+            out.ex2[0] = cur.right - in1; out.ex2[1] = cur.bottom; out.ex2[2] = cur.left + in1; out.ex2[3] = cur.bottom;
             return;
         }
         out.cup = 0f;

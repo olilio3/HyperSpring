@@ -112,12 +112,17 @@ public final class PanelChain {
     /** Centro de control (cargador de clases del plugin). */
     static void install(ClassLoader cl) {
         Class<?> c = XposedHelpers.findClassIfExists("miui.systemui.controlcenter.windowview.ControlCenterWindowViewController", cl);
-        if (c == null) return;
+        if (c == null) {
+            CcGlass.note("HyperSpring CC: apertura ColorOS sin ControlCenterWindowViewController");
+            return;
+        }
+        int opens = 0;
         for (Method m : c.getDeclaredMethods()) {
             // setBlurRatio y no setExpandProgress: en este plugin nadie llama a setExpandProgress;
             // la apertura (la de serie y la del mod iOS de Kashi) avanza con la proporción del desenfoque.
             if (!m.getName().equals("setBlurRatio") || m.getParameterTypes().length != 1
                     || m.getParameterTypes()[0] != float.class) continue;
+            opens++;
             XposedBridge.hookMethod(m, new XC_MethodHook() {
                 @Override
                 protected boolean skip(Object self) {
@@ -135,6 +140,7 @@ public final class PanelChain {
                 }
             });
         }
+        if (opens == 0) CcGlass.note("HyperSpring CC: apertura ColorOS sin setBlurRatio");
         Deopt.all(c);
         installDrag(cl);
         // El mod iOS de Kashi encoge el panel entero desde la esquina de arriba a la derecha en
@@ -508,7 +514,10 @@ public final class PanelChain {
         installSwitch(cl);
         Class<?> nssl = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout", cl);
         Class<?> sesm = XposedHelpers.findClassIfExists("com.android.systemui.shade.ShadeExpansionStateManager", cl);
-        if (nssl == null || sesm == null) return;
+        if (nssl == null || sesm == null) {
+            CcGlass.note("HyperSpring CC: apertura ColorOS en las notificaciones sin " + (nssl == null ? "la pila" : "ShadeExpansionStateManager"));
+            return;
+        }
         XposedBridge.hookAllConstructors(nssl, new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {

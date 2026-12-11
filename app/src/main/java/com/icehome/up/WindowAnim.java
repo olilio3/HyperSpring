@@ -77,7 +77,7 @@ final class WindowAnim {
         currentParams = method(impl, "getCurrentRectFParams");
         animContext = field(impl, "windowAnimContext");
         targetSet = method(ctx, "getRemoteAnimationTargetSet");
-        floatingIcons = method(ctx, "getFloatingIcons");
+        floatingIcons = floatingIcons(ctx, floating);
         firstTarget = method(set, "getFirstTarget");
         hasMultiTask = method(set, "hasMultiTask");
         targetLeash = field(target, "leash");
@@ -145,6 +145,7 @@ final class WindowAnim {
             @Override
             protected void afterHookedMethod(MethodHookParam p) throws Throwable {
                 Genie.animEnded(owner.get(p.thisObject));
+                IconPush.ended();
                 // Lo que ha costado HyperSpring en cada fotograma de MIUI (su hilo de animación).
                 if (hookFrames > 0) {
                     Log.i(String.format(java.util.Locale.ROOT, "hilo de MIUI: %d fotogramas, HyperSpring %.2f ms de media (+%.2f en transacciones), máx. %.1f ms (%s)",
@@ -461,6 +462,7 @@ final class WindowAnim {
             @Override
             protected void beforeHookedMethod(MethodHookParam p) {
                 clicked = true;
+                iconHome((View) p.args[0]);
                 // Solo se le da la vuelta al cierre si se toca el icono de la app que se cierra: con
                 // otro icono (Chrome mientras se cierra Ajustes) MIUI reabría la app que se cerraba.
                 if (tapCandidate && closingIcon((View) p.args[0])) reuseUntilMs = android.os.SystemClock.uptimeMillis() + 400;
@@ -579,7 +581,9 @@ final class WindowAnim {
         XposedHelpers.findAndHookMethod(shortcut, "onTouchEvent", android.view.MotionEvent.class, new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam p) {
-                if (!Genie.draws() || ((android.view.MotionEvent) p.args[0]).getActionMasked() != android.view.MotionEvent.ACTION_DOWN) return;
+                if (((android.view.MotionEvent) p.args[0]).getActionMasked() != android.view.MotionEvent.ACTION_DOWN) return;
+                iconHome((View) p.thisObject);
+                if (!Genie.draws()) return;
                 try {
                     View v = (View) p.thisObject;
                     String pkg = packageOfIcon(v);
@@ -739,6 +743,8 @@ final class WindowAnim {
         boolean wantShade = open && (starting || Genie.needsShade(impl));
         if (starting || wantIcon || wantShade) {
             Object icons = floatingIcons.invoke(ctx);
+            // Si esta versión del launcher da un solo icono en vez de una lista.
+            if (icons != null && !icons.getClass().isArray()) icons = new Object[]{icons};
             Object first = icons != null && Array.getLength(icons) > 0 ? Array.get(icons, 0) : null;
             if (starting) {
                 f.root = launcherSurface();
@@ -793,6 +799,15 @@ final class WindowAnim {
         } catch (Throwable e) {
             if (!pushFailed) Log.e("empujar iconos: fotograma", e);
             pushFailed = true;
+            IconPush.settle();
+        }
+    }
+
+    private static void iconHome(View v) {
+        try {
+            IconPush.home(v);
+        } catch (Throwable e) {
+            Log.e("empujar iconos: icono tocado", e);
         }
     }
 
@@ -887,6 +902,26 @@ final class WindowAnim {
 
     private static SurfaceControl surface(Object compat) throws IllegalAccessException {
         return compat == null ? null : (SurfaceControl) compatSurface.get(compat);
+    }
+
+    /** Los iconos flotantes: por su nombre o, en otras versiones (#58), por lo que devuelve. */
+    private static Method floatingIcons(Class<?> ctx, Class<?> floating) {
+        try {
+            return method(ctx, "getFloatingIcons");
+        } catch (Throwable ignored) {
+        }
+        StringBuilder names = new StringBuilder();
+        for (Method m : XposedHelpers.declaredMethods(ctx)) {
+            names.append(m.getName()).append(' ');
+            if (m.getParameterCount() != 0) continue;
+            Class<?> r = m.getReturnType();
+            if (r.isArray()) r = r.getComponentType();
+            if (!floating.isAssignableFrom(r)) continue;
+            m.setAccessible(true);
+            Log.i("genio: iconos flotantes con " + m.getName());
+            return m;
+        }
+        throw new NoSuchMethodError("iconos flotantes; métodos de WindowAnimContext: " + names);
     }
 
     static Method method(Class<?> c, String name, Class<?>... types) {

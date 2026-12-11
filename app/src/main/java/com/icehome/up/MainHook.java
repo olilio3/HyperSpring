@@ -89,6 +89,7 @@ public class MainHook {
         Log.i("funciones: genio " + onOff(Tune.on(c, "icehome_genie_on"))
                 + ", recientes " + onOff(Tune.on(c, "icehome_curtain_on"))
                 + ", pila " + onOff(Tune.on(c, "icehome_stack_on"))
+                + ", carpetas " + onOff(Tune.on(c, "icehome_folder_morph_on"))
                 + ", cristal carpetas " + onOff(Tune.on(c, "icehome_folder_glass_on"))
                 + ", menú de atajos " + onOff(Tune.on(c, "icehome_menu_on")));
         if (Tune.on(c, "icehome_genie_on")) {
@@ -148,6 +149,17 @@ public class MainHook {
             } catch (Throwable t) {
                 fxFailed.append(fxFailed.length() > 0 ? ", " : "").append("icehome_folder_glass_on");
                 XposedBridge.log("IceHome: error instalando GlassFolder");
+                XposedBridge.log(t);
+            }
+        }
+        if (Launchers.kashiFeatures(launcherPkg) && Tune.on(c, "icehome_folder_morph_on")) {
+            fxTotal++;
+            try {
+                FolderMorph.install(cl);
+                fxOk++;
+            } catch (Throwable t) {
+                fxFailed.append(fxFailed.length() > 0 ? ", " : "").append("icehome_folder_morph_on");
+                XposedBridge.log("IceHome: error instalando FolderMorph");
                 XposedBridge.log(t);
             }
         }
@@ -328,6 +340,12 @@ public class MainHook {
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("no se pudo instalar el reloj de cristal (¿otra versión de HyperOS?)", t);
             }
+            // Reloj fluido: mira su interruptor en cada desbloqueo.
+            try {
+                com.icehome.up.cc.FluidClock.install(cl);
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("no se pudo instalar el reloj fluido (¿otra versión de HyperOS?)", t);
+            }
             onAttach(new WithContext() {
                 @Override
                 public void run(android.content.Context c) {
@@ -335,6 +353,11 @@ public class MainHook {
                         com.icehome.up.telon.Squeeze.install(c);
                     } catch (Throwable t) {
                         com.icehome.up.telon.Log.e("no se pudo instalar la captura que encoge la pantalla", t);
+                    }
+                    try {
+                        com.icehome.up.cc.FluidClock.attach(c);
+                    } catch (Throwable t) {
+                        com.icehome.up.telon.Log.e("no se pudo instalar el reloj fluido", t);
                     }
                 }
             });

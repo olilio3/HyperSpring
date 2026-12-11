@@ -284,12 +284,12 @@ public final class GlassShader {
             + "  float d = (1.0 - sqrt(1.0 - x * x)) * refrAmt * fade;\n"
             + "  float2 g = gradRR(p, h, radius);\n"
             + "  if (dot(p, p) > 1e-4) g = normalize(g + depth * fade * normalize(p));\n"
-            // Por los lados que tocan el borde de la pieza no se sale del relleno (fuera es
-            // transparente y dejaba un hueco). Por el lado del nivel sí: así se curva como HyperLight.
-            + "  float2 lo = mix(float2(-1e4), float2(0.5), step(offset, float2(1.0)));\n"
-            + "  float2 hi = mix(float2(1e4), fillSize - float2(0.5), step(size - float2(1.0), offset + fillSize));\n"
-            + "  float2 q = clamp(coord + d * g, lo, hi);\n"
-            + "  return content.eval(q) * mask;\n"
+            // Hacia los lados que tocan el borde de la pieza no se desvía: fuera es transparente, y
+            // con temas que redondean el relleno también sus esquinas (salían mordidas, #55). Hacia
+            // el lado del nivel sí: así se curva como HyperLight.
+            + "  float2 lo = mix(float2(-1e4), float2(0.0), step(offset, float2(1.0)));\n"
+            + "  float2 hi = mix(float2(1e4), float2(0.0), step(size - float2(1.0), offset + fillSize));\n"
+            + "  return content.eval(coord + clamp(d * g, lo, hi)) * mask;\n"
             + "}\n";
 
     private static BitmapShader empty;
