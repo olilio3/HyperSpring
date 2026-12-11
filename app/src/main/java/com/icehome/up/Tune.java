@@ -36,6 +36,7 @@ public final class Tune {
             {"icehome_push", "Empujar iconos", 0f, 1f, 0.4f, 2, "Al abrir una app, los demás iconos se apartan suavemente de ella, a la par que la ventana; los más lejanos apenas se mueven. Al cerrarla vuelven igual, al revés. Va con cualquier estilo. 0 lo quita."},
             {"icehome_push_wave", "Iconos en ola", 0f, 1f, 0.5f, 2, "Con Empujar iconos: los iconos no se mueven todos a la vez, sino uno tras otro según lo lejos que estén de la app, como una onda, y llegan con un pequeño rebote. 0 los mueve todos a la vez, pegados a la ventana."},
             {"icehome_press_on", "Iconos que se hunden", 0f, 1f, 1f, -1, "Al pulsar un icono se hace un poco más pequeño y vuelve con un rebote al soltarlo."},
+            {"icehome_unlock_zoom", "Zoom al desbloquear", 0f, 1.5f, 0f, 2, "Al desbloquear, el escritorio entra un poco más grande y se asienta a su tamaño, todo de una pieza. 0 lo quita."},
             {"icehome_wallpaper_zoom", "Zoom del fondo", 0f, 1.5f, 1f, 2, "El fondo de pantalla se acerca al abrir una app y se aleja al volver. 0 deja el comportamiento de HyperOS."},
             {"icehome_haptic", "Vibración al llegar al icono", 0f, 1f, 0.3f, 2, "Un toque de vibración muy suave cuando la ventana entra en su icono. 0 la quita. Respeta el ajuste de vibración del sistema."},
             {"icehome_anim_speed", "Velocidad al abrir y cerrar", 0.5f, 2f, 1f, 2, "Velocidad de las animaciones de abrir y cerrar. Más de 1 es más rápida."},
@@ -101,6 +102,7 @@ public final class Tune {
         GlRenderer.wantedScale = f(c, "icehome_genie_quality") / 100f;
         Genie.autoQuality = f(c, "icehome_genie_auto") >= 0.5f;
         Genie.lightParallel = Math.round(f(c, "icehome_light_parallel"));
+        UnlockZoom.strength = f(c, "icehome_unlock_zoom");
         Springs.speed = f(c, "icehome_anim_speed");
         Springs.bounce = f(c, "icehome_anim_bounce");
         GlassFolder.quality = f(c, "icehome_folder_quality");

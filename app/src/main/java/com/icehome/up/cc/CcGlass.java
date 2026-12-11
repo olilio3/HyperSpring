@@ -1522,11 +1522,12 @@ public final class CcGlass {
             boolean vol = VolumeFx.ownWindow(host.getRootView());
             float rh = Math.min((vol ? VolumeFx.GLASS_REFR_H : Tune.refrH) * dp, Math.min(w, h) / 2f),
                     amt = (vol ? VolumeFx.GLASS_REFR : Tune.refr) * dp;
-            int[] a = new int[2], c = new int[2];
-            fill.getLocationInWindow(a);
-            host.getLocationInWindow(c);
+            // Sin las escalas de los padres (getLocationInWindow las incluye): si el panel se estaba
+            // animando, el recorte quedaba corrido y las esquinas desaparecían hasta otro cambio.
+            int ox = Math.round(layoutPos(fill, true) - layoutPos(host, true));
+            int oy = Math.round(layoutPos(fill, false) - layoutPos(host, false));
             float radius = Math.max(0f, radiusOf(host));
-            String key = w + "," + h + "," + fill.getWidth() + "," + fill.getHeight() + "," + (a[0] - c[0]) + "," + (a[1] - c[1]) + "," + rh + "," + amt + "," + radius + "," + Tune.depth;
+            String key = w + "," + h + "," + fill.getWidth() + "," + fill.getHeight() + "," + ox + "," + oy + "," + rh + "," + amt + "," + radius + "," + Tune.depth;
             if (key.equals(BENT_KEY.get(fill))) return;
             BENT_KEY.put(fill, key);
             if (rh <= 0f || amt <= 0f) {
@@ -1535,7 +1536,7 @@ public final class CcGlass {
             }
             RuntimeShader s = new RuntimeShader(GlassShader.FILL_LENS);
             s.setFloatUniform("size", w, h);
-            s.setFloatUniform("offset", a[0] - c[0], a[1] - c[1]);
+            s.setFloatUniform("offset", ox, oy);
             s.setFloatUniform("fillSize", fill.getWidth(), fill.getHeight());
             s.setFloatUniform("radius", Math.min(radius, Math.min(w, h) / 2f));
             s.setFloatUniform("refrH", rh);
@@ -1545,6 +1546,16 @@ public final class CcGlass {
         } catch (Throwable t) {
             once("lente del relleno", t);
         }
+    }
+
+    /** Posición en la ventana solo con colocación y desplazamientos, sin escalas. */
+    private static float layoutPos(View v, boolean x) {
+        float s = 0f;
+        for (View c = v; c != null; c = c.getParent() instanceof View ? (View) c.getParent() : null) {
+            s += x ? c.getX() : c.getY();
+            if (c != v) s -= x ? c.getScrollX() : c.getScrollY();
+        }
+        return s;
     }
 
     /** Piezas que no deben ser cristal (relleno de los sliders): se quita y se restaura MIUI. */

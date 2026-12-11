@@ -79,6 +79,11 @@ public final class Remote {
         Tune.reload(ctx);
         LauncherSafe.started(ctx);
         try {
+            if (ctx instanceof Application) UnlockZoom.install((Application) ctx);
+        } catch (Throwable t) {
+            Log.e("zoom al desbloquear: no se pudo instalar", t);
+        }
+        try {
             final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
             AutoPause.install(app, false, new Runnable() {
                 @Override
@@ -101,6 +106,11 @@ public final class Remote {
             }
         });
         seen(ctx, "launcher_seen");
+        try {
+            com.icehome.up.cc.FluidHome.attach(ctx);
+        } catch (Throwable t) {
+            Log.e("reloj fluido: no se pudo instalar", t);
+        }
         IntentFilter f = new IntentFilter(TUNE);
         f.addAction(RESTART_LAUNCHER);
         f.addAction(RESET_SAFE);

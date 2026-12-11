@@ -70,7 +70,9 @@ public final class VolumeFx {
     /** ¿Es esta la ventana del volumen y está encendida la barra como iPhone? */
     static boolean ownWindow(View root) {
         View r = rootRef == null ? null : rootRef.get();
-        return enabled && r != null && r == root;
+        // Solo mientras se ve la barra: el panel completo usa la misma ventana, y con la refracción
+        // fuerte de la cápsula salía con los bordes doblados (un marco doble).
+        return enabled && shown && r != null && r == root;
     }
 
     /** Lo asigna telon.Tune.reload. */
@@ -762,7 +764,10 @@ public final class VolumeFx {
         if (ex != null) showExpand(ex);                // el panel ampliado usa los puntos para cerrarse
         clipFrac = 1f;
         View pl = pillRef == null ? null : pillRef.get();
-        if (pl != null && pl.getOutlineProvider() == PILL) pl.invalidateOutline();
+        // Sin la forma ni el relleno de la barra: el panel completo se ve como el de HyperOS.
+        // entry() los vuelve a poner la próxima vez que salga la barra.
+        unround(pl);
+        unfill();
         running = false;
         Choreographer.getInstance().removeFrameCallback(FRAME);
         reset(containerRef);

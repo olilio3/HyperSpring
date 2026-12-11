@@ -78,8 +78,9 @@ final class IconPress {
     private static void release(View v) {
         if (v == null) return;
         v.removeCallbacks(SAFETY);
-        if (v.getScaleX() == 1f && v.getScaleY() == 1f) return;
+        // Antes que nada: si el hundido aún no ha movido nada, también hay que pararlo o se queda hundido.
         v.animate().cancel();
+        if (v.getScaleX() == 1f && v.getScaleY() == 1f) return;
         v.animate().scaleX(1f).scaleY(1f).setDuration(UP_MS).setInterpolator(UP).start();
     }
 

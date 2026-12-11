@@ -393,6 +393,12 @@ public class MainHook {
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("no se pudo instalar el fondo nítido del PIN", t);
             }
+            // Reloj fluido: mira su interruptor en cada desbloqueo.
+            try {
+                com.icehome.up.cc.FluidClock.install(cl);
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("no se pudo instalar el reloj fluido (¿otra versión de HyperOS?)", t);
+            }
             onAttach(new WithContext() {
                 @Override
                 public void run(android.content.Context c) {
@@ -400,6 +406,11 @@ public class MainHook {
                         com.icehome.up.telon.Squeeze.install(c);
                     } catch (Throwable t) {
                         com.icehome.up.telon.Log.e("no se pudo instalar la captura que encoge la pantalla", t);
+                    }
+                    try {
+                        com.icehome.up.cc.FluidClock.attach(c);
+                    } catch (Throwable t) {
+                        com.icehome.up.telon.Log.e("no se pudo instalar el reloj fluido", t);
                     }
                 }
             });

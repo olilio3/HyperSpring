@@ -97,7 +97,7 @@ public final class LockClock {
         return main;
     }
 
-    private static Handler worker() {
+    static Handler worker() {
         // Prioridad normal: con BACKGROUND, al arrancar y al desbloquear (sistema ocupado) el
         // cristal tardaba hasta 2 s en hacerse y el reloj no salía. Ya no se hace sin necesidad
         // (ver bake), así que no le quita CPU a nadie mientras se usa el móvil.
@@ -293,6 +293,13 @@ public final class LockClock {
                 // animación, y a los 150 ms el cristal aparece encima, ya estirado igual, mientras el
                 // de serie se desvanece: el cambio a cristal se hace a media animación, en las dos
                 // piezas a la vez.
+                if (awaitingOn) {
+                    // Apagada aún (o el primer fotograma al encender): la entrada cuenta desde aquí.
+                    if (!interactive()) return;
+                    awaitingOn = false;
+                    introAt = now;
+                    sigChangedAt = now;
+                }
                 if (introAt != 0) {
                     if (now - introAt >= INTRO_MS) {
                         introAt = 0;
@@ -387,6 +394,17 @@ public final class LockClock {
             @Override
             public void onReceive(Context c, Intent i) {
                 String a = i.getAction();
+                if (Intent.ACTION_SCREEN_OFF.equals(a) && !pieces.isEmpty()) {
+                    // Sin AOD, HyperOS no avisa con mToAod y el cristal salía en grande desde el primer
+                    // fotograma, tapando el reloj de serie que viene de la zona del AOD. Se deja ya el de
+                    // serie a la vista; la entrada empieza con el primer fotograma encendido (follow).
+                    awaitingOn = true;
+                    introAt = android.os.SystemClock.uptimeMillis();
+                    fadeAt = 0;
+                    stockFade(1f);
+                    syncStock();
+                    invalidate();
+                }
                 if (Intent.ACTION_SCREEN_ON.equals(a)) watchStart("encender");
                 if (Intent.ACTION_SCREEN_ON.equals(a) || Intent.ACTION_WALLPAPER_CHANGED.equals(a)) {
                     if (Intent.ACTION_WALLPAPER_CHANGED.equals(a)) backdrop = null;
@@ -399,8 +417,89 @@ public final class LockClock {
                 }
                 // El reloj de serie también recibe el aviso y cambia la hora: después, el molde nuevo.
                 requestBake(400);
+                if (FluidClock.enabled) {
+                    // Y las cifras del reloj fluido; otra vez con la animación de encender acabada.
+                    postDelayed(fluid, 500);
+                    postDelayed(fluid, 1300);
+                }
             }
         };
+
+        private final Runnable fluid = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    FluidClock.prepare(ClockView.this);
+                } catch (Throwable t) {
+                    com.icehome.up.telon.Log.e("reloj fluido: preparar", t);
+                }
+            }
+        };
+
+        // ---- para el reloj fluido (FluidClock)
+
+        Bitmap glassImage() {
+            return active() ? baked : null;
+        }
+
+        // Dónde está el cristal dentro de la imagen que da stockImage.
+        int glassX() {
+            return bakedX + followX;
+        }
+
+        int glassY() {
+            return bakedY + followY;
+        }
+
+        /** El reloj de serie pintado en una imagen del tamaño de esta vista; {@code at}, su esquina en pantalla. */
+        Bitmap stockImage(int[] at) {
+            if (getWidth() == 0 || getHeight() == 0) return null;
+            getLocationOnScreen(at);
+            Bitmap mask = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);
+            return paintStock(mask, at) ? mask : null;
+        }
+
+        /** Pinta el reloj de serie en {@code mask} (esquina {@code at} en pantalla). */
+        private boolean paintStock(Bitmap mask, int[] at) {
+            Canvas mc = new Canvas(mask);
+            boolean drawn = false;
+            for (View ch : stock()) {
+                ch.getLocationOnScreen(tmpLoc);
+                // getLocationOnScreen ya incluye su desplazamiento (translation); draw() no lo aplica.
+                int save = mc.save();
+                mc.translate(tmpLoc[0] - at[0], tmpLoc[1] - at[1]);
+                try {
+                    ch.draw(mc);                            // dibuja aunque esté escondida
+                    drawn = true;
+                } catch (Throwable t) {
+                    // p. ej. una imagen HARDWARE, que no se puede pintar en una imagen normal
+                }
+                mc.restoreToCount(save);
+            }
+            return drawn;
+        }
+
+        /** La pieza más grande del reloj de serie (la que se sigue). */
+        View biggest() {
+            View big = null;
+            for (View ch : stock()) if (big == null || ch.getWidth() * ch.getHeight() > big.getWidth() * big.getHeight()) big = ch;
+            return big;
+        }
+
+        /** Cuánto se ve ahora el reloj (contando a todos sus padres). */
+        float shownAlpha() {
+            View a = biggest();
+            float al = 1f;
+            for (View p = a != null ? a : this; p != null; p = p.getParent() instanceof View ? (View) p.getParent() : null) {
+                al *= p.getAlpha();
+            }
+            return al;
+        }
+
+        /** Esconde el reloj sin tocar su alfa, que la lleva HyperOS. */
+        void fluidHide(boolean hide) {
+            for (ViewGroup g : groups()) g.setTransitionAlpha(hide ? 0f : 1f);
+        }
 
         ClockView(Context c, FrameLayout container) {
             super(c);
@@ -579,6 +678,25 @@ public final class LockClock {
 
         /** Dónde está y qué tamaño tiene cada pieza del reloj de serie. */
         private int followX, followY, followA = 255;
+
+        private final android.graphics.Matrix mine = new android.graphics.Matrix(), its = new android.graphics.Matrix();
+        private final float[] pt = new float[2];
+
+        /**
+         * Dónde está la pieza dentro de esta vista (en tmpLoc). No en pantalla: al deslizar para
+         * desbloquear, HyperOS encoge el contenedor de las dos y el cristal se movía el doble.
+         */
+        private void place(View a) {
+            mine.reset();
+            its.reset();
+            transformMatrixToGlobal(mine);
+            a.transformMatrixToGlobal(its);
+            pt[0] = pt[1] = 0f;
+            its.mapPoints(pt);
+            if (mine.invert(its)) its.mapPoints(pt);
+            tmpLoc[0] = Math.round(pt[0]);
+            tmpLoc[1] = Math.round(pt[1]);
+        }
 
         /** Transparencia de la pieza contando la de sus padres hasta el contenedor. */
         private float effectiveAlpha(View v) {
@@ -913,6 +1031,18 @@ public final class LockClock {
             return h;
         }
 
+        /** Apagada la pantalla: la entrada al encender espera a que se encienda (ver ticks). */
+        private boolean awaitingOn;
+
+        private boolean interactive() {
+            try {
+                android.os.PowerManager pm = getContext().getSystemService(android.os.PowerManager.class);
+                return pm == null || pm.isInteractive();
+            } catch (Throwable t) {
+                return true;
+            }
+        }
+
         private boolean keyguardLocked() {
             try {
                 android.app.KeyguardManager km = getContext().getSystemService(android.app.KeyguardManager.class);
@@ -993,8 +1123,7 @@ public final class LockClock {
                 return;
             }
             // La pieza que se seguirá: la más grande (el reloj), con su posición de ahora.
-            View big = null;
-            for (View ch : stock()) if (big == null || ch.getWidth() * ch.getHeight() > big.getWidth() * big.getHeight()) big = ch;
+            final View big = biggest();
             final View anchorNow = big;
             final int ax, ay;
             if (big != null) {
@@ -1053,8 +1182,15 @@ public final class LockClock {
                                 anchorX = ax;
                                 anchorY = ay;
                                 followX = followY = 0;
+                                // Llega con el reloj de serie a la vista (encendido con la hora cambiada):
+                                // se funde en cristal como en la entrada, en vez de cambiarse de golpe.
+                                if (hidden.isEmpty() && isShown() && active() && introAt == 0 && fadeAt == 0) {
+                                    fadeAt = android.os.SystemClock.uptimeMillis();
+                                    postInvalidateOnAnimation();
+                                }
                                 syncStock();
                                 invalidate();
+                                fluid.run();               // que vuele el cristal nuevo
                             }
                         });
                     } catch (Throwable t) {

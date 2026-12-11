@@ -46,6 +46,7 @@ public final class Tune {
             {"telon_notif_glass", "Cristal en las notificaciones flotantes", 0f, 1f, 1f, -1, "La notificación flotante es de cristal, como en iOS 27: se ve lo de detrás desenfocado, con un borde de luz. Solo la flotante; en el panel se queda como siempre."},
             {"telon_notif_tint", "Velo del cristal de las notificaciones", 0f, 1f, 0.35f, 2, "Capa clara (u oscura en modo oscuro) sobre el cristal para que el texto se lea. 0 deja el cristal más transparente."},
             {"#", "Reloj de bloqueo"},
+            {"telon_lockclock_fluid", "Reloj fluido", 0f, 1f, 0f, -1, "Al desbloquear, las cifras del reloj de bloqueo vuelan y se convierten en las del widget de reloj del escritorio, como en ColorOS 17. Hace falta un widget de reloj digital, sin fondo, en la página que se vea al desbloquear; si no lo hay, el desbloqueo es el de siempre."},
             {"telon_lockclock_on", "Reloj de cristal en el bloqueo", 0f, 1f, 0f, -1, "El reloj que tengas en la pantalla de bloqueo (cualquier estilo del editor de HyperOS) pasa a ser de cristal líquido, como en iOS 26 y HyperOS 4: las cifras doblan el fondo en el borde y brillan en el borde. En el AOD se queda el de siempre."},
             {"telon_lockclock_glass", "Luz del borde", 0f, 1.5f, 1f, 2, "La línea de luz fina del borde (con el color del fondo) y la sombra finita de los bordes de la izquierda. 0 la quita."},
             {"telon_lockclock_edge", "Ancho de la refracción", 0.3f, 12f, 8f, 1, "Cuántos dp desde el borde hacia dentro dobla el fondo. Como mucho, medio trazo: el centro queda sin desviar."},
@@ -134,6 +135,7 @@ public final class Tune {
         com.icehome.up.cc.VolumeFx.size = f(c, "telon_volume_size");
         com.icehome.up.cc.VolumeFx.hideButtons = f(c, "telon_volume_hide_buttons") >= 0.5f;
         com.icehome.up.cc.PinGlass.retune();   // el cristal de las teclas se recrea con los ajustes nuevos
+        com.icehome.up.cc.FluidClock.enabled = !paused && f(c, "telon_lockclock_fluid") >= 0.5f;
         com.icehome.up.cc.LockClock.glass = f(c, "telon_lockclock_glass");
         com.icehome.up.cc.LockClock.edge = f(c, "telon_lockclock_edge");
         com.icehome.up.cc.LockClock.refr = f(c, "telon_lockclock_refr");

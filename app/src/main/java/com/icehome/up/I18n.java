@@ -132,6 +132,8 @@ final class I18n {
                 "While the window grows out of the icon, the app is captured again so you see it move (loading, videos, animations). Off uses a still capture: less GPU work, but the image stays frozen until the end.");
         i("icehome_press_on", "Icons sink when pressed",
                 "Pressing an icon shrinks it a little and it bounces back when released.");
+        i("icehome_unlock_zoom", "Unlock zoom",
+                "When you unlock, the home screen comes in slightly larger and settles to its size, all in one piece. 0 turns it off.");
         i("icehome_wallpaper_zoom", "Wallpaper zoom",
                 "The wallpaper zooms in when an app opens and out when you go back. 0 keeps the HyperOS behaviour.");
         i("icehome_haptic", "Haptic when landing on the icon",
@@ -203,6 +205,8 @@ final class I18n {
         i("telon_notif_speed", "Speed", "1 = like iOS 27. Higher is faster.");
         i("telon_notif_blur", "Blur",
                 "The notification starts blurred and sharpens as it grows. 0 turns it off (lighter).");
+        i("telon_lockclock_fluid", "Fluid clock",
+                "When you unlock, the lock screen clock digits fly and turn into those of the clock widget on your home screen, like ColorOS 17. It needs a digital clock widget, without a background, on the page you see when unlocking; without one, unlocking looks as usual.");
         i("telon_lockclock_on", "Glass clock on the lock screen",
                 "Your lock screen clock (any style from the HyperOS editor) becomes liquid glass, like iOS 26 and HyperOS 4: the digits bend the wallpaper at the edge and shine on the rim. AOD keeps the usual one.");
         i("telon_lockclock_glass", "Rim light", "The thin light line on the edge (in the wallpaper's colour) and the faint shade on left edges. 0 removes it.");

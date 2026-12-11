@@ -263,10 +263,10 @@ final class Genie {
     // iOS 26: medidas del vídeo (Calendario y Archivos arriba, Atajos en el centro, Safari y
     // Ajustes en el dock), en fracción del ancho de la ventana salvo que se diga otra cosa.
     /** Muelles (periodo en s y amortiguación): abrir con un rebote de ~1 %, cerrar sin rebote. */
-    static final float IOS26_OPEN_RESPONSE = 0.31f, IOS26_OPEN_DAMPING = 0.82f;
+    static final float IOS26_OPEN_RESPONSE = 0.31f, IOS26_OPEN_DAMPING = 1f;   // sin rebote: con él la forma no llegaba a la pantalla y no se devolvía la app en vivo (seguía ~1 s una captura)
     static final float IOS26_CLOSE_RESPONSE = 0.27f, IOS26_CLOSE_DAMPING = 1f;
     /** Radio de las esquinas al salir del icono, y lo que se añade a mitad de camino (llega a ~0,4). */
-    private static final float IOS26_R_ICON = 0.225f, IOS26_R_BULGE = 0.22f;
+    private static final float IOS26_R_ICON = 0.225f, IOS26_R_BULGE = 0.06f;   // vídeo: esquinas ~0,28 del ancho a mitad (0,22 daba una gota)
     /**
      * Lado del icono: hasta un 18 % más estrecho y desplazado hacia él hasta un 10 % (con el icono
      * en un borde de la pantalla; menos cuanto más centrado). En el vídeo era un 10 % y un 5,5 %; el
@@ -274,7 +274,7 @@ final class Genie {
      * y luego se van apagando hasta la pantalla completa; al salir del icono entran en
      * IOS26_SHAPE_IN. Mientras se ve el icono, nada (el icono no se deforma).
      */
-    private static final float IOS26_TAPER = 0.18f, IOS26_SKEW = 0.10f;
+    private static final float IOS26_TAPER = 0.10f, IOS26_SKEW = 0.055f;   // las del vídeo (con 0,18/0,10 parecía una gota)
     private static final float IOS26_SHAPE_END = 0.45f, IOS26_SHAPE_IN = 0.1f;
     /**
      * Fundido del icono a la app (avance): al abrir, el icono crece entero hasta 0,15 (~1,8 veces
@@ -840,6 +840,39 @@ final class Genie {
      * para que al abrir la app el primer fotograma del genio salga sin esperas. {@code d} es una
      * copia propia; {@code screen}, dónde está el icono en pantalla.
      */
+    /**
+     * Pinta el icono en la textura. Si es de cristal (casi transparente) y el estilo es iOS, le pone
+     * debajo una base de cristal clara: al fundirse con él, la ventana se volvía transparente a
+     * media vuelta y asomaba un cuadrado oscuro; así encoge hasta su sitio como una pieza de cristal.
+     */
+    private static void paintIcon(Drawable d, Bitmap b, RectF screen) {
+        d.setBounds(0, 0, ICON_TEXTURE, ICON_TEXTURE);
+        Canvas cv = new Canvas(b);
+        d.draw(cv);
+        if (!ios(style) || meanAlpha(b) >= 0.6f) return;
+        // Opaca: translúcida dejaba ver la app por debajo (un cuadrado gris con la app dentro al
+        // cerrar). Del color del fondo que hay detrás del icono, aclarado como el cristal.
+        int wc = GlassFolder.wallColorUnder(screen, lastW, lastH);
+        if (wc == 0) wc = 0xFF9A93B0;                              // sin fondo leído: un gris lila
+        android.graphics.Paint glass = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        glass.setColor(android.graphics.Color.rgb(
+                ((wc >> 16) & 0xFF) * 7 / 10 + 77, ((wc >> 8) & 0xFF) * 7 / 10 + 77, (wc & 0xFF) * 7 / 10 + 77));
+        glass.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OVER));
+        float rr = ICON_TEXTURE * IOS26_R_ICON;
+        cv.drawRoundRect(0, 0, ICON_TEXTURE, ICON_TEXTURE, rr, rr, glass);
+    }
+
+    /** Opacidad media del icono (0-1), mirando una rejilla de 16×16 puntos. */
+    private static float meanAlpha(Bitmap b) {
+        int sum = 0;
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 16; x++) {
+                sum += b.getPixel((x * 2 + 1) * b.getWidth() / 32, (y * 2 + 1) * b.getHeight() / 32) >>> 24;
+            }
+        }
+        return sum / (255f * 256);
+    }
+
     static void prepareIcon(final Drawable d, final RectF screen, final String pkg) {
         if (!enabled || d == null || screen.isEmpty()) return;
         renderHandler().post(new Runnable() {
@@ -853,8 +886,7 @@ final class Genie {
                     GlRenderer.warm(root, lastW, lastH);
                     if (!GlRenderer.warmed) return;
                     Bitmap b = Bitmap.createBitmap(ICON_TEXTURE, ICON_TEXTURE, Bitmap.Config.ARGB_8888);
-                    d.setBounds(0, 0, ICON_TEXTURE, ICON_TEXTURE);
-                    d.draw(new Canvas(b));
+                    paintIcon(d, b, screen);
                     GlRenderer.uploadIcon(b, PREPARED_ICON);
                     b.recycle();
                     preparedPkg = null;
@@ -1728,6 +1760,9 @@ final class Genie {
                     && ios26Tail(cur, icon, full)) {
                 dirty = true;
             }
+            // iOS 26: cuánto ha llegado ya la app (0 = aún no ha pintado nada). Ver ios26().
+            ios26ContentIn = !startedOpen || !open ? 1f : !fromWindow ? 0f : windowSinceNs == 0 ? 1f
+                    : smooth((System.nanoTime() - windowSinceNs) / 1e9f / (CONTENT_FADE_S * timeScale));
             shape(cur, icon, full, dir, ramp, lift, radius, bend, flip, finger, iconReady, velNow, geoNow);
             if (blur && style != STYLE_DEPTH) drawVelocity(geoNow.cur);   // se usa en el siguiente fotograma
             geoNow.fade = windowSinceNs == 0 ? 1f : smooth((System.nanoTime() - windowSinceNs) / 1e9f / (CONTENT_FADE_S * timeScale));
@@ -1963,8 +1998,7 @@ final class Genie {
             try {
                 Bitmap b = Bitmap.createBitmap(ICON_TEXTURE, ICON_TEXTURE, Bitmap.Config.ARGB_8888);
                 Drawable d = iconDrawable;
-                d.setBounds(0, 0, ICON_TEXTURE, ICON_TEXTURE);
-                d.draw(new Canvas(b));
+                paintIcon(d, b, icon);
                 GlRenderer.uploadIcon(b, this);
                 iconColor = accent(b);                       // antes de reciclarlo
                 b.recycle();
@@ -2266,6 +2300,9 @@ final class Genie {
      * camino de las 4 esquinas del shader (cup 3, como iOS 27), pero sin muelles en las esquinas:
      * la forma sale directamente del avance, como en el vídeo.
      */
+    /** iOS 26: cuánto ha llegado la app al abrir (0-1); lo pone el hilo de dibujo antes de shape(). */
+    private static float ios26ContentIn = 1f;
+
     private static void ios26(RectF cur, RectF icon, RectF full, float dir, float ramp, float radius, float flip,
                               float finger, boolean iconReady, float pw, GlRenderer.Geo out) {
         float w = Math.max(1f, cur.width()), cx = cur.centerX();
@@ -2276,6 +2313,10 @@ final class Genie {
         float start = lerp(IOS26_MIX_OPEN_START, IOS26_MIX_CLOSE_START, dir);
         float end = lerp(IOS26_MIX_OPEN_END, IOS26_MIX_CLOSE_END, dir);
         float mix = iconReady ? 1f - smooth((pw - start) / (end - start)) : 0f;
+        // La app aún no ha pintado nada (arranque en frío): en vez de una forma negra, el icono sigue
+        // creciendo en su sitio, como la primera fase de iOS, y se funde con la app al llegar. Si
+        // tarda mucho (más de media pantalla), la forma ya va con el color de la app.
+        if (iconReady) mix = Math.max(mix, (1f - ios26ContentIn) * (1f - smooth((pw - 0.45f) / 0.3f)));
         // Mientras se ve el icono, la forma es cuadrada, como el icono en el shader: si fuera más
         // alta, debajo del icono asomaba la app (con tema oscuro, una mancha negra redonda).
         float h = w * lerp(lerp(aIcon, aFull, pw), 1f, mix);

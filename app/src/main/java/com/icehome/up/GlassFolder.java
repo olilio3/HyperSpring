@@ -659,6 +659,11 @@ final class GlassFolder {
                     if (wall == null || h == null || !h.isAttachedToWindow()) return true;
                     h.getLocationOnScreen(loc);
                     float[] sc = chainScale(h, preSc);
+                    // Iconos: durante el genio o el zoom del escritorio (abrir y cerrar apps) cada
+                    // icono rehacía su cristal en cada fotograma, ~25 sombreadores a la vez, y el
+                    // escritorio iba a tirones. Se quedan con el que tenían (se escalan con el icono)
+                    // y se rehace una vez al acabar: lastLoc no se toca, así se nota el cambio.
+                    if (bodyOnly && (Genie.active() || Math.abs(sc[0] - 1f) > 0.002f || Math.abs(sc[1] - 1f) > 0.002f)) return true;
                     if (loc[0] != lastLoc[0] || loc[1] != lastLoc[1] || sc[0] != lastSx || sc[1] != lastSy) {
                         invalidateSelf();
                         // Se apunta ya: si no llega a dibujarse, se pedía otro fotograma sin parar.
@@ -953,6 +958,34 @@ final class GlassFolder {
         @Override
         public int getOpacity() {
             return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /**
+     * Color medio del fondo de pantalla bajo {@code r} (en px de una pantalla {@code sw}×{@code sh}),
+     * o 0 si aún no hay fondo. Lo usa el genio para pintar los iconos de cristal como se ven.
+     */
+    static int wallColorUnder(android.graphics.RectF r, float sw, float sh) {
+        android.graphics.Bitmap bmp = wallSharp != null ? wallSharp : wall;
+        if (bmp == null || sw <= 0f || sh <= 0f || r.isEmpty()) return 0;
+        try {
+            float bw = bmp.getWidth(), bh = bmp.getHeight();
+            float s = Math.max(sw / bw, sh / bh);                 // el fondo cubre la pantalla
+            float left = (bw * s - sw) * wallOffsetX, top = (bh * s - sh) * wallOffsetY;
+            long cr = 0, cg = 0, cb = 0;
+            for (int j = 0; j < 4; j++) {
+                for (int i = 0; i < 4; i++) {
+                    float x = (r.left + r.width() * (i + 0.5f) / 4f + left) / s;
+                    float y = (r.top + r.height() * (j + 0.5f) / 4f + top) / s;
+                    int c = bmp.getPixel(Math.max(0, Math.min((int) bw - 1, (int) x)), Math.max(0, Math.min((int) bh - 1, (int) y)));
+                    cr += (c >> 16) & 0xFF;
+                    cg += (c >> 8) & 0xFF;
+                    cb += c & 0xFF;
+                }
+            }
+            return 0xFF000000 | (int) (cr / 16) << 16 | (int) (cg / 16) << 8 | (int) (cb / 16);
+        } catch (Throwable t) {                                   // p. ej. una imagen HARDWARE
+            return 0;
         }
     }
 

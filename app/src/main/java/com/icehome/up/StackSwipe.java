@@ -34,14 +34,13 @@ import com.icehome.up.xp.XposedHelpers;
  * cada una más pequeña, transparente y desenfocada. Cada tarjeta tiene su propio contorno
  * redondeado y ningún contenedor recorta, así la baraja se ve también en reposo.
  *
- * ARRASTRE LIBRE en cualquier dirección: la tarjeta sigue al dedo 1:1 (goma logarítmica
- * pasado el radio), con escala, inclinación y estiramiento según distancia y velocidad.
- * Hacia abajo es más agresivo (ver DOWN_*): sigue más al dedo, cambia antes y sale con rebote.
+ * ARRASTRE VERTICAL, como HyperOS 4: la tarjeta sigue al dedo (con goma al final) y se encoge
+ * un poco; la de detrás se va adelantando.
  *
- * AL SOLTAR, física por fotograma que conserva la velocidad del dedo:
- *  - si supera el 50 % del radio o hay fling hacia fuera, la tarjeta sigue su inercia, hace un
- *    arco, pasa por detrás cuando ya vuelve y acaba en el último nivel de la baraja;
- *  - si no, vuelve a su sitio con sobreimpulso.
+ * AL SOLTAR, un solo muelle (progreso 0→1) mueve todo a la par:
+ *  - si pasa del 22 % de la altura o hay un tirón, la de delante sigue su camino media altura
+ *    mientras se desenfoca y desaparece, y la de detrás crece hasta su sitio;
+ *  - si no, vuelve a su sitio sin rebote marcado.
  *
  * Flujo de Kashi: touch() -> layoutPages(dy) -> render(...); al soltar -> release(dy, vy).
  * Sustituimos layoutPages y release y, tras render(), aplicamos nuestras transformaciones.
@@ -49,46 +48,29 @@ import com.icehome.up.xp.XposedHelpers;
 final class StackSwipe {
 
     // ---------------------------------------------------------------- ajustes
-    // Arrastre
-    static final float RADIUS_DP = 120f;          // radio antes de la goma
-    static final float RUBBER_K = 0.35f;          // fuerza de la goma logarítmica (× radio)
-    static final float DRAG_SCALE = 0.95f;        // escala al arrastrar
-    static final float TILT_MAX = 6f;             // inclinación máxima (grados)
-    static final float TILT_PER_1000DP = 3.5f;    // grados por 1000 dp/s de velocidad horizontal
-    static final float STRETCH_MAX = 0.12f;       // estiramiento por distancia (más allá del radio)
-    static final float STRETCH_SOFT = 0.9f;
-    static final float STRETCH_SQUASH = 0.5f;     // la otra dirección se estrecha la mitad
-    static final float VEL_STRETCH = 0.06f;       // estiramiento por velocidad…
-    static final float VEL_STRETCH_DP = 4000f;    // …máximo a esta velocidad (dp/s)
-    static final float REVEAL_WHILE_DRAG = 0.35f; // cuánto avanza la baraja al arrastrar
-    static final float COMMIT_REVEAL_BOOST = 0.15f;
+    // Arrastre (solo vertical)
+    static final float RADIUS_DP = 72f;           // hasta aquí sigue al dedo; luego, goma
+    static final float RUBBER_K = 0.6f;           // fuerza de la goma logarítmica (× radio)
+    static final float FOLLOW = 0.9f;             // la tarjeta se mueve un poco menos que el dedo
+    static final float DRAG_SCALE = 0.96f;        // escala al arrastrar
+    static final float REVEAL_WHILE_DRAG = 0.35f; // cuánto se adelanta la de detrás al arrastrar
+    static final float COMMIT_REVEAL_BOOST = 0.12f;
     static final float PARALLAX = 0.08f;          // las de detrás siguen al dedo (÷ nivel)
     // Decisión al soltar
-    static final float COMMIT_FRACTION = 0.5f;    // 50 % del radio
-    static final float FLING_DP = 900f;           // dp/s
-    // Arrastre HACIA ABAJO (bajar la tarjeta de delante para cambiar de widget). Antes igual que
-    // los demás sentidos (1:1, 50 % del radio, fling 900 dp/s, amortiguación 0,70); ahora:
-    static final float DOWN_GAIN = 1.3f;          // la tarjeta baja 1,3x lo que baja el dedo: va por delante y se siente agarrada
-    static final float DOWN_COMMIT_FRACTION = 0.35f; // cambia con ~42 dp de tarjeta (~32 dp de dedo) en vez de 60
-    static final float DOWN_FLING_DP = 600f;      // un tirón corto hacia abajo ya basta (antes 900)
-    static final float DOWN_BOOST = 1.35f;        // al soltar, la velocidad hacia abajo se multiplica: más inercia
-    static final float DOWN_THROW_MIN_DP = 2200f; // impulso mínimo hacia abajo (antes 1400): vuela aunque se suelte despacio
-    static final float DOWN_THROW_DAMPING = 0.58f;// menos amortiguación: rebote más marcado al caer detrás (antes 0,70)
-    // Física al soltar
-    static final float THROW_RESPONSE = 0.46f, THROW_DAMPING = 0.70f;   // arco + micro-rebote ≈ 5 dp
-    static final float RETURN_RESPONSE = 0.36f, RETURN_DAMPING = 0.66f; // vuelta con sobreimpulso
-    static final float SCALE_RESPONSE = 0.40f, SCALE_DAMPING = 0.80f;
-    static final float REVEAL_RESPONSE = 0.38f, REVEAL_DAMPING = 0.72f;
-    static final float THROW_MIN_DP = 1400f;      // impulso mínimo hacia fuera si se suelta sin velocidad
-    static final float SWAP_MIN_S = 0.12f, SWAP_MAX_S = 0.35f;
-    static final float FADE_S = 0.28f;
+    static final float COMMIT_FRACTION = 0.22f;   // de la altura del widget
+    static final float FLING_DP = 600f;           // dp/s en el sentido del arrastre
+    // Cambio (2026-12-03, copiado del vídeo de HyperOS 4): suave, sin lanzar ni inclinar.
+    static final float SWAP_TRAVEL = 0.5f;        // recorrido de la que se va (× altura)
+    static final float SWAP_SCALE = 0.92f;        // y se encoge un poco mientras se desvanece
+    static final float SWAP_RESPONSE = 0.42f, SWAP_DAMPING = 0.92f;
+    static final float RETURN_RESPONSE = 0.40f, RETURN_DAMPING = 0.86f;
     static final float SEND_BLUR_DP = 12f;
     // Baraja
     static final int DECK_VISIBLE = 2;
     static final float DECK_DX_DP = 8f, DECK_DY_DP = 10f;   // por nivel: derecha y arriba
     static final float DECK_SCALE = 0.03f, DECK_ALPHA = 0.18f, DECK_BLUR_DP = 7f;
     static final float DECK_SPREAD = 0.5f;        // cuánto se abre al tocar
-    static final float SPREAD_RESPONSE = 0.30f, SPREAD_DAMPING = 0.80f;
+    static final float SPREAD_RESPONSE = 0.40f, SPREAD_DAMPING = 0.86f;
     static final long SPREAD_DELAY_MS = 60;
 
     // ------------------------------------------------------------ reflexión
@@ -219,7 +201,7 @@ final class StackSwipe {
                 }
             }
         });
-        XposedBridge.log("IceHome: pila de widgets HyperOS 4 (v11) activa");
+        XposedBridge.log("IceHome: pila de widgets HyperOS 4 (v13, vertical) activa");
     }
 
     // ------------------------------------------------------------- arrastre
@@ -238,20 +220,17 @@ final class StackSwipe {
         }
         List<Integer> pages = pages(layer);
         int n = pages.size();
+        float h = Math.max(1f, layer.getHeight());
         float R = dp(layer, RADIUS_DP);
-        float rawDx = st.rawDx;
-
-        if (dy > 0f) dy *= DOWN_GAIN;
-        rubber(st, rawDx, dy, R);
-        float mm = (float) Math.hypot(st.dx, st.dy);
-        float k = clamp01(mm / R);
-        st.scale = lerp(1f, DRAG_SCALE, k);
-        float mRaw = (float) Math.hypot(rawDx, dy);
-        float aDisp = mRaw > R ? STRETCH_MAX * (1f - (float) Math.exp(-(mRaw - R) / (R * STRETCH_SOFT))) : 0f;
-        stretch(st, layer, aDisp, rawDx, dy, st.curVx, st.curVy);
+        rubber(st, 0f, dy * FOLLOW, R);
+        float ady = Math.abs(st.dy);
+        float k = clamp01(ady / (h * 0.5f));
+        st.scale = lerp(1f, DRAG_SCALE, clamp01(ady / R));
+        st.stx = st.sty = 1f;
+        st.tilt = 0f;
         st.alpha = 1f;
         st.blur = 0f;
-        boolean beyond = mm >= (dy > Math.abs(rawDx) ? DOWN_COMMIT_FRACTION : COMMIT_FRACTION) * R;
+        boolean beyond = ady >= COMMIT_FRACTION * h;
         if (beyond && !st.beyond) layer.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         st.beyond = beyond;
         float targetReveal = REVEAL_WHILE_DRAG * k + (beyond ? COMMIT_REVEAL_BOOST : 0f);
@@ -276,31 +255,6 @@ final class StackSwipe {
         }
         st.dx = x * f;
         st.dy = y * f;
-    }
-
-    /** Estirar y aplastar: a = max(por distancia, por velocidad), en la dirección del movimiento. */
-    static void stretch(St st, View v, float aDisp, float dirX, float dirY, float vx, float vy) {
-        float dens = v.getResources().getDisplayMetrics().density;
-        float sp = (float) Math.hypot(vx, vy) / dens;
-        float aVel = VEL_STRETCH * Math.min(1f, sp / VEL_STRETCH_DP);
-        float a, ux, uy;
-        if (aVel > aDisp && sp > 1f) {
-            float m = (float) Math.hypot(vx, vy);
-            a = aVel;
-            ux = Math.abs(vx) / m;
-            uy = Math.abs(vy) / m;
-        } else {
-            float m = (float) Math.hypot(dirX, dirY);
-            if (m < 1e-3f || aDisp <= 0f) {
-                st.stx = st.sty = 1f;
-                return;
-            }
-            a = aDisp;
-            ux = Math.abs(dirX) / m;
-            uy = Math.abs(dirY) / m;
-        }
-        st.stx = 1f + a * (ux - STRETCH_SQUASH * uy);
-        st.sty = 1f + a * (uy - STRETCH_SQUASH * ux);
     }
 
     // ---------------------------------------------------------------- dibujo
@@ -589,42 +543,11 @@ final class StackSwipe {
             st.downRawX = e.getRawX();
             st.downRawY = e.getRawY();
         }
-        // Arrastre en cualquier dirección: si empieza en horizontal, lo tomamos nosotros
-        // antes de que Kashi se lo pase al escritorio.
-        if (a == MotionEvent.ACTION_MOVE && fTracking.getBoolean(layer) && !fDragging.getBoolean(layer)) {
-            float ddx = e.getRawX() - st.downRawX, ddy = e.getRawY() - st.downRawY;
-            List<Integer> pages = pages(layer);
-            if (pages != null && pages.size() >= 2 && Math.abs(ddx) > fSlop.getInt(layer) && Math.abs(ddx) >= Math.abs(ddy)) {
-                st.anchorX = st.downRawX;
-                fDragging.setBoolean(layer, true);
-                fDownY.setFloat(layer, e.getY() - ddy);
-                try {
-                    mCancelChildren.invoke(layer, e);
-                    mShowDots.invoke(layer);
-                } catch (Throwable ignored) {
-                }
-                ViewParent vp = layer.getParent();
-                if (vp != null) vp.requestDisallowInterceptTouchEvent(true);
-            }
-        }
         if (st.vt != null) {
             MotionEvent raw = MotionEvent.obtain(e);
             raw.setLocation(e.getRawX(), e.getRawY());
             st.vt.addMovement(raw);
             raw.recycle();
-        }
-        if (!fDragging.getBoolean(layer)) {
-            st.anchorX = e.getRawX();
-        } else {
-            st.rawDx = e.getRawX() - st.anchorX;
-            if (a == MotionEvent.ACTION_MOVE && st.vt != null) {
-                st.vt.computeCurrentVelocity(1000);
-                float vx = st.vt.getXVelocity(), vy = st.vt.getYVelocity();
-                st.curVx += (vx - st.curVx) * 0.5f;
-                st.curVy += (vy - st.curVy) * 0.5f;
-                float target = Math.max(-TILT_MAX, Math.min(TILT_MAX, vx / dp(layer, 1000f) * TILT_PER_1000DP));
-                st.tilt += (target - st.tilt) * 0.35f;
-            }
         }
     }
 
@@ -706,55 +629,41 @@ final class StackSwipe {
         int n = pages.size();
         int cur = fCur.getInt(layer);
         int nb = next(cur, n);
-        float vx = 0f, vy = 0f;
+        float vy = 0f;
         if (st.vt != null) {
             st.vt.computeCurrentVelocity(1000);
-            vx = st.vt.getXVelocity();
             vy = st.vt.getYVelocity();
         }
-        float R = dp(layer, RADIUS_DP);
-        float m0 = (float) Math.hypot(st.dx, st.dy);
-        boolean down = st.dy > Math.abs(st.dx);   // hacia abajo de verdad, no un lateral que cae un poco
-        if (down && vy > 0f) vy *= DOWN_BOOST;   // más inercia al soltar hacia abajo
-        boolean outward = m0 < 1f || (vx * st.dx + vy * st.dy) > 0f;
-        boolean fling = Math.hypot(vx, vy) > dp(layer, down ? DOWN_FLING_DP : FLING_DP) && outward;
-        boolean commit = nb >= 0 && (m0 >= (down ? DOWN_COMMIT_FRACTION : COMMIT_FRACTION) * R || fling);
+        float h = Math.max(1f, layer.getHeight());
+        float dir = st.dy != 0f ? Math.signum(st.dy) : Math.signum(vy);
+        boolean fling = Math.abs(vy) > dp(layer, FLING_DP) && vy * dir > 0f;
+        boolean commit = nb >= 0 && dir != 0f && (Math.abs(st.dy) >= COMMIT_FRACTION * h || fling);
 
         ValueAnimator old = (ValueAnimator) fSettle.get(layer);
         if (old != null) old.cancel();
-        physics(layer, pages, cur, nb, commit, vx, vy);
+        physics(layer, pages, cur, nb, commit, dir, vy);
         mHideDotsLater.invoke(layer);
     }
 
     /**
-     * Física por fotograma (muelles 2D, de escala y de la baraja) que conserva la velocidad
-     * del dedo. Inclinación y estiramiento salen de la velocidad real de la tarjeta.
+     * Un solo muelle de progreso (0→1) que arranca con la velocidad del dedo. Con cambio: la de
+     * delante sigue media altura, se encoge, se desenfoca y desaparece; la de detrás crece a su
+     * sitio. Sin cambio: todo vuelve a reposo.
      */
     private static void physics(final View layer, final List<Integer> pages, final int cur, final int nb,
-                                final boolean commit, float vx, float vy) {
+                                final boolean commit, float dir, float vy) {
         final St st = st(layer);
         final float dens = layer.getResources().getDisplayMetrics().density;
-        final int dEnd = Math.min(pages.size() - 1, DECK_VISIBLE + 1);
-        final float[] endPose = pose(layer, dEnd, 1f);
-        final float tx = commit ? endPose[0] : 0f, ty = commit ? endPose[1] : 0f;
-        final float ts = commit ? endPose[2] : 1f, tr = commit ? 1f : 0f;
-        final float endAlpha = endPose[3], endBlur = Math.max(endPose[4], SEND_BLUR_DP * dens);
-        final float deepZ = -0.01f * (pages.size() + 1);
-        final float posResp = commit ? THROW_RESPONSE : RETURN_RESPONSE;
-        final boolean down = st.dy > Math.abs(st.dx);
-        final float posDamp = commit ? (down ? DOWN_THROW_DAMPING : THROW_DAMPING) : RETURN_DAMPING;
-
-        final float[] x = {st.dx, vx}, y = {st.dy, vy}, sc = {st.scale, 0f}, rv = {st.reveal, 0f};
-        if (commit) {
-            // Soltada casi sin velocidad pero con distancia: impulso hacia fuera.
-            float sp = (float) Math.hypot(vx, vy), m = (float) Math.hypot(st.dx, st.dy), min = (down ? DOWN_THROW_MIN_DP : THROW_MIN_DP) * dens;
-            if (sp < min) {
-                float ux = m > 1f ? st.dx / m : 0f, uy = m > 1f ? st.dy / m : -1f;
-                x[1] += ux * (min - sp);
-                y[1] += uy * (min - sp);
-            }
-            layer.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-        }
+        final float h = Math.max(1f, layer.getHeight());
+        final float y0 = st.dy, s0 = st.scale, r0 = st.reveal;
+        final float yEnd = commit ? dir * SWAP_TRAVEL * h : 0f;
+        final float sEnd = commit ? SWAP_SCALE : 1f, rEnd = commit ? 1f : 0f;
+        final float blurEnd = SEND_BLUR_DP * dens;
+        final float resp = commit ? SWAP_RESPONSE : RETURN_RESPONSE, damp = commit ? SWAP_DAMPING : RETURN_DAMPING;
+        // Velocidad inicial del progreso = la del dedo en el mismo sentido (tope: que no salga disparado).
+        float span = yEnd - y0;
+        final float[] pr = {0f, Math.abs(span) > 1f ? Math.max(0f, Math.min(6f, vy / span)) : 0f};
+        if (commit) layer.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
 
         final ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);   // solo como reloj cancelable por Kashi
         va.setDuration(4000);
@@ -762,7 +671,7 @@ final class StackSwipe {
         final long[] last = {0L};
         final long[] stats = {System.nanoTime(), 0L, 0L};   // inicio, fotogramas, tirones
         final float frameS = frameSeconds(layer);
-        final float[] clock = {0f, -1f};   // tiempo, momento del paso por detrás
+        final float[] clock = {0f};
         final boolean[] finished = {false};
         va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
@@ -774,34 +683,24 @@ final class StackSwipe {
                 stats[1]++;
                 last[0] = now;
                 clock[0] += dt;
-                springStep(x, tx, posResp, posDamp, dt);
-                springStep(y, ty, posResp, posDamp, dt);
-                springStep(sc, ts, SCALE_RESPONSE, SCALE_DAMPING, dt);
-                springStep(rv, tr, REVEAL_RESPONSE, REVEAL_DAMPING, dt);
-                st.dx = x[0];
-                st.dy = y[0];
-                st.scale = sc[0];
-                st.reveal = rv[0];
-                st.tilt = Math.max(-TILT_MAX, Math.min(TILT_MAX, x[1] / dens / 1000f * TILT_PER_1000DP));
-                stretch(st, layer, 0f, 0f, 0f, x[1], y[1]);
-                float q = 0f;
-                if (commit) {
-                    if (clock[1] < 0f) {
-                        boolean returning = (x[1] * (tx - x[0]) + y[1] * (ty - y[0])) > 0f;
-                        if ((clock[0] > SWAP_MIN_S && returning) || clock[0] > SWAP_MAX_S) clock[1] = clock[0];
-                    }
-                    if (clock[1] >= 0f) q = smooth(clamp01((clock[0] - clock[1]) / FADE_S));
-                    st.frontPage = clock[1] >= 0f ? nb : cur;
-                    st.frontZ = clock[1] >= 0f ? deepZ : 0f;
-                }
-                st.blur = endBlur * q;
-                st.alpha = lerp(1f, endAlpha, q);
+                springStep(pr, 1f, resp, damp, dt);
+                float q = pr[0];
+                st.dx = 0f;
+                st.dy = lerp(y0, yEnd, q);
+                st.scale = lerp(s0, sEnd, q);
+                st.reveal = lerp(r0, rEnd, q);
+                st.tilt = 0f;
+                st.stx = st.sty = 1f;
+                // La que se va desaparece algo antes de acabar el recorrido.
+                float f = commit ? smooth(clamp01(q / 0.8f)) : 0f;
+                st.alpha = 1f - f;
+                st.blur = blurEnd * f;
+                st.frontPage = cur;
+                st.frontZ = 0f;
                 fastFrame(layer);
 
-                boolean settled = Math.abs(x[0] - tx) < 0.5f && Math.abs(y[0] - ty) < 0.5f
-                        && Math.hypot(x[1], y[1]) < 20f && Math.abs(sc[0] - ts) < 0.002f
-                        && Math.abs(rv[0] - tr) < 0.004f && Math.abs(rv[1]) < 0.05f && (!commit || q >= 1f);
-                if (settled || clock[0] > 2.5f) {
+                boolean settled = Math.abs(1f - q) < 0.002f && Math.abs(pr[1]) < 0.02f;
+                if (settled || clock[0] > 1.5f) {
                     finished[0] = true;
                     final ValueAnimator self = a;
                     layer.post(new Runnable() {

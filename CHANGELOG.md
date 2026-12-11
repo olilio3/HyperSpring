@@ -1,24 +1,15 @@
 # Changelog
 
-## Unreleased
-
-**New**
-- **iOS 26 style** for opening and closing apps, measured frame by frame from iOS 26: the icon grows in place and stretches into a pill with very round corners until it fills the screen, with the app fitted to the width (not squashed). The icon side is a little narrower and leans towards the icon (more with **Strength**), the home screen dims behind, and it has its own springs (a tiny bounce when opening, none when closing). **Speed** and **Bounce** still apply on top. The **iOS 26** system mode now uses it.
-- The previous iOS style is now called **iOS 27 (legacy)**. It works the same.
-- **Curved sides** in iOS 26 and iOS 27 (legacy): while the window grows out of its icon or shrinks back into it, its sides follow a smooth curve instead of straight lines. The wide end stays wide for longer and the window narrows softly towards the icon, like iOS. When the window settles the sides are straight again.
-
-**Fixes**
-- iOS 26: when closing, the icon now appears smaller (about 1.5 times its size, as in iOS) and lands in about a tenth of a second, with its own spring, instead of slowly shrinking from almost three times its size.
-- iOS 26: dragging with the finger, the bottom edge stays under the finger and the shape stays straight (it used to float above the finger and switch sides).
-- iOS 26: no more see-through bites at the icon's corners while it fades into the app, no stretched last row on the narrow side, and no jump when the genie takes over the window while closing.
-- Apps protected against screenshots (banking, passwords…) showed a black shape in the genie, because their screenshots come out black. The genie now notices and leaves those apps to the normal HyperOS animation.
-- Genie close on some Android 16 phones (Xiaomi 17 Ultra, HyperOS 3.0.303): after ~20 seconds it showed an empty window outline. The screenshot taken at the start of the gesture sometimes arrived empty; now it is checked and retaken (#73).
-
 ## 3.7.0
 
-First release since 3.6.0. It gathers all the development builds below (3.7.0 to 3.10.58, never published one by one).
+**Sorry for the long wait since 3.6.0.** This one took much longer than planned, but it is a big update: it gathers everything built since then (development builds 3.7.0 to 3.10.58, never published one by one), the new **iOS 26** animation style and many fixes.
 
 **New**
+- **iOS 26 style** for opening and closing apps, measured frame by frame from iOS 26: the icon grows in place and stretches into a pill with very round corners until it fills the screen, with the app fitted to the width (not squashed). The icon side is a little narrower and leans towards the icon (more with **Strength**), the home screen dims behind, and it has its own springs, without bounce, like iOS. **Speed** still applies on top. The **iOS 26** system mode now uses it.
+- The previous iOS style is now called **iOS 27 (legacy)**. It works the same.
+- **Curved sides** in iOS 26 and iOS 27 (legacy): while the window grows out of its icon or shrinks back into it, its sides follow a smooth curve instead of straight lines. The wide end stays wide for longer and the window narrows softly towards the icon, like iOS. When the window settles the sides are straight again.
+- **Fluid clock:** when you unlock, the lock screen clock digits fly into the clock widget on the home screen.
+- **Unlock zoom:** the home screen zooms in when you unlock, like iOS.
 - **iPhone-style volume bar** (System → Volume, in testing): it is born small at the screen edge next to the keys, grows with springs, turns into a thin round line while you change the volume, grows again when you touch it, stretches like rubber at the limit (with a short vibration) and goes back into the edge. Press and hold it to open the full sound panel. It has its own liquid glass: very saturated, light rim and a see-through white fill, like iOS.
 - **Glass PIN pad** with iOS layout, touch light, bouncing keys and iOS-style dots and error shake; **glass sheet** that follows your finger when you swipe up on the lock screen; **glass lock screen clock**.
 - **Liquid glass behind transparent icons** (icon packs with frosted glass icons), with its own blur and quality.
@@ -26,6 +17,17 @@ First release since 3.6.0. It gathers all the development builds below (3.7.0 to
 - **Copy only part of the log** (home screen or system).
 
 **Fixes**
+- iOS 26: the app no longer ends bigger than the screen and springs back, and the window no longer swings to the side opposite the icon. The live app comes back sooner (it used to show a frozen screenshot for up to a second).
+- iOS 26: while an app is still starting, the icon keeps growing in place instead of showing a black shape.
+- iOS 26 with transparent (glass) icons: the window closes into a solid glass icon tinted by the wallpaper, instead of a grey square with the app inside.
+- Transparent icons no longer redo their glass on every frame while an app opens or closes (less lag).
+- Glass lock clock: it appears with HyperOS's own animation from the always-on display again, instead of popping in at full size.
+- iPhone-style volume bar: no more double frame in the expanded sound panel.
+- iOS 26: when closing, the icon now appears smaller (about 1.5 times its size, as in iOS) and lands in about a tenth of a second, with its own spring, instead of slowly shrinking from almost three times its size.
+- iOS 26: dragging with the finger, the bottom edge stays under the finger and the shape stays straight (it used to float above the finger and switch sides).
+- iOS 26: no more see-through bites at the icon's corners while it fades into the app, no stretched last row on the narrow side, and no jump when the genie takes over the window while closing.
+- Apps protected against screenshots (banking, passwords…) showed a black shape in the genie, because their screenshots come out black. The genie now notices and leaves those apps to the normal HyperOS animation.
+- Genie close on some Android 16 phones (Xiaomi 17 Ultra, HyperOS 3.0.303): after ~20 seconds it showed an empty window outline. The screenshot taken at the start of the gesture sometimes arrived empty; now it is checked and retaken (#73).
 - Settings no longer lost after a reboot; genie on HyperOS 2 launchers; folder resizing on HyperOS 4 is back; many fixes for the control center, the glass clock and icons that stayed small after closing an app.
 
 The details of every development build follow.

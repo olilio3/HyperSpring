@@ -92,7 +92,12 @@ final class Springs {
                 d = Math.min(Genie.IOS_DAMPING, 1f - b);
                 r = Genie.IOS_RESPONSE / s;
             } else if (ios26 && isGeometry(k)) {
-                d = Math.min(open ? Genie.IOS26_OPEN_DAMPING : Genie.IOS26_CLOSE_DAMPING, 1f - b);
+                // Solo el muelle medido en el vídeo (~1 % de rebote): con el Rebote del usuario encima
+                // la app acababa más grande que la pantalla y volvía (vídeo del 11/12).
+                d = open ? Genie.IOS26_OPEN_DAMPING : Genie.IOS26_CLOSE_DAMPING;
+                // El centro, sin rebote: al pasarse, la ventana llena se iba al lado contrario del
+                // icono y volvía (lo vio el usuario). En iOS solo el tamaño se pasa un poquito.
+                if ("centerX".equals(k) || "centerY".equals(k)) d = 1f;
                 r = (open ? Genie.IOS26_OPEN_RESPONSE : Genie.IOS26_CLOSE_RESPONSE) / s;
             } else if (b > 0f && isGeometry(k)) d = Math.min(d, 1f - b);
             Array.set(out, i, make.newInstance(k, d, r, impulse.getFloat(sp)));
