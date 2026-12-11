@@ -65,6 +65,21 @@ public final class Exclude {
         return paused || (pkg != null && genie.contains(pkg));
     }
 
+    /**
+     * Apps protegidas contra capturas (FLAG_SECURE: bancos, gestores de contraseñas…), aprendidas
+     * al capturarlas (la captura avisa). Sus capturas salen negras: el genio enseñaba una pastilla
+     * negra. Solo en memoria: se vuelve a aprender si el launcher se reinicia.
+     */
+    private static final java.util.Set<String> secure = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    static boolean secure(String pkg) {
+        return pkg != null && !secure.isEmpty() && secure.contains(pkg);
+    }
+
+    static void markSecure(String pkg) {
+        if (pkg != null && secure.add(pkg)) Log.i("genio: " + pkg + " está protegida contra capturas, irá sin genio");
+    }
+
     /** ¿Hay algo que mirar? (para no buscar el paquete de la ventana si no hace falta) */
     static boolean any() {
         return paused || !genie.isEmpty();

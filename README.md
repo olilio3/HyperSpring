@@ -96,7 +96,7 @@ It doesn't modify any APK: everything runs through LSPosed. Sliders apply live f
 ### Launcher (`com.miui.home` or POCO Launcher)
 - **Genie effect when opening and closing apps.**
   - The window comes out of its icon and goes back into it.
-  - Four styles: classic genie, Depth (a tilted sheet, no genie), iOS 27 (the app grows out of the icon with a soft genie, like iOS) and HyperOS (the system animation with your speed and bounce).
+  - Five styles: classic genie, Depth (a tilted sheet, no genie), iOS 26 (the icon grows and stretches into a pill until it fills the screen, like iOS 26), iOS 27 (legacy) (the app grows out of the icon with a soft genie) and HyperOS (the system animation with your speed and bounce).
   - Drawn with OpenGL on its own thread so it stays smooth on mid-range phones.
 - **Drag to close like a lamp:** the window hangs from your finger and swings.
 - **Bending recents:** cards bend depending on how hard you swipe.

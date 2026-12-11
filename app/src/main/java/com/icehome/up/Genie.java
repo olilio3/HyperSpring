@@ -132,6 +132,11 @@ final class Genie {
     private static final float CAPTURE_IDLE = 1.5f;
     /** Primera captura al cerrar, más pequeña para que llegue antes (luego vienen las buenas). */
     private static final float FIRST_CLOSE_SCALE = 0.35f;
+    /**
+     * Al cerrar, capturas vacías que se descartan como mucho (issue #73: la precargada llegaba
+     * transparente en algunos Android 16). Si siguen vacías, se usa la última, como antes.
+     */
+    private static final int EMPTY_RETRIES = 2;
     // Listo: 1,25 refrescos tras el primer dibujo, para que el compositor ya lo tenga (Session.vsync).
     /**
      * Presupuesto de capturas (cada una ocupa al compositor 25-80 ms en un móvil modesto y es lo
@@ -180,9 +185,22 @@ final class Genie {
      * abrir se retrasan las cercanas al icono (ese lado sale más estrecho, un genio suave); al
      * cerrar, algo las lejanas. En la zona del centro, recta (dibujo del usuario, ver
      * {@link #flipFor}). Sombra suave alrededor; el desenfoque del escritorio lo pone HyperOS con
-     * «texturas avanzadas». ex/ex2 = sus 4 esquinas; cup 3.
+     * «texturas avanzadas». ex/ex2 = sus 4 esquinas; cup 3. En ajustes se llama «iOS 27 (legacy)»
+     * desde que está iOS 26.
      */
     static final int STYLE_IOS = 10;
+    /**
+     * iOS 26, medido fotograma a fotograma en un vídeo de iOS 26 a cámara lenta. La ventana
+     * sale del icono como una «pastilla»: el rectángulo de MIUI da el ancho y el centro, pero el
+     * alto va de la proporción del icono (cuadrado) a la de la pantalla, en línea recta con el
+     * avance. Así, al principio parece que el icono crece en su sitio y luego se alarga hasta
+     * llenar la pantalla. La app y el icono van ajustados al ancho y pegados arriba (lo que no
+     * cabe abajo se recorta, no se aplasta). Esquinas muy redondas a mitad de camino. El lado del
+     * icono, un poco más estrecho y desplazado hacia él. El escritorio se oscurece detrás. Muelles
+     * propios: abrir con un rebote mínimo, cerrar sin rebote (ver {@link Springs}). Ver
+     * {@link #ios26}.
+     */
+    static final int STYLE_IOS26 = 11;
     /**
      * HyperOS (3.1.2): la animación del sistema de verdad, dibujada por MIUI (no por nosotros): su
      * ventana en vivo, su icono, su radio y sus transparencias. Solo se cambian sus muelles
@@ -195,7 +213,13 @@ final class Genie {
      * Carta 7 e Iris 9) pasan a iOS, el más parecido a todos ellos (sale del icono sin cola).
      */
     static int migrate(int stored) {
-        return stored == STYLE_CLASSIC || stored == STYLE_DEPTH || stored == STYLE_HYPEROS ? stored : STYLE_IOS;
+        return stored == STYLE_CLASSIC || stored == STYLE_DEPTH || stored == STYLE_HYPEROS || stored == STYLE_IOS26
+                ? stored : STYLE_IOS;
+    }
+
+    /** Uno de los dos estilos de iOS: sin estela, con las zonas del icono (arriba, centro, abajo). */
+    static boolean ios(int style) {
+        return style == STYLE_IOS || style == STYLE_IOS26;
     }
 
     /** Hay genio que dibujar: activado y con un estilo que no sea el nativo de HyperOS. */
@@ -236,6 +260,39 @@ final class Genie {
      * funde en IOS_BAND para que no salte.
      */
     private static final float IOS_TOP = 0.33f, IOS_BOTTOM = 0.67f, IOS_BAND = 0.08f, IOS_CENTER = 0.25f;
+    // iOS 26: medidas del vídeo (Calendario y Archivos arriba, Atajos en el centro, Safari y
+    // Ajustes en el dock), en fracción del ancho de la ventana salvo que se diga otra cosa.
+    /** Muelles (periodo en s y amortiguación): abrir con un rebote de ~1 %, cerrar sin rebote. */
+    static final float IOS26_OPEN_RESPONSE = 0.31f, IOS26_OPEN_DAMPING = 0.82f;
+    static final float IOS26_CLOSE_RESPONSE = 0.27f, IOS26_CLOSE_DAMPING = 1f;
+    /** Radio de las esquinas al salir del icono, y lo que se añade a mitad de camino (llega a ~0,4). */
+    private static final float IOS26_R_ICON = 0.225f, IOS26_R_BULGE = 0.22f;
+    /**
+     * Lado del icono: hasta un 18 % más estrecho y desplazado hacia él hasta un 10 % (con el icono
+     * en un borde de la pantalla; menos cuanto más centrado). En el vídeo era un 10 % y un 5,5 %; el
+     * usuario lo prefiere más doblado. Las dos cosas se quedan así hasta IOS26_SHAPE_END del final
+     * y luego se van apagando hasta la pantalla completa; al salir del icono entran en
+     * IOS26_SHAPE_IN. Mientras se ve el icono, nada (el icono no se deforma).
+     */
+    private static final float IOS26_TAPER = 0.18f, IOS26_SKEW = 0.10f;
+    private static final float IOS26_SHAPE_END = 0.45f, IOS26_SHAPE_IN = 0.1f;
+    /**
+     * Fundido del icono a la app (avance): al abrir, el icono crece entero hasta 0,15 (~1,8 veces
+     * su tamaño) y se funde con la app hasta 0,35; al cerrar, el icono empieza a volver a 0,36 y a
+     * 0,12 ya está entero (~1,5 veces su tamaño). Medido fotograma a fotograma en el vídeo de
+     * iOS 26: antes (0,25-0,42) el icono aparecía al cerrar casi al triple de su tamaño.
+     */
+    private static final float IOS26_MIX_OPEN_START = 0.15f, IOS26_MIX_OPEN_END = 0.35f;
+    private static final float IOS26_MIX_CLOSE_START = 0.12f, IOS26_MIX_CLOSE_END = 0.36f;
+    /**
+     * Al cerrar, por debajo de este avance la forma deja de seguir a MIUI y va al icono con su
+     * propio muelle (el de cerrar de iOS 26). En el móvil del usuario el final del muelle de MIUI
+     * era más del doble de lento que en iOS (el icono tardaba ~330 ms en posarse; en iOS, ~100 ms).
+     * Si MIUI ya va igual de rápido, el resultado es el mismo; nunca va por detrás de MIUI.
+     */
+    private static final float IOS26_TAIL_PW = 0.35f;
+    /** El escritorio se oscurece con el avance (a la mitad, ~22 %; tapado al llegar a pantalla completa). */
+    private static final float IOS26_DIM = 0.45f;
     /** Avance (anchura, 0 = icono) en el que la inclinación llega a tope al salir del icono. */
     private static final float DEPTH_RISE = 0.06f;
     /** Desde este avance la hoja se endereza, y llega recta a pantalla completa. */
@@ -420,6 +477,8 @@ final class Genie {
         SurfaceControl leash;
         /** Tarea de la ventana (-1 si aún no hay). */
         int taskId = -1;
+        /** Paquete de la app (solo al empezar; puede ser null). */
+        String pkg;
         int originX, originY;
         final RectF cur = new RectF(), icon = new RectF(), full = new RectF();
         /** false al arrastrar: el extremo cercano sigue al dedo. */
@@ -751,13 +810,14 @@ final class Genie {
                 Rect crop = new Rect(x, y, x + lastW, y + lastH);
                 Hidden.Shot shot = Hidden.capture(leash, crop, Math.min(CAPTURE_MAX_SCALE, GlRenderer.scale), null);
                 if (shot == null) return;
+                if (shot.secure) Exclude.markSecure(pkg);
                 synchronized (PRE) {
                     if (preShot != null) release(preShot);
                     preShot = shot;
                     preTask = taskId;
                     preShotMs = SystemClock.uptimeMillis();
                 }
-                if (pkg != null) remember(pkg, taskId, shot);
+                if (pkg != null && !shot.secure) remember(pkg, taskId, shot);
             }
         });
     }
@@ -831,7 +891,7 @@ final class Genie {
 
     /** Oscurecido del escritorio detrás de la ventana (solo Profundidad): va con lo abierta que está. */
     private static float dimFor(float pw) {
-        float k = style == STYLE_DEPTH ? DEPTH_DIM : 0f;
+        float k = style == STYLE_DEPTH ? DEPTH_DIM : style == STYLE_IOS26 ? IOS26_DIM : 0f;
         return k * Math.max(0f, Math.min(1f, pw));
     }
 
@@ -1000,6 +1060,9 @@ final class Genie {
 
         volatile SurfaceControl leash, layer;
         volatile int taskId = -1;
+        volatile String pkg;
+        /** La captura avisó de que la app está protegida (FLAG_SECURE): sale negra. */
+        volatile boolean secureShot;
         volatile boolean finishing, shown, shownEarly, handedBack, handedOver, keyEnded, hidWindow, ghosted;
         /** Icono del escritorio al que vuelve (al cerrar). */
         volatile java.lang.ref.WeakReference<View> targetView;
@@ -1034,8 +1097,10 @@ final class Genie {
         private float lampX, lampY, lampVx, lampVy, lampW;
         private long lampNs;
         private boolean lampInit;
-        private float pendingBend, pendingLift, pendingFlip;
+        private float pendingBend, pendingLift, pendingFlip, pendingFinger;
         private float flipNow;
+        /** 1 con el dedo, 0 sin él; cambia suave, como flipNow (iOS 26: el borde que va con el dedo). */
+        private float fingerNow;
         private long flipNs;
         // Velocidad de los bordes del rectángulo de MIUI (px/s): para que el genio suelto siga
         // igual y para predecir el rectángulo entre dos fotogramas de MIUI (ver predict).
@@ -1082,6 +1147,11 @@ final class Genie {
         private int captures, failed;
         /** La última captura al cerrar fue la primera, a baja resolución: toca otra buena. */
         private volatile boolean lowResShot;
+        /** Al cerrar, la última captura llegó vacía y se descartó: toca otra ya (ver {@link #gotShot}). */
+        private volatile boolean emptyShot;
+        /** Capturas vacías descartadas, y si la precargada fue una de ellas (para el registro). */
+        private int emptyShots;
+        private boolean preloadedEmpty;
         private long captureNs;
         private boolean layerExcluded;
         private volatile boolean preloaded, iconPreloaded, contentPreloaded;
@@ -1299,6 +1369,7 @@ final class Genie {
             }
             if (f.targetView != null) targetView = new java.lang.ref.WeakReference<>(f.targetView);
             if (taskId == -1 && f.taskId != -1) taskId = f.taskId;
+            if (pkg == null && f.pkg != null) pkg = f.pkg;
             long nowNs = SystemClock.elapsedRealtimeNanos();
             // Interrupción: el sentido cambia y la forma de abrir y la de cerrar se funden.
             float dirTarget = f.open ? 0f : 1f;
@@ -1318,8 +1389,15 @@ final class Genie {
             // Genio al derecho o al revés (iOS: su zona): con el dedo, al derecho e iOS recta (el dedo es el extremo
             // cercano, abajo); al soltar, cambia poco a poco hacia la que pide el icono.
             float flipTarget = following ? 0f : flipFor(f.hasIcon ? f.icon : iconNow, full);
-            if (flipNs == 0) flipNow = flipTarget;
-            else flipNow += (flipTarget - flipNow) * (1f - (float) Math.exp(-(nowNs - flipNs) / 1e9f / (FLIP_S * timeScale)));
+            float fingerTarget = following ? 1f : 0f;
+            if (flipNs == 0) {
+                flipNow = flipTarget;
+                fingerNow = fingerTarget;
+            } else {
+                float e = 1f - (float) Math.exp(-(nowNs - flipNs) / 1e9f / (FLIP_S * timeScale));
+                flipNow += (flipTarget - flipNow) * e;
+                fingerNow += (fingerTarget - fingerNow) * e;
+            }
             flipNs = nowNs;
             float pw = progress(f.cur.width(), iconNow.width(), full.width());
             pwNow = pw;
@@ -1354,6 +1432,7 @@ final class Genie {
                 pendingRadius = f.radius;
                 pendingDir = dirNow;
                 pendingFlip = flipNow;
+                pendingFinger = fingerNow;
                 // Destino de la predicción: nunca se adelanta más allá de él.
                 pendingHasGoal = open || f.hasIcon;
                 if (open) pendingGoal.set(full);
@@ -1468,7 +1547,9 @@ final class Genie {
                 preloaded = true;                                 // tomada al empezar el gesto
             } else {
                 float scale = Math.min(CAPTURE_MAX_SCALE, GlRenderer.scale);
-                lowResShot = captures == 0 && !startedOpen && FIRST_CLOSE_SCALE < scale;
+                // La primera al cerrar (o la que sustituye a una vacía) va pequeña, para llegar antes.
+                lowResShot = (captures == 0 || emptyShot) && !startedOpen && FIRST_CLOSE_SCALE < scale;
+                emptyShot = false;
                 if (lowResShot) scale = FIRST_CLOSE_SCALE;
                 shot = Hidden.capture(window, c, scale, exclusions());
                 long cost = System.nanoTime() - t0;
@@ -1481,10 +1562,35 @@ final class Genie {
                 failed++;
                 return;
             }
+            if (shot.secure) {
+                // App protegida: la captura es negra. El hilo de dibujo lo ve y devuelve la
+                // ventana real a MIUI (que sí se ve bien en pantalla).
+                Exclude.markSecure(pkg);
+                secureShot = true;
+                release(shot);
+                requestRender();
+                return;
+            }
             boolean ok = !finishing && window.isValid() && GlRenderer.queue(shot.buffer, shot.colorSpace, this);
             release(shot);                                       // la Surface guarda su referencia
             if (!ok) return;
             requestRender();
+        }
+
+        /**
+         * Hilo de dibujo: una captura de esta animación acaba de entrar en la textura. Se usa,
+         * salvo la primera al cerrar si llega vacía (issue #73): entonces se pide otra en cuanto se
+         * pueda y, mientras, se sigue viendo la ventana real de MIUI (el genio aún no se enseña).
+         */
+        private void gotShot() {
+            if (!startedOpen && !fromWindow && emptyShots < EMPTY_RETRIES && GlRenderer.windowEmpty()) {
+                if (preloaded && emptyShots == 0) preloadedEmpty = true;   // la primera era la precargada
+                emptyShots++;
+                emptyShot = true;
+                if (leash != null && captureQueued.compareAndSet(false, true)) captureHandler().post(captureTask);
+                return;
+            }
+            fromWindow = true;
         }
 
         /** Toca capturar: la primera siempre; luego según el sentido, "en vivo" y lo que cuestan. */
@@ -1497,7 +1603,7 @@ final class Genie {
             // (un tirón de toda la pantalla): solo se repite si la primera salió a baja resolución,
             // y entonces cuanto antes, mientras la ventana aún es grande. Antes se refrescaba cada
             // 700 ms, cuando la ventana ya casi era el icono y el refresco solo daba un tirón.
-            if (!open && !lowResShot) return false;
+            if (!open && !lowResShot && !emptyShot) return false;
             long budget = open ? (live ? (captures < OPEN_EARLY_SHOTS ? OPEN_EARLY_MS : OPEN_LIVE_MS)
                     : (captures < OPEN_EARLY_SHOTS ? OPEN_EARLY_MS : Long.MAX_VALUE))
                     : 0;
@@ -1527,7 +1633,7 @@ final class Genie {
          */
         boolean render(long frameNs) {
             if (finishing) return false;
-            float radius, dir, bend, lift, flip;
+            float radius, dir, bend, lift, flip, finger;
             boolean moved, fresh;
             synchronized (lock) {
                 // MIUI lleva un rato sin muestras: ha acabado o el dedo está quieto. Se para el
@@ -1540,6 +1646,7 @@ final class Genie {
                 dir = pendingDir;
                 bend = pendingBend;
                 lift = pendingLift;
+                finger = pendingFinger;
             }
             if (!dirty && !moved && posted > 0) return fresh;  // nada nuevo que enseñar
             dirty = false;
@@ -1558,22 +1665,31 @@ final class Genie {
                 return false;
             }
             boolean hadWindow = fromWindow;
-            if (GlRenderer.consume() == this) fromWindow = true;
+            if (GlRenderer.consume() == this) gotShot();
             // Al abrir, la primera captura entra fundida sobre la pantalla provisional.
             if (fromWindow && !hadWindow && startedOpen && posted > 0) windowSinceNs = System.nanoTime();
             if (!fromWindow && !startedOpen && lastCaptureMs == 0) {
                 // Al cerrar, la captura precargada al empezar el gesto: se usa ya, sin esperar.
                 Hidden.Shot pre = takePreShot(taskId);
-                if (pre != null) {
+                if (pre != null && pre.secure) {
+                    secureShot = true;
+                    release(pre);
+                } else if (pre != null) {
                     boolean q = GlRenderer.queue(pre.buffer, pre.colorSpace, this);
                     release(pre);
                     if (q && GlRenderer.consume() == this) {
-                        fromWindow = true;
                         preloaded = true;
                         captures++;
                         lastCaptureMs = SystemClock.uptimeMillis();
+                        gotShot();
                     }
                 }
+            }
+            if (secureShot) {
+                // App protegida contra capturas: la nuestra sale negra (era la «pastilla negra»).
+                // Sigue la animación de MIUI con la ventana real; la próxima vez, sin genio desde el principio.
+                if (session == this) stop("app protegida contra capturas");
+                return false;
             }
             if (!fromWindow) {
                 if (!startedOpen) {                           // al cerrar, sin captura aún no hay nada
@@ -1605,9 +1721,14 @@ final class Genie {
             // Estela en genio y Profundidad (solo se mide la velocidad si está puesta). Profundidad la
             // mide en el rectángulo de MIUI (su hoja se mueve con él); el genio, en la forma dibujada
             // (abajo), porque su punta lejana va mucho más deprisa que MIUI. iOS no lleva (el boceto tampoco).
-            boolean blur = depthBlur > 0f && style != STYLE_IOS;
+            boolean blur = depthBlur > 0f && !ios(style);
             if (blur && style == STYLE_DEPTH) drawVelocity(cur);
-            shape(cur, icon, full, dir, ramp, lift, radius, bend, flip, iconReady, velNow, geoNow);
+            // iOS 26 al cerrar: el último tramo, con su propio muelle (ver IOS26_TAIL_PW).
+            if (style == STYLE_IOS26 && !startedOpen && dir >= 1f && !following && !icon.isEmpty()
+                    && ios26Tail(cur, icon, full)) {
+                dirty = true;
+            }
+            shape(cur, icon, full, dir, ramp, lift, radius, bend, flip, finger, iconReady, velNow, geoNow);
             if (blur && style != STYLE_DEPTH) drawVelocity(geoNow.cur);   // se usa en el siguiente fotograma
             geoNow.fade = windowSinceNs == 0 ? 1f : smooth((System.nanoTime() - windowSinceNs) / 1e9f / (CONTENT_FADE_S * timeScale));
             if (geoNow.fade < 1f) dirty = true;                  // seguir dibujando hasta acabar el fundido
@@ -1746,6 +1867,50 @@ final class Genie {
 
         private final float[] iosDist = new float[4];
 
+        // iOS 26 al cerrar: el último tramo con muelle propio (hilo de dibujo).
+        private boolean tailOn;
+        private long tailNs;
+        private final float[] tailPos = new float[4], tailVel = new float[4], tailGoal = new float[4], tailMiui = new float[4];
+
+        /**
+         * Cambia {@code cur} (el rectángulo de MIUI) por el del muelle propio una vez por debajo de
+         * IOS26_TAIL_PW. Empieza donde está la ventana y con su velocidad (sin saltos) y va al icono
+         * como el muelle de cerrar de iOS 26 (crítico: sin rebote). Devuelve si aún se mueve.
+         */
+        private boolean ios26Tail(RectF cur, RectF icon, RectF full) {
+            long now = System.nanoTime();
+            float[] p = tailPos, v = tailVel, goal = tailGoal, miui = tailMiui;
+            if (!tailOn) {
+                if (progress(cur.width(), icon.width(), full.width()) > IOS26_TAIL_PW) return false;
+                tailOn = true;
+                tailNs = now;
+                p[0] = cur.left; p[1] = cur.top; p[2] = cur.right; p[3] = cur.bottom;
+                synchronized (lock) {
+                    System.arraycopy(edgeVel, 0, v, 0, 4);
+                }
+                return true;
+            }
+            float dt = Math.min(0.05f, (now - tailNs) / 1e9f) / timeScale;
+            tailNs = now;
+            float w = (float) (2 * Math.PI / (IOS26_CLOSE_RESPONSE / Math.max(0.1f, Springs.speed)));
+            float e = (float) Math.exp(-w * dt);
+            goal[0] = icon.left; goal[1] = icon.top; goal[2] = icon.right; goal[3] = icon.bottom;
+            miui[0] = cur.left; miui[1] = cur.top; miui[2] = cur.right; miui[3] = cur.bottom;
+            boolean moving = false;
+            for (int i = 0; i < 4; i++) {
+                // Muelle crítico exacto (como iosStep): x(t) = (a + b·t)·e^(−w·t).
+                float a = p[i] - goal[i], b = v[i] + w * a;
+                p[i] = goal[i] + (a + b * dt) * e;
+                v[i] = (b - w * (a + b * dt)) * e;
+                // Nunca por detrás de MIUI: si su borde ya está más cerca del icono, vale el suyo.
+                if (Math.abs(miui[i] - goal[i]) < Math.abs(p[i] - goal[i])) p[i] = miui[i];
+                if (Math.abs(p[i] - goal[i]) > 0.5f || Math.abs(v[i]) > 20f) moving = true;
+            }
+            if (!moving) System.arraycopy(goal, 0, p, 0, 4);     // quieto: justo en el icono
+            cur.set(p[0], p[1], p[2], p[3]);
+            return moving;
+        }
+
         /**
          * Hora del fotograma para el que MIUI calculó su muelle (System.nanoTime), no la de llegada
          * del hook, que llega 5-20 ms tarde según la carga: mezclarlas hacía temblar la predicción.
@@ -1778,7 +1943,7 @@ final class Genie {
         private boolean begin() {
             if (!GlRenderer.ensure(root, Math.round(full.width()), Math.round(full.height()))) return false;
             // Una captura en espera: si es de esta animación (al cerrar se pide antes de la capa), sirve.
-            if (GlRenderer.hasQueued() && GlRenderer.consume() == this) fromWindow = true;
+            if (GlRenderer.hasQueued() && GlRenderer.consume() == this) gotShot();
             SurfaceControl l = GlRenderer.layer;
             SurfaceControl.Transaction t = new SurfaceControl.Transaction();
             GlRenderer.attach(t, root);                        // por si el launcher rehízo su superficie
@@ -1883,7 +2048,8 @@ final class Genie {
                     !shown ? "no llegó a verse" : !startedOpen ? "al cerrar" : shownEarly ? "desde el icono" : "tarde",
                     captures == 0 ? 0f : captureNs / 1e6f / captures, failed, captures,
                     posted == 0 ? 0f : drawNs / 1e6f / posted,
-                    (preloaded ? "; captura precargada" : "") + (iconPreloaded ? "; icono precargado" : "")
+                    (preloaded ? (preloadedEmpty ? "; captura precargada vacía" : "; captura precargada") : "")
+                            + (emptyShots > 0 ? "; " + emptyShots + " vacías descartadas" : "") + (iconPreloaded ? "; icono precargado" : "")
                             + (contentPreloaded ? "; con su última imagen" : ""), at50, at90, at99, why,
                     jankWhy[0], jankWhy[1], jankWhy[2], jankWhy[3], jankWhy[4]));
             autoQuality(janks, posted);
@@ -2018,15 +2184,18 @@ final class Genie {
      * desplazamiento sobre el rectángulo: con fuerza 0 es el de MIUI), más la lámpara.
      */
     private static void shape(RectF cur, RectF icon, RectF full, float dir, float ramp, float lift,
-                              float radius, float bend, float flip, boolean iconReady, float[] vel, GlRenderer.Geo out) {
+                              float radius, float bend, float flip, float finger, boolean iconReady, float[] vel,
+                              GlRenderer.Geo out) {
         float pw = progress(cur.width(), icon.width(), full.width());
-        shapeOnly(cur, icon, full, dir, ramp, lift, radius, bend, flip, iconReady, vel, out);
+        shapeOnly(cur, icon, full, dir, ramp, lift, radius, bend, flip, finger, iconReady, vel, out);
         // Profundidad ya pone su estela dentro e iOS no lleva; el genio, aquí.
         if (style == STYLE_CLASSIC) motion(vel, ramp, pw, dir, full, out);
     }
 
+    /** {@code finger}: 1 con el dedo (el borde de abajo va con él), 0 sin él; en medio, al soltar. */
     private static void shapeOnly(RectF cur, RectF icon, RectF full, float dir, float ramp, float lift,
-                                  float radius, float bend, float flip, boolean iconReady, float[] vel, GlRenderer.Geo out) {
+                                  float radius, float bend, float flip, float finger, boolean iconReady, float[] vel,
+                                  GlRenderer.Geo out) {
         float pw = progress(cur.width(), icon.width(), full.width());
         float ph = progress(cur.height(), icon.height(), full.height());
         float g = strength * ramp;
@@ -2035,6 +2204,11 @@ final class Genie {
         java.util.Arrays.fill(out.ex, 0f);
         java.util.Arrays.fill(out.ex2, 0f);
         java.util.Arrays.fill(out.vel, 0f);
+        out.fit = 0f;
+        if (style == STYLE_IOS26) {
+            ios26(cur, icon, full, dir, ramp, radius, flip, finger, iconReady, pw, out);
+            return;
+        }
         if (style == STYLE_DEPTH) {
             depth(cur, icon, full, dir, ramp, radius, iconReady, vel, pw, out);
             return;
@@ -2088,6 +2262,62 @@ final class Genie {
     }
 
     /**
+     * iOS 26 (ver {@link #STYLE_IOS26}): la «pastilla» a partir del rectángulo de MIUI. Va por el
+     * camino de las 4 esquinas del shader (cup 3, como iOS 27), pero sin muelles en las esquinas:
+     * la forma sale directamente del avance, como en el vídeo.
+     */
+    private static void ios26(RectF cur, RectF icon, RectF full, float dir, float ramp, float radius, float flip,
+                              float finger, boolean iconReady, float pw, GlRenderer.Geo out) {
+        float w = Math.max(1f, cur.width()), cx = cur.centerX();
+        // Alto: de la proporción del icono a la de la pantalla, en línea recta con el avance.
+        float aIcon = icon.height() / Math.max(1f, icon.width()), aFull = full.height() / Math.max(1f, full.width());
+        if (!(aIcon > 0.5f && aIcon < 2f)) aIcon = 1f;           // un icono raro (o vacío): cuadrado
+        // Cuánto se ve el icono (se funde con la app a mitad de camino).
+        float start = lerp(IOS26_MIX_OPEN_START, IOS26_MIX_CLOSE_START, dir);
+        float end = lerp(IOS26_MIX_OPEN_END, IOS26_MIX_CLOSE_END, dir);
+        float mix = iconReady ? 1f - smooth((pw - start) / (end - start)) : 0f;
+        // Mientras se ve el icono, la forma es cuadrada, como el icono en el shader: si fuera más
+        // alta, debajo del icono asomaba la app (con tema oscuro, una mancha negra redonda).
+        float h = w * lerp(lerp(aIcon, aFull, pw), 1f, mix);
+        // Al empezar sobre la ventana normal (al cerrar), de su forma a la nuestra sin salto.
+        h = lerp(cur.height(), h, ramp);
+        // Centro: el de MIUI; con el dedo, el borde de abajo va con él (MIUI lo lleva en cur.bottom).
+        float cy = lerp(cur.centerY(), cur.bottom - h * 0.5f, finger);
+        // Lado del icono (arriba, abajo o ninguno en el centro): más estrecho y desplazado hacia él.
+        // La zona llega suavizada (flipNow): con el dedo es 0 (recta) y al soltar va hacia la del
+        // icono; si se recalculaba aquí, con el dedo cambiaba de lado al subir y bajar.
+        float zone = flip;                                        // -1 arriba, 0 centro, 1 abajo
+        float env = (float) Math.sqrt(Math.min(1f, (1f - pw) / IOS26_SHAPE_END)) * smooth(pw / IOS26_SHAPE_IN);
+        float k = Math.abs(zone) * env * (1f - mix) * strength / 2.2f * ramp;
+        float side = clamp(Math.abs(icon.centerX() - full.centerX()) / Math.max(1f, full.width() * 0.5f))
+                * Math.signum(icon.centerX() - full.centerX());
+        float nearHalf = w * 0.5f * (1f - IOS26_TAPER * k), farHalf = w * 0.5f;
+        float nearX = cx + IOS26_SKEW * side * k * w;
+        float top = cy - h * 0.5f, bottom = cy + h * 0.5f;
+        boolean iconAbove = zone < 0f;
+        float topHalf = iconAbove ? nearHalf : farHalf, bottomHalf = iconAbove ? farHalf : nearHalf;
+        float topX = iconAbove ? nearX : cx, bottomX = iconAbove ? cx : nearX;
+        out.ex[0] = topX - topHalf; out.ex[1] = top; out.ex[2] = topX + topHalf; out.ex[3] = top;
+        out.ex2[0] = bottomX + bottomHalf; out.ex2[1] = bottom; out.ex2[2] = bottomX - bottomHalf; out.ex2[3] = bottom;
+        out.cur.set(cx - farHalf, top, cx + farHalf, bottom);
+        out.icon.set(icon);
+        out.pw = pw;
+        out.cup = 3f;
+        out.lead = 0f;                                            // sin sombra (g.y)
+        out.lag = 0f;
+        // Esquinas: del icono a las de MIUI (la pantalla al final, sin salto al dar la ventana
+        // real), mucho más redondas por el camino.
+        // Con el icono a la vista, las esquinas del icono.
+        float r = lerp(IOS26_R_ICON * w, radius, smooth(pw)) + IOS26_R_BULGE * w * 4f * pw * (1f - pw);
+        out.radius = lerp(radius, lerp(r, IOS26_R_ICON * w, mix), ramp);
+        out.iconMix = mix;
+        out.fit = aFull;                                          // app e icono: al ancho, arriba
+        out.splashIcon = 0f;
+        out.bend = 0f;
+        out.flip = 0f;
+    }
+
+    /**
      * Cuánto es icono (1) y cuánto app (0) el genio con esta apertura; {@code dir} 0 = abrir,
      * 1 = cerrar (en medio, al interrumpir). Ver {@link #OPEN_MIX_START}.
      */
@@ -2103,7 +2333,7 @@ final class Genie {
      */
     private static float flipFor(RectF icon, RectF full) {
         float y = (icon.centerY() - full.top) / Math.max(1f, full.height());
-        if (style == STYLE_IOS) return smooth((y - IOS_BOTTOM) / IOS_BAND + 0.5f) - smooth((IOS_TOP - y) / IOS_BAND + 0.5f);
+        if (ios(style)) return smooth((y - IOS_BOTTOM) / IOS_BAND + 0.5f) - smooth((IOS_TOP - y) / IOS_BAND + 0.5f);
         return smooth((FLIP_HI - y) / (FLIP_HI - FLIP_LO));
     }
 
@@ -2209,7 +2439,7 @@ final class Genie {
             float pw = progress(cur.width(), icon.width(), full.width());
             lastPw = pw;
             tmp.set(cur);
-            shape(tmp, icon, full, 1f, 1f, 0f, lerp(iconRadius, startRadius, pw), bend, flipFor(icon, full), iconReady, vel, geo);
+            shape(tmp, icon, full, 1f, 1f, 0f, lerp(iconRadius, startRadius, pw), bend, flipFor(icon, full), 0f, iconReady, vel, geo);
             boolean ok = GlRenderer.drawGenie(content, true, geo, full.width() * 0.5f, full.height(), bg);
             if (arrived) {
                 Haptics.land();

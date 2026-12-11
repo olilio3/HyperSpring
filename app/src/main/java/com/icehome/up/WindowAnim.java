@@ -673,6 +673,7 @@ final class WindowAnim {
         SurfaceControl leash = null;
         Point pos = null;
         int task = -1;
+        String pkg = null;
         if (set != null) {
             if ((Boolean) hasMultiTask.invoke(set)) {
                 Genie.stopFor(impl, "varias ventanas");
@@ -680,8 +681,13 @@ final class WindowAnim {
             }
             Object target = firstTarget.invoke(set);
             // Apps excluidas: solo se mira al empezar (no se corta un genio ya en marcha).
-            if (starting && Exclude.any() && Exclude.genie(packageOfTarget(target))) {
+            if (starting) pkg = packageOfTarget(target);
+            if (starting && Exclude.any() && Exclude.genie(pkg)) {
                 excluded(impl, type);
+                return;
+            }
+            if (starting && Exclude.secure(pkg)) {
+                secured(impl, type);
                 return;
             }
             if (target != null) {
@@ -697,6 +703,11 @@ final class WindowAnim {
             excluded(impl, type);
             return;
         }
+        if (open && set == null && starting && Exclude.secure(touchedPkg)) {
+            secured(impl, type);
+            return;
+        }
+        if (open && pkg == null && starting) pkg = touchedPkg;
         if (!open && leash == null) {                                // cerrar sin ventana: nada
             reject(type, "sin ventana");
             return;
@@ -733,6 +744,7 @@ final class WindowAnim {
         f.open = open;
         f.leash = leash;
         f.taskId = task;
+        f.pkg = pkg;
         f.originX = pos == null ? 0 : pos.x;
         f.originY = pos == null ? 0 : pos.y;
         f.cur.set(cur);
@@ -811,6 +823,15 @@ final class WindowAnim {
         String why = Exclude.paused ? "HyperSpring en pausa" : "app excluida por el usuario";
         Genie.stopFor(impl, why);
         reject(type, why);
+    }
+
+    /**
+     * App protegida (FLAG_SECURE): sus capturas salen negras, así que va con la animación normal
+     * de MIUI, que sí enseña la ventana de verdad. Se aprende la primera vez (ver Genie.Session).
+     */
+    private static void secured(Object impl, String type) {
+        Genie.stopFor(impl, "app protegida contra capturas");
+        reject(type, "app protegida contra capturas");
     }
 
     /** Paquete de una ventana del conjunto de MIUI (su campo, o la tarea del sistema). */

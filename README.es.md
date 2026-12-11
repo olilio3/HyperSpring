@@ -86,7 +86,7 @@ HyperSpring añade al launcher y a la interfaz del sistema de HyperOS animacione
 ## Qué hace
 
 ### Escritorio (`com.miui.home` o POCO Launcher)
-- **Efecto genio al abrir y cerrar apps.** La ventana sale del icono y vuelve a él. Hay cuatro estilos: genio clásico, Profundidad (una hoja inclinada, sin genio), iOS 27 (la app crece desde el icono con un genio suave, como en iOS) y HyperOS (la animación del sistema con tu velocidad y rebote). Se dibuja con OpenGL en un hilo propio para que vaya fluido en gama media.
+- **Efecto genio al abrir y cerrar apps.** La ventana sale del icono y vuelve a él. Hay cinco estilos: genio clásico, Profundidad (una hoja inclinada, sin genio), iOS 26 (el icono crece y se alarga como una pastilla hasta llenar la pantalla, como en iOS 26), iOS 27 (legacy) (la app crece desde el icono con un genio suave) y HyperOS (la animación del sistema con tu velocidad y rebote). Se dibuja con OpenGL en un hilo propio para que vaya fluido en gama media.
 - **Arrastrar para cerrar como una lámpara.** La ventana cuelga del dedo y se balancea.
 - **Recientes que se doblan** según la fuerza con la que deslizas las tarjetas.
 - **Iconos que se hunden** al pulsarlos y **zoom del fondo** al abrir apps.

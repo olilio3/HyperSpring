@@ -111,7 +111,7 @@ final class I18n {
         i("icehome_curtain_on", "Bending recents",
                 "In recents, cards bend the other way depending on how hard you swipe them. Applies after restarting the launcher.");
         i("icehome_genie_style", "Animation style",
-                "0 = classic genie with a tail. 3 = Depth: no genie; the window comes out of the icon as a tilted sheet (top away, narrower), straightens as it fills the screen and does the same in reverse when closing, with a motion blur trail. Set it with Top narrowing and Motion blur. 8 = HyperOS: the real system animation, drawn by HyperOS; only the speed and bounce set here change (no motion blur). 10 = iOS 27: the app comes out of the icon in miniature, with its screen shape, and grows to fill the screen; the icon side is a little narrower (more with more Strength): bottom for icons at the bottom, top for icons at the top, straight in the middle. The background blur comes from HyperOS advanced textures. Removed styles (1, 2, 4, 5, 6, 7 and 9) are read as iOS 27.");
+                "0 = classic genie with a tail. 3 = Depth: no genie; the window comes out of the icon as a tilted sheet (top away, narrower), straightens as it fills the screen and does the same in reverse when closing, with a motion blur trail. Set it with Top narrowing and Motion blur. 8 = HyperOS: the real system animation, drawn by HyperOS; only the speed and bounce set here change (no motion blur). 10 = iOS 27: the app comes out of the icon in miniature, with its screen shape, and grows to fill the screen; the icon side is a little narrower (more with more Strength): bottom for icons at the bottom, top for icons at the top, straight in the middle. The background blur comes from HyperOS advanced textures. Called iOS 27 (legacy) in settings. 11 = iOS 26: the icon grows in place and stretches into a pill with very round corners until it fills the screen; the app is fitted to the width, the icon side is a little narrower and leans towards it (more with more Strength) and the home screen dims behind. It has its own springs (Speed and Bounce still apply on top). Removed styles (1, 2, 4, 5, 6, 7 and 9) are read as iOS 27.");
         i("icehome_push", "Push icons",
                 "When an app opens, the other icons move gently away from it, in step with the window; the farthest ones barely move. When it closes they come back the same way, in reverse. Works with any style. 0 turns it off.");
         i("icehome_push_wave", "Icons in a wave",
@@ -121,7 +121,7 @@ final class I18n {
         i("icehome_depth_taper", "Top narrowing",
                 "Depth only: how much narrower the window looks at the top than at the bottom while it leaves the icon or goes back to it, in %. 0 keeps it straight.");
         i("icehome_depth_blur", "Motion blur",
-                "The trail the window leaves as it moves, like a photo with the shutter open. Higher, more trail. 0 turns it off. iOS 27 doesn't use it. Uses some GPU while the window moves fast.");
+                "The trail the window leaves as it moves, like a photo with the shutter open. Higher, more trail. 0 turns it off. The iOS styles don't use it. Uses some GPU while the window moves fast.");
         i("icehome_genie_quality", "Animation resolution",
                 "Sharpness of the animation. Higher looks sharper but uses more GPU; on modest phones, 50–60 %.");
         i("icehome_genie_fps", "Frames per second",

@@ -28,7 +28,8 @@ def jstr(name):
     for lit, ident in re.findall(r'"((?:[^"\\]|\\.)*)"|\b([A-Z_]{4,})\b', re.sub(r'//[^\n]*', '', m.group(1))):
         out += bytes(lit, 'utf8').decode('unicode_escape') if ident == '' else JS[ident]
     return out
-for n in ('PERSP', 'SPLASH_AT', 'VERTEX', 'FRAGMENT_BODY', 'FRAGMENT_WINDOW', 'FRAGMENT_SPLASH'):
+for n in ('PERSP', 'SPLASH_AT', 'VERTEX', 'FRAGMENT_BODY', 'FRAGMENT_WINDOW', 'FRAGMENT_SPLASH',
+          'PROBE_VERTEX', 'PROBE_FRAGMENT'):
     JS[n] = jstr(n)
 
 def comp(kind, code, what):
@@ -48,3 +49,12 @@ for name, frag, extra in (('ventana', 'FRAGMENT_WINDOW', ''), ('inicio', 'FRAGME
     ok = C.c_int(); gl.glGetProgramiv(p, 0x8B82, C.byref(ok))
     print('genio,', name + ':', 'OK' if ok.value else 'ERROR')
     if not ok.value: sys.exit(1)
+
+# Muestra de 8×8 que mira si una captura llegó vacía (issue #73).
+p = gl.glCreateProgram()
+gl.glAttachShader(p, comp(0x8B31, JS['PROBE_VERTEX'], 'PROBE_VERTEX'))
+gl.glAttachShader(p, comp(0x8B30, JS['PROBE_FRAGMENT'], 'PROBE_FRAGMENT'))
+gl.glLinkProgram(p)
+ok = C.c_int(); gl.glGetProgramiv(p, 0x8B82, C.byref(ok))
+print('captura vacía:', 'OK' if ok.value else 'ERROR')
+if not ok.value: sys.exit(1)

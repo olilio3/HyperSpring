@@ -185,9 +185,23 @@ final class GlRenderer {
             + "uniform vec4 ex;\n"
             + "uniform vec4 ex2;\n"
             + "uniform float fullHalf;\n"
+            // iOS 26: 0 = el contenido se estira a la forma (los demás estilos); si no, la
+            // proporción (alto/ancho) de la pantalla: app e icono van al ancho y pegados arriba, y lo
+            // que no cabe abajo se recorta (la forma es más baja que la pantalla).
+            + "uniform float fit;\n"
             + "varying vec2 vE;\n"
             + "varying vec2 vD;\n"
             + PERSP
+            // iOS: dónde está cada lado a la altura v (0 arriba, 1 abajo), de 0 (x de la esquina
+            // de arriba) a 1 (x de la de abajo). t va del extremo ancho (0) al estrecho (1): la
+            // potencia (1,35) deja ancho más tramo y el smoothstep pone los lados verticales en
+            // las esquinas. Con 1.0 y sin smoothstep sería la línea recta de antes.
+            + "float iosEdge(float v, float wide) {\n"
+            + "  float t = clamp(mix(1.0 - v, v, wide), 0.0, 1.0);\n"
+            + "  float b = pow(t, 1.35);\n"
+            + "  float e = b * b * (3.0 - 2.0 * b);\n"
+            + "  return mix(1.0 - e, e, wide);\n"
+            + "}\n"
             + "void main() {\n"
             + "  vec2 p = vec2(gl_FragCoord.x, bufH - gl_FragCoord.y) / scale;\n"
             + "  float wE, h, u, s, d;\n"
@@ -209,13 +223,29 @@ final class GlRenderer {
             + "      vv = (-k1 - w) / (2.0 * k2);\n"
             + "      if (vv < -0.5 || vv > 1.5) vv = (-k1 + w) / (2.0 * k2);\n"
             + "    }\n"
-            + "    vec2 den = e + gq * vv, num = hv - f * vv;\n"
-            + "    float uu = abs(den.x) > abs(den.y) ? num.x / den.x : num.y / den.y;\n"
-            + "    wE = max(length(mix(q1, q2, vv) - mix(q0, q3, vv)), 1.0);\n"
+            // Lados curvos (3.6.1): con lados rectos el cambio de anchura de arriba abajo era una
+            // línea (un trapecio). En iOS la anchura cambia en curva: el lado ancho sigue ancho
+            // casi hasta la mitad y la ventana se estrecha suave hacia el icono, con los lados
+            // verticales en las dos esquinas (forma de genio suave). Solo se curva la x de cada
+            // lado (iosEdge); la altura de cada fila no cambia, así que el vv de la bilineal sirve.
+            // Sin diferencia de anchura entre arriba y abajo (ventana quieta) no se nota nada.
+            + "    float wide = step(length(q2 - q3), length(q1 - q0));\n"
+            + "    float ev = iosEdge(vv, wide);\n"
+            + "    float evn = iosEdge(vv + 0.002, wide);\n"
+            + "    vec2 lp = vec2(mix(q0.x, q3.x, ev), mix(q0.y, q3.y, vv));\n"
+            + "    vec2 rp = vec2(mix(q1.x, q2.x, ev), mix(q1.y, q2.y, vv));\n"
+            + "    vec2 rw = rp - lp;\n"
+            + "    float uu = dot(p - lp, rw) / max(dot(rw, rw), 1.0);\n"
+            + "    wE = max(length(rw), 1.0);\n"
             + "    h = max(length(mix(q3, q2, uu) - mix(q0, q1, uu)), 1.0);\n"
             + "    u = clamp(uu, 0.0, 1.0);\n"
             + "    s = clamp(vv, 0.0, 1.0);\n"
-            + "    float dx = min(uu, 1.0 - uu) * wE, dy = min(vv, 1.0 - vv) * h;\n"
+            // Antialias de un píxel también donde el lado va inclinado: la distancia en
+            // horizontal se corrige con la pendiente de cada lado en esta fila.
+            + "    float hy = max(abs(q3.y - q0.y), 1.0) * 0.002;\n"
+            + "    float sl = (q3.x - q0.x) * (evn - ev) / hy, sr = (q2.x - q1.x) * (evn - ev) / hy;\n"
+            + "    float dx = min(uu * inversesqrt(1.0 + sl * sl), (1.0 - uu) * inversesqrt(1.0 + sr * sr)) * wE;\n"
+            + "    float dy = min(vv, 1.0 - vv) * h;\n"
             + "    float rad = min(g.w, min(wE * 0.5, h * 0.5));\n"
             + "    d = (dx < rad && dy < rad) ? rad - length(vec2(rad - dx, rad - dy)) : min(dx, dy);\n"
             + "  } else if (cup > 1.5) {\n"
@@ -246,6 +276,11 @@ final class GlRenderer {
             + "  }\n"
             // Lo que se mueve este punto: mezcla de la velocidad de los bordes según dónde está.
             // Así, al crecer, cada borde se desenfoca hacia fuera (un zoom) y el centro casi nada.
+            // Altura dentro de la app: la misma s, o (iOS 26) al ancho desde arriba.
+            // Con el ancho total de la forma (cur, el lado ancho), no el de la fila: en el lado
+            // estrecho h/wE pasaba de la proporción de la pantalla y se repetía la última fila.
+            + "  float wF = max(cur.z - cur.x, 1.0);\n"
+            + "  float sc = fit > 0.0 ? min(s * h / (wF * fit), 1.0) : s;\n"
             + "  vec2 mv = vec2(mix(vel.x, vel.z, u), mix(vel.y, vel.w, s));\n"
             + "  float ml = length(mv);\n"
             // El borde también se desenfoca: el antialias se ensancha con la estela.
@@ -254,7 +289,7 @@ final class GlRenderer {
             + "  if (a <= 0.0) { gl_FragColor = cup > 2.5 ? vec4(0.0, 0.0, 0.0, g.y * exp(d / max(g.z, 1.0))) : vec4(0.0); return; }\n"
             + "  vec4 col;\n"
             + "  if (ml * scale < 1.5) {\n"
-            + "    col = CONTENT(u, s);\n"
+            + "    col = CONTENT(u, sc);\n"
             + "  } else {\n"
             // Desenfoque de movimiento: 8 muestras a lo largo de la estela, centradas en el punto
             // (de −0,5 a +0,5 del recorrido). Es lo que haría una cámara con el obturador abierto.
@@ -262,7 +297,7 @@ final class GlRenderer {
             + "    col = vec4(0.0);\n"
             + "    for (int i = 0; i < 8; i++) {\n"
             + "      float t = float(i) / 7.0 - 0.5;\n"
-            + "      col += CONTENT(clamp(u - duv.x * t, 0.0, 1.0), clamp(s - duv.y * t, 0.0, 1.0));\n"
+            + "      col += CONTENT(clamp(u - duv.x * t, 0.0, 1.0), clamp(sc - duv.y * t, 0.0, 1.0));\n"
             + "    }\n"
             + "    col *= 0.125;\n"
             + "  }\n"
@@ -271,15 +306,23 @@ final class GlRenderer {
             // estiraba a toda la forma); lo que sobra arriba y abajo se desvanece a transparente, así la
             // forma acaba siendo solo el icono (rellenarlo con el color del borde dejaba franjas oscuras).
             + "  if (iconMix > 0.0) {\n"
-            + "    vec2 qm = (vec2(u, s) - 0.5) * vec2(wE, h) / max(min(wE, h), 1.0) + 0.5;\n"
+            // iOS 26: el icono, del ancho de la forma y arriba (como la app); debajo sigue la app.
+            + "    vec2 qm = fit > 0.0 ? vec2(u, s * h / wF)\n"
+            + "        : (vec2(u, s) - 0.5) * vec2(wE, h) / max(min(wE, h), 1.0) + 0.5;\n"
             + "    vec4 ik = vec4(0.0);\n"
-            + "    if (qm.x >= 0.0 && qm.x <= 1.0 && qm.y >= 0.0 && qm.y <= 1.0) ik = texture2D(iconTex, qm);\n"
+            // (Un píxel de margen abajo: con el redondeo, h/wF puede pasar de 1 por muy poco y el
+            // antialias del borde cogía el color de la app, una raya al posarse con apps oscuras.)
+            + "    bool inIcon = qm.x >= 0.0 && qm.x <= 1.0 && qm.y >= 0.0 && qm.y <= 1.0 + 1.0 / wF;\n"
+            + "    if (inIcon) ik = texture2D(iconTex, clamp(qm, 0.0, 1.0));\n"
             // Temas con iconos de cristal (semitransparentes, #56): el genio salía translúcido.
             // En el icono se ve como el del tema; según se aleja de él pasa a opaco. La forma
             // (esquinas, borde suave) se conserva: solo sube la opacidad de lo que ya se ve.
             + "    vec4 op = ik.a > 0.004 ? vec4(ik.rgb / ik.a, 1.0) * min(1.0, ik.a * 4.0) : vec4(0.0);\n"
             + "    ik = mix(ik, op, 1.0 - iconMix);\n"
-            + "    col = mix(col, ik, iconMix);\n"
+            // iOS 26: con la forma ya más alta que el icono, el icono va encima de la app (no en su
+            // lugar): en sus esquinas redondeadas (transparentes) se veía el escritorio, como mordiscos.
+            + "    if (fit > 0.0) ik += col * (1.0 - ik.a) * clamp((h / wF - 1.0) * 10.0, 0.0, 1.0);\n"
+            + "    col = mix(col, ik, (fit > 0.0 && !inIcon) ? 0.0 : iconMix);\n"
             + "  }\n"
             // (iOS: en el borde con antialias, la sombra por debajo, para que no quede una raya clara.)
             + "  gl_FragColor = col * a + (cup > 2.5 ? vec4(0.0, 0.0, 0.0, g.y * (1.0 - a)) : vec4(0.0));\n"
@@ -338,6 +381,8 @@ final class GlRenderer {
         float cup;
         /** Con captura: 1 = solo la captura; menos, fundida con la pantalla provisional. */
         float fade = 1f;
+        /** iOS 26: proporción alto/ancho de la pantalla (app e icono al ancho, arriba); 0 = estirados. */
+        float fit;
         /** Profundidad: inclinación (1/px), curvatura (1/px²) y empuje hacia el fondo de la lámina (ver PERSP). 0 = plana. */
         float tilt, curl, push;
         /** Profundidad: cuánto más lejos está arriba que abajo (ver Genie.applyTilt). */
@@ -514,6 +559,7 @@ final class GlRenderer {
         context = EGL14.EGL_NO_CONTEXT;
         java.util.Arrays.fill(programs, null);
         main = null;
+        probeProgram = probeFbo = probeTex = 0;              // eran del contexto que se va
     }
 
     private static boolean createContext() {
@@ -596,6 +642,113 @@ final class GlRenderer {
                 return null;
             }
         }
+    }
+
+    // ------------------------------------------------------------------ captura vacía (issue #73)
+
+    /**
+     * Lado de la muestra: la captura se dibuja en un cuadrado de 8×8 píxeles y se leen esos
+     * 64 puntos. Basta para saber si hay algo y leer tan poco no frena a la GPU (menos de 1 ms).
+     */
+    private static final int PROBE = 8;
+    /** Por debajo de esta opacidad (0-255) en todos los puntos, la captura está vacía. */
+    private static final int PROBE_MIN_ALPHA = 8;
+    private static final String PROBE_VERTEX =
+            "attribute vec2 aPos;\n"
+            + "varying vec2 uv;\n"
+            + "void main() {\n"
+            + "  uv = aPos;\n"
+            + "  gl_Position = vec4(aPos * 2.0 - 1.0, 0.0, 1.0);\n"
+            + "}\n";
+    static final String PROBE_FRAGMENT =
+            "#extension GL_OES_EGL_image_external : require\n"
+            + "precision mediump float;\n"
+            + "uniform samplerExternalOES content;\n"
+            + "varying vec2 uv;\n"
+            + "void main() {\n"
+            + "  gl_FragColor = texture2D(content, uv);\n"
+            + "}\n";
+    /** Programa, su atributo y su uniforme; búfer de 8×8 donde se dibuja (0 = aún no creados). */
+    private static int probeProgram, probePos, probeContent, probeFbo, probeTex;
+    private static final FloatBuffer probeQuad = (FloatBuffer) ByteBuffer.allocateDirect(8 * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer().put(new float[]{0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f}).position(0);
+    private static final ByteBuffer probePixels = ByteBuffer.allocateDirect(PROBE * PROBE * 4).order(ByteOrder.nativeOrder());
+
+    /**
+     * Hilo de dibujo, justo después de {@link #consume}: la captura que acaba de entrar en la
+     * textura de la ventana es transparente del todo.
+     *
+     * Por qué (issue #73): en algunos móviles con Android 16, la captura tomada al empezar el
+     * gesto de cerrar llega a tiempo y sin error, pero vacía. Es probable que el compositor aún
+     * no hubiera metido la app en la capa que el sistema le acaba de dar al launcher. Al cerrar
+     * no se vuelve a capturar, así que el genio se encogía entero sin contenido (solo el contorno).
+     * Con esto se nota y se pide otra captura.
+     *
+     * Ante cualquier fallo devuelve false: se usa la captura como siempre.
+     */
+    static boolean windowEmpty() {
+        Content c = main;
+        if (c == null || window == EGL14.EGL_NO_SURFACE) return false;
+        try {
+            makeCurrent();
+            if (probeProgram == 0) makeProbe();
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, probeFbo);
+            GLES20.glViewport(0, 0, PROBE, PROBE);
+            GLES20.glDisable(GLES20.GL_BLEND);              // copiar tal cual, sin mezclar
+            GLES20.glUseProgram(probeProgram);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, c.windowTexture);
+            GLES20.glUniform1i(probeContent, 0);
+            probeQuad.position(0);
+            GLES20.glEnableVertexAttribArray(probePos);
+            GLES20.glVertexAttribPointer(probePos, 2, GLES20.GL_FLOAT, false, 0, probeQuad);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+            GLES20.glDisableVertexAttribArray(probePos);
+            probePixels.position(0);
+            GLES20.glReadPixels(0, 0, PROBE, PROBE, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, probePixels);
+            int max = 0;
+            for (int i = 3; i < PROBE * PROBE * 4; i += 4) max = Math.max(max, probePixels.get(i) & 255);
+            return max < PROBE_MIN_ALPHA;
+        } catch (Throwable e) {
+            Log.e("genio: no se pudo mirar la captura", e);
+            return false;
+        } finally {
+            // El genio dibuja en la pantalla (búfer 0); beginFrame vuelve a poner tamaño y mezcla.
+            try {
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** Crea el programa y el búfer de 8×8 de {@link #windowEmpty} (con el contexto actual). */
+    private static void makeProbe() {
+        int id = GLES20.glCreateProgram();
+        GLES20.glAttachShader(id, Program.compile(GLES20.GL_VERTEX_SHADER, PROBE_VERTEX));
+        GLES20.glAttachShader(id, Program.compile(GLES20.GL_FRAGMENT_SHADER, PROBE_FRAGMENT));
+        GLES20.glLinkProgram(id);
+        int[] ok = new int[1];
+        GLES20.glGetProgramiv(id, GLES20.GL_LINK_STATUS, ok, 0);
+        if (ok[0] == 0) throw new IllegalStateException("link: " + GLES20.glGetProgramInfoLog(id));
+        int[] names = new int[1];
+        GLES20.glGenTextures(1, names, 0);
+        int tex = names[0];
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex);
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, PROBE, PROBE, 0,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST);
+        GLES20.glGenFramebuffers(1, names, 0);
+        int fbo = names[0];
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
+        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, tex, 0);
+        int status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
+        if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) throw new IllegalStateException("framebuffer " + status);
+        probePos = GLES20.glGetAttribLocation(id, "aPos");
+        probeContent = GLES20.glGetUniformLocation(id, "content");
+        probeTex = tex;
+        probeFbo = fbo;
+        probeProgram = id;                                   // el último: solo si todo salió bien
     }
 
     /**
@@ -734,6 +887,7 @@ final class GlRenderer {
             GLES20.glUniform4f(p.vel, g.vel[0], g.vel[1], g.vel[2], g.vel[3]);
             GLES20.glUniform4f(p.ex, g.ex[0], g.ex[1], g.ex[2], g.ex[3]);
             GLES20.glUniform4f(p.ex2, g.ex2[0], g.ex2[1], g.ex2[2], g.ex2[3]);
+            GLES20.glUniform1f(p.fit, g.fit);
             mesh.position(0);
             GLES20.glEnableVertexAttribArray(p.pos);
             GLES20.glVertexAttribPointer(p.pos, 2, GLES20.GL_FLOAT, false, 0, mesh);
@@ -806,7 +960,7 @@ final class GlRenderer {
     /** Un programa con sus uniformes. */
     private static final class Program {
         final int id, pos, content, texM, iconTex, splash, fade, bend, flip, cup, buf, cur, icon, g, iconMix, fullHalf, bg, scale, bufH,
-                persp, vel, ex, ex2;
+                persp, vel, ex, ex2, fit;
 
         Program(String fragment) {
             id = GLES20.glCreateProgram();
@@ -838,6 +992,7 @@ final class GlRenderer {
             vel = u("vel");
             ex = u("ex");
             ex2 = u("ex2");
+            fit = u("fit");
         }
 
         private int u(String name) {
