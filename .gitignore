@@ -11,3 +11,6 @@ local-build/out-maven/
 *.keystore
 !local-build/**/debug.keystore
 .claude/worktrees/
+.venv/
+local-build/cristal/
+local-build/__pycache__/

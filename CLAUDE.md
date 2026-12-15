@@ -66,6 +66,7 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
 - **Shaders, valídalos siempre antes de compilar:**
   - **AGSL:** `python3 local-build/agsl_check.py <archivo.java>`. Necesita `pip install skia-python`.
   - **GLSL del genio:** `python3 local-build/gl_check.py`. Necesita Mesa; en Windows, usa WSL.
+- **Medir un cristal (iOS 26 o el nuestro) con capturas:** `local-build/glass_measure.py`, guía en `docs/MEDIR_CRISTAL.md`. Nunca se saca nada del firmware de Apple. Usa el entorno `.venv` (numpy y Pillow); `glass_measure.py prueba` lo comprueba.
 
 ## Cómo trabajar aquí
 
