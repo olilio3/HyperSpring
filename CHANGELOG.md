@@ -17,6 +17,7 @@
 - **Copy only part of the log** (home screen or system).
 
 **Fixes**
+- Control center glass: while opening, it no longer shows for a moment the background of the previous time you opened it. Until the new screenshot is ready it keeps the HyperOS blur, and then the glass fades in. The glass also arrives sooner: about 0.2 s after opening instead of 0.3 s, and no more waits of over a second on a busy phone. The blur of the screenshot is now done on the GPU (falls back to the CPU if the phone can't), and the PIN pad glass appears sooner.
 - iOS 26: the app no longer ends bigger than the screen and springs back, and the window no longer swings to the side opposite the icon. The live app comes back sooner (it used to show a frozen screenshot for up to a second).
 - iOS 26: while an app is still starting, the icon keeps growing in place instead of showing a black shape.
 - iOS 26 with transparent (glass) icons: the window closes into a solid glass icon tinted by the wallpaper, instead of a grey square with the app inside.

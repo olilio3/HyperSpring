@@ -828,6 +828,13 @@ public final class CcGlass {
      */
     private static final Map<View, Boolean> WINDOW_WATCHED = new WeakHashMap<>();
     private static final Set<View> WINDOW_STALE = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    /**
+     * Ventanas que acaban de aparecer (abrir el centro de control, mostrarse el volumen). Solo
+     * su primera captura hace el fundido de entrada: las que se repiten con la ventana a la vista
+     * (teclado PIN con fondo animado, notificaciones) también la marcan vieja, y si cada una
+     * reiniciara el fundido el cristal parpadearía.
+     */
+    private static final Set<View> WINDOW_NEW = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
 
     /**
      * Desenfoque del fondo: HyperOS 3 lo aplica muy fuerte y oscuro. Se escala el valor que el
@@ -869,8 +876,23 @@ public final class CcGlass {
                             View root = (View) XposedHelpers.callMethod(p.thisObject, "getView");
                             // Con el cristal apagado nadie usa la foto, y hacerla (y rehacer todas las
                             // fichas al llegar) caía en plena apertura.
-                            if (Tune.ccOn) capture(root);
-                            else if (root != null) reload(root.getContext());
+                            if (Tune.ccOn) {
+                                if (root != null) {
+                                    // La captura que hay es de la vez anterior (otra pantalla detrás):
+                                    // se marca vieja y se devuelve ya la mezcla de MIUI que quitó el
+                                    // cristal, para que durante la espera no se vea la pieza sin
+                                    // desenfoque ninguno.
+                                    View win = root.getRootView();
+                                    WINDOW_STALE.add(win);
+                                    WINDOW_NEW.add(win);
+                                    for (Skin s : SKINS.values()) {
+                                        if (s.host.getRootView() == win) s.syncMiBlur();
+                                    }
+                                    openAt = android.os.SystemClock.uptimeMillis();
+                                    openWaiting = true;
+                                }
+                                capture(root);
+                            } else if (root != null) reload(root.getContext());
                             if (root != null) root.postDelayed(new Runnable() {
                                 @Override
                                 public void run() {
@@ -925,6 +947,12 @@ public final class CcGlass {
         Bitmap b = bgSoft;
         if (b == null || ccRatio <= 0.01f || !c.isHardwareAccelerated()) return;
         try {
+            // Solo con la captura de esta ventana y ya llegada: la vieja es de otra pantalla.
+            View win = root.getRootView();
+            View br = backdropRoot != null ? backdropRoot.get() : null;
+            if (br != win || WINDOW_STALE.contains(win)) return;
+            float fade = glassFade();
+            if (fade < 1f) root.postInvalidateOnAnimation();
             if (bgBound != b) {
                 BG_PAINT.setShader(GlassShader.linear(b));
                 android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
@@ -939,7 +967,7 @@ public final class CcGlass {
             BG_MATRIX.setScale(1f / bgSoftScale, 1f / bgSoftScale);
             BG_MATRIX.postTranslate(-BG_LOC[0], -BG_LOC[1]);
             BG_PAINT.getShader().setLocalMatrix(BG_MATRIX);
-            BG_PAINT.setAlpha(Math.round(255 * BG_ALPHA * Math.min(1f, ccRatio)));
+            BG_PAINT.setAlpha(Math.round(255 * BG_ALPHA * Math.min(1f, ccRatio) * fade));
             int save = c.save();
             c.translate(root.getScrollX(), root.getScrollY());
             c.drawRect(0, 0, root.getWidth(), root.getHeight(), BG_PAINT);
@@ -997,58 +1025,82 @@ public final class CcGlass {
         final android.util.DisplayMetrics dm = cc.getResources().getDisplayMetrics();
         if (worker == null) {
             // Desde la semilla: con todas las CPU (ver com.icehome.up.Threads).
-            worker = com.icehome.up.Threads.start("HyperSpring-ccglass", android.os.Process.THREAD_PRIORITY_DEFAULT);
+            worker = com.icehome.up.Threads.start("HyperSpring-ccglass", CAPTURE_PRIORITY);
         }
+        // Tiempos de cada paso, para el registro de la apertura (ver «captura nueva … ms»):
+        // [0] pedida, [1] empieza en el hilo, [2] foto, [3] ajustes, [4] cristal, [5] fondo.
+        final long[] tm = new long[6];
+        tm[0] = android.os.SystemClock.uptimeMillis();
         worker.post(new Runnable() {
             @Override
             public void run() {
                 try {
+                    tm[1] = android.os.SystemClock.uptimeMillis();
                     // La foto lo primero: leer ajustes (IPC) antes la retrasaba y salía el propio cristal.
                     final float frame = frameScale();
                     Bitmap shot = screenshot(display, own, frame);
+                    tm[2] = android.os.SystemClock.uptimeMillis();
                     NotifGlass.shotTaken();             // la foto ya está: la emergente puede volver a verse
                     if (shot == null) {
                         captureDone();
                         return;
                     }
-                    // Ajustes al día para el desenfoque, pero como mucho cada 2 s: con el PIN de
-                    // cristal a la vista hay hasta 30 capturas por segundo, y cada lectura es una
-                    // consulta a la app (IPC). Los cambios de ajustes ya llegan aparte (reload).
-                    long tl = android.os.SystemClock.uptimeMillis();
-                    if (tl - lastTuneLoad > 2000) {
-                        lastTuneLoad = tl;
-                        Tune.load(cc.getContext());
-                    }
+                    // Los ajustes ya no se leen aquí: la consulta a la app (IPC) tardaba hasta medio
+                    // segundo en plena apertura. Se leen al final, con la captura ya entregada.
+                    tm[3] = android.os.SystemClock.uptimeMillis();
                     lastShot = shot;
                     lastDensity = dm.density;
                     lastFrame = frame;
                     float pxPerSample = sampleDp() * dm.density;
                     float blurDp = volLook ? VolumeFx.GLASS_BLUR_DP : Tune.ccBlur;
                     lastVolLook = volLook;
-                    final Bitmap small = GlassShader.shrinkBlur(shot, 1f / frame, pxPerSample, blurDp * dm.density);
-                    if (small == null) {
+                    // Primero en la GPU (como HyperLight); si no puede, la CPU de siempre.
+                    final GlassShader.Shrunk sh = GlassShader.shrinkBlurFast(shot, 1f / frame, pxPerSample, blurDp * dm.density);
+                    if (sh == null) {
                         captureDone();
                         return;
                     }
+                    final Bitmap small = sh.bmp;
+                    final boolean viaGpu = sh.gpu;
                     final float scale = 1f / pxPerSample;
                     // Se mira aquí, en el hilo de la captura, no en el principal: el teclado PIN
                     // descarta una foto negra (fondo dibujado dentro de SystemUI) y usa la suya.
-                    final boolean isDark = LockClock.dark(small);
+                    // (con la GPU ya viene calculado al leer la imagen; con la CPU, aquí)
+                    final boolean isDark = sh.dark;
+                    tm[4] = android.os.SystemClock.uptimeMillis();
                     float bgPx = BG_SAMPLE_DP * dm.density;
-                    final Bitmap soft = VIBRANT_BACKGROUND
-                            ? GlassShader.shrinkBlur(shot, 1f / frame, bgPx, BG_BLUR_DP * dm.density) : null;
+                    GlassShader.Shrunk softS = VIBRANT_BACKGROUND
+                            ? GlassShader.shrinkBlurFast(shot, 1f / frame, bgPx, BG_BLUR_DP * dm.density) : null;
+                    final Bitmap soft = softS != null ? softS.bmp : null;
                     final float softScale = 1f / bgPx;
-                    new Handler(Looper.getMainLooper()).post(new Runnable() {
+                    tm[5] = android.os.SystemClock.uptimeMillis();
+                    // Al hilo principal como mensaje asíncrono y delante de la cola: durante la
+                    // apertura está lleno de trabajo de la animación y la captura esperaba detrás
+                    // hasta 250 ms. Asíncrono = no lo frena la barrera de Choreographer.
+                    android.os.Message msg = android.os.Message.obtain(MAIN, new Runnable() {
                         @Override
                         public void run() {
                             if (backdrop == null) {
                                 note("HyperSpring CC: captura de fondo OK " + small.getWidth() + "x" + small.getHeight());
                             }
-                            // Barra de volumen: el cristal entra con un fundido corto cuando llega la
-                            // primera captura de esta aparición (antes aparecía de golpe, «no muy limpio»).
+                            // El cristal entra con un fundido corto cuando llega la primera captura de
+                            // esta aparición (sirve al volumen y al centro de control): mientras tanto
+                            // se ve el desenfoque de MIUI y no la foto vieja de otra pantalla.
                             View prevRoot = backdropRoot != null ? backdropRoot.get() : null;
-                            if (volLook && (prevRoot != window || WINDOW_STALE.contains(window))) {
-                                volGlassAt = android.os.SystemClock.uptimeMillis();
+                            // «|» y no «||»: la marca de ventana nueva se quita siempre, aunque cambie la ventana.
+                            if (WINDOW_NEW.remove(window) | prevRoot != window) {
+                                glassAt = android.os.SystemClock.uptimeMillis();
+                            }
+                            if (openWaiting && window == ccWindow()) {
+                                long end = android.os.SystemClock.uptimeMillis();
+                                // Reparto: espera hasta pedirla, cola del hilo, foto, ajustes (IPC),
+                                // cristal (copia de la GPU + desenfoque), fondo de color y vuelta al hilo principal.
+                                note("HyperSpring CC: captura nueva " + (end - openAt) + " ms tras abrir"
+                                        + " (pedir " + (tm[0] - openAt) + ", cola " + (tm[1] - tm[0])
+                                        + ", foto " + (tm[2] - tm[1]) + ", ajustes " + (tm[3] - tm[2])
+                                        + ", cristal " + (tm[4] - tm[3]) + ", fondo " + (tm[5] - tm[4])
+                                        + ", principal " + (end - tm[5]) + ")" + (viaGpu ? " gpu" : " cpu"));
+                                openWaiting = false;
                             }
                             backdrop = small;
                             backdropScale = scale;
@@ -1067,6 +1119,17 @@ public final class CcGlass {
                             PinGlass.backdropChanged();     // las teclas del PIN también se repintan
                         }
                     });
+                    msg.setAsynchronous(true);
+                    MAIN.sendMessageAtFrontOfQueue(msg);
+                    // Ajustes al día para el desenfoque, pero como mucho cada 2 s: con el PIN de
+                    // cristal a la vista hay hasta 30 capturas por segundo, y cada lectura es una
+                    // consulta a la app (IPC). Los cambios de ajustes ya llegan aparte (reload).
+                    // Valen para la captura siguiente.
+                    long tl = android.os.SystemClock.uptimeMillis();
+                    if (tl - lastTuneLoad > 2000) {
+                        lastTuneLoad = tl;
+                        Tune.load(cc.getContext());
+                    }
                 } catch (Throwable t) {
                     once("capture", t);
                     if (++captureFails >= CAPTURE_FAILS_MAX) {
@@ -1109,9 +1172,32 @@ public final class CcGlass {
         capture(root, Math.max(16L, gap));
     }
 
-    /** Cuándo llegó la captura de esta aparición de la barra de volumen (para el fundido). */
-    private static long volGlassAt;
-    private static final float VOL_FADE_MS = 220f;
+    /**
+     * Cuándo llegó la captura nueva de esta aparición (para el fundido). Hasta entonces se ve el
+     * desenfoque de MIUI (instantáneo) y no la captura vieja, que sería de otra pantalla.
+     */
+    private static long glassAt;
+    /**
+     * Prioridad del hilo de las capturas. Con la normal (0) perdía la CPU frente a todo lo que se
+     * mueve al abrir el centro de control: en un Redmi 14C cargado esperaba hasta 1 s sin hacer
+     * nada (medido el 15/12). Su trabajo es corto, así que puede ir con la de dibujar (-4).
+     */
+    private static final int CAPTURE_PRIORITY = android.os.Process.THREAD_PRIORITY_DISPLAY;
+    /** Hilo principal, para entregar las capturas. */
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    // 120 ms: con 220 el cristal tardaba en verse del todo más que la propia espera de la foto
+    // y se notaba el retraso (15/12). Más corto ya sería un salto.
+    private static final float GLASS_FADE_MS = 120f;
+
+    /** Cuándo se abrió el centro de control y si seguimos esperando su captura (solo para el registro). */
+    private static long openAt;
+    private static boolean openWaiting;
+
+    /** Avance del fundido de entrada del cristal (0 a 1, suavizado: lento al principio y al final). */
+    private static float glassFade() {
+        float f = clamp01((android.os.SystemClock.uptimeMillis() - glassAt) / GLASS_FADE_MS);
+        return f * f * (3f - 2f * f);
+    }
 
     /** Uptime de la última captura buena y si salió negra. Para el teclado PIN. */
     private static volatile long backdropAt;
@@ -1142,7 +1228,10 @@ public final class CcGlass {
     /** La ventana de {@code host} se ha vuelto a mostrar: la próxima vez, captura nueva. */
     static void markStale(View host) {
         View root = host.getRootView();
-        if (root != null) WINDOW_STALE.add(root);
+        if (root != null) {
+            WINDOW_STALE.add(root);
+            WINDOW_NEW.add(root);
+        }
     }
 
     /** Fin de una captura que no llegó a usarse (en el hilo principal). */
@@ -1165,14 +1254,13 @@ public final class CcGlass {
     }
 
     /**
-     * ¿Vale la captura actual para las piezas de esta ventana? La del centro de control se
-     * captura al abrirse (hookOpen). Las demás ventanas del plugin (volumen) piden la suya al
+     * ¿Vale la captura actual para las piezas de esta ventana? Todas las ventanas (también la
+     * del centro de control, que además pide la suya al abrirse en hookOpen) piden la suya al
      * aparecer y, hasta tenerla, no usan la de otra pantalla.
      */
     private static boolean backdropFits(View host) {
         View root = host.getRootView();
         if (root == null) return false;
-        if (root == ccWindow()) return true;
         watchWindow(root);
         View br = backdropRoot != null ? backdropRoot.get() : null;
         if (br == root && !WINDOW_STALE.contains(root)) return true;
@@ -1185,10 +1273,12 @@ public final class CcGlass {
         if (WINDOW_WATCHED.containsKey(root)) return;
         WINDOW_WATCHED.put(root, Boolean.TRUE);
         WINDOW_STALE.add(root);
+        WINDOW_NEW.add(root);
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View v) {
                 WINDOW_STALE.add(v);
+                WINDOW_NEW.add(v);
                 for (Skin s : SKINS.values()) if (s.host.getRootView() == v) s.syncMiBlur();
                 if (Tune.ccOn) capture(v);
             }
@@ -1216,7 +1306,7 @@ public final class CcGlass {
 
     private static void reload(final android.content.Context ctx) {
         if (worker == null) {
-            worker = com.icehome.up.Threads.start("HyperSpring-ccglass", android.os.Process.THREAD_PRIORITY_DEFAULT);
+            worker = com.icehome.up.Threads.start("HyperSpring-ccglass", CAPTURE_PRIORITY);
         }
         worker.postDelayed(new Runnable() {
             @Override
@@ -1237,7 +1327,7 @@ public final class CcGlass {
     public static void retune(final android.content.Context ctx) {
         if (worker == null) {
             // Desde la semilla: con todas las CPU (ver com.icehome.up.Threads).
-            worker = com.icehome.up.Threads.start("HyperSpring-ccglass", android.os.Process.THREAD_PRIORITY_DEFAULT);
+            worker = com.icehome.up.Threads.start("HyperSpring-ccglass", CAPTURE_PRIORITY);
         }
         worker.post(new Runnable() {
             @Override
@@ -1246,9 +1336,11 @@ public final class CcGlass {
                 try {
                     Tune.load(ctx);
                     Bitmap shot = lastShot;
-                    small0 = shot == null ? null
-                            : GlassShader.shrinkBlur(shot, 1f / lastFrame, sampleDp() * lastDensity,
-                            (lastVolLook ? VolumeFx.GLASS_BLUR_DP : Tune.ccBlur) * lastDensity);
+                    if (shot != null) {
+                        GlassShader.Shrunk r = GlassShader.shrinkBlurFast(shot, 1f / lastFrame, sampleDp() * lastDensity,
+                                (lastVolLook ? VolumeFx.GLASS_BLUR_DP : Tune.ccBlur) * lastDensity);
+                        small0 = r == null ? null : r.bmp;
+                    }
                 } catch (Throwable t) {
                     once("retune", t);           // la captura anterior pudo liberarse: se usa la que hay
                 }
@@ -1711,6 +1803,9 @@ public final class CcGlass {
             if (!FULL_GLASS || !CLEAR_MIUI_BLEND) return;
             boolean want = Tune.ccOn && backdrop != null && on && eligible && !suppressed
                     && (!host.isAttachedToWindow() || backdropFits(host))
+                    // La mezcla de MIUI se quita solo al acabar el fundido: durante él nuestro cristal
+                    // entra encima de ella y no hay ningún instante transparente.
+                    && (!host.isAttachedToWindow() || glassFade() >= 1f)
                     && (currentActive() < 0.5f || solidContent)
                     && Build.VERSION.SDK_INT >= 33 && !shaderBroken;
             if (want && !miCleared) {
@@ -2137,12 +2232,10 @@ public final class CcGlass {
                 u.setFloatUniform("bandAlpha", 1f);
                 u.setFloatUniform("active", act);
                 underPaint.setShader(u);
-                float fadeIn = 1f;
-                if (vol) {
-                    float f = clamp01((android.os.SystemClock.uptimeMillis() - volGlassAt) / VOL_FADE_MS);
-                    fadeIn = f * f * (3f - 2f * f);      // suave al principio y al final
-                    if (f < 1f) host.postInvalidateOnAnimation();
-                }
+                // Fundido de entrada siempre (no solo en el volumen): acabado, se quita la mezcla de MIUI.
+                float fadeIn = glassFade();
+                if (fadeIn < 1f) host.postInvalidateOnAnimation();
+                else if (!miCleared) syncMiBlur();
                 underPaint.setAlpha(Math.round(255 * clamp01(1f - act * 2f) * fadeIn));
                 int save = c.save();
                 c.translate(host.getScrollX(), host.getScrollY());

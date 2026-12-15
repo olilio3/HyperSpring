@@ -1,6 +1,7 @@
 package com.icehome.up.cc;
 
 import android.graphics.Bitmap;
+import android.graphics.Paint;
 import android.graphics.BitmapShader;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
@@ -380,6 +381,10 @@ public final class GlassShader {
 
     /** Lo mismo que vivid() del shader, en la CPU. Si cambias uno, cambia el otro. */
     static Bitmap vividCopy(Bitmap src, float sat, float tone, float darker, float white) {
+        // La captura ahora es HARDWARE (sale de la GPU) y esos Bitmap no dejan leer píxeles: se copia
+        // aquí, en el hilo de horneado, que no es el principal.
+        if (src.getConfig() == Bitmap.Config.HARDWARE) src = src.copy(Bitmap.Config.ARGB_8888, false);
+        if (src == null) return null;
         int w = src.getWidth(), h = src.getHeight();
         int[] px = new int[w * h];
         src.getPixels(px, 0, w, 0, 0, w, h);
@@ -470,6 +475,124 @@ public final class GlassShader {
             s.setPixels(px, 0, w, 0, 0, w, h);
         }
         return s;
+    }
+
+    /** Resultado de reducir y desenfocar: la imagen, si es negra y por qué camino salió. */
+    static final class Shrunk {
+        final Bitmap bmp;
+        final boolean dark;
+        final boolean gpu;
+
+        Shrunk(Bitmap bmp, boolean dark, boolean gpu) {
+            this.bmp = bmp;
+            this.dark = dark;
+            this.gpu = gpu;
+        }
+    }
+
+    /**
+     * Lo que hace CcGlass: primero la GPU (rápida) y, si no puede, la CPU de siempre. Así el
+     * resto del código no tiene que saber qué camino se usó. Hilo de captura, nunca el principal.
+     */
+    static Shrunk shrinkBlurFast(Bitmap src, float screenPerSrc, float pxPerSample, float blurPx) {
+        Shrunk g = gpuShrinkBlur(src, screenPerSrc, pxPerSample, blurPx);
+        if (g != null) return g;
+        Bitmap b = shrinkBlur(src, screenPerSrc, pxPerSample, blurPx);
+        return b == null ? null : new Shrunk(b, LockClock.dark(b), false);
+    }
+
+    // --- Reducir y desenfocar en la GPU (como HyperLight) -------------------------------------
+    // La CPU tardaba 110-170 ms en el Helio G81: gran parte era copiar el Bitmap HARDWARE a la
+    // memoria normal (leer de la GPU) y luego las cajas. Aquí la foto se queda en la GPU: se dibuja
+    // a tamaño reducido con un RenderEffect de desenfoque y el resultado también es HARDWARE.
+    private static final int GPU_MAX_FAILS = 3;
+    private static int gpuFails;                            // fallos seguidos (solo el hilo de captura)
+    private static boolean gpuOff;                          // tras varios fallos seguidos, ya no se intenta
+    private static android.graphics.HardwareRenderer gpuRenderer;   // uno para todas las llamadas
+
+    static Shrunk gpuShrinkBlur(Bitmap src, float screenPerSrc, float pxPerSample, float blurPx) {
+        // setWaitForPresent es de la API 34; antes se usa la CPU.
+        if (gpuOff || src == null || android.os.Build.VERSION.SDK_INT < 34) return null;
+        android.media.ImageReader reader = null;
+        android.media.Image img = null;
+        android.hardware.HardwareBuffer hb = null;
+        try {
+            float f = screenPerSrc / pxPerSample;           // misma fórmula que shrinkBlur: mismo tamaño
+            int w = Math.max(8, Math.round(src.getWidth() * f)), h = Math.max(8, Math.round(src.getHeight() * f));
+            // Lector nuevo cada vez: si se reutilizara, volvería a escribir en un búfer que todavía
+            // usa el Bitmap que se está dibujando en pantalla.
+            reader = android.media.ImageReader.newInstance(w, h, android.graphics.PixelFormat.RGBA_8888, 1,
+                    android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE
+                            | android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
+                            | android.hardware.HardwareBuffer.USAGE_CPU_READ_RARELY);
+            if (gpuRenderer == null) gpuRenderer = new android.graphics.HardwareRenderer();
+            android.graphics.HardwareRenderer hr = gpuRenderer;
+            hr.setSurface(reader.getSurface());
+            android.graphics.RenderNode node = new android.graphics.RenderNode("hs-shrink");
+            node.setPosition(0, 0, w, h);
+            android.graphics.RecordingCanvas rc = node.beginRecording(w, h);
+            rc.scale(w / (float) src.getWidth(), h / (float) src.getHeight());
+            rc.drawBitmap(src, 0, 0, new Paint(Paint.FILTER_BITMAP_FLAG));
+            node.endRecording();
+            // sigma en px de salida; createBlurEffect pide el radio (sigma = 0,57735·radio + 0,5).
+            float sigma = blurPx / pxPerSample;
+            float radius = Math.max(0f, (sigma - 0.5f) / 0.57735f);
+            // CLAMP: con otro modo los bordes se mezclan con transparente y salen oscuros.
+            node.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
+            hr.setContentRoot(node);
+            hr.createRenderRequest().setWaitForPresent(true).syncAndDraw();
+            long until = android.os.SystemClock.uptimeMillis() + 50;
+            while ((img = reader.acquireLatestImage()) == null && android.os.SystemClock.uptimeMillis() < until) {
+                android.os.SystemClock.sleep(3);
+            }
+            if (img == null) throw new IllegalStateException("la GPU no entregó imagen");
+            // Mientras la imagen está abierta se mira si es negra (mismo criterio que LockClock.dark:
+            // cada 4 px, media de RGB < 3): el PIN descarta una foto negra.
+            boolean dark = true;
+            android.media.Image.Plane pl = img.getPlanes()[0];
+            java.nio.ByteBuffer bb = pl.getBuffer();
+            int rs = pl.getRowStride(), ps = pl.getPixelStride();
+            long sum = 0;
+            int n = 0;
+            for (int y = 0; y < h; y += 4) {
+                for (int x = 0; x < w; x += 4) {
+                    int o = y * rs + x * ps;
+                    sum += (bb.get(o) & 255) + (bb.get(o + 1) & 255) + (bb.get(o + 2) & 255);   // RGBA
+                    n++;
+                }
+            }
+            dark = n == 0 || sum / (3 * n) < 3;
+            hb = img.getHardwareBuffer();
+            Bitmap out = Bitmap.wrapHardwareBuffer(hb, android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB));
+            if (out == null) throw new IllegalStateException("wrapHardwareBuffer dio null");
+            gpuFails = 0;
+            return new Shrunk(out, dark, true);
+        } catch (Throwable t) {
+            if (++gpuFails >= GPU_MAX_FAILS) {
+                gpuOff = true;
+                CcGlass.note("HyperSpring CC: desenfoque en GPU desactivado tras " + GPU_MAX_FAILS
+                        + " fallos seguidos (" + t + "); se usa la CPU");
+            }
+            return null;
+        } finally {
+            // El Bitmap devuelto conserva su propia referencia al búfer: se puede soltar todo.
+            try {
+                if (hb != null) hb.close();
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (img != null) img.close();
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (gpuRenderer != null) gpuRenderer.setSurface(null);
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (reader != null) reader.close();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static void box(int[] in, int[] out, int w, int h, int r, boolean horizontal) {

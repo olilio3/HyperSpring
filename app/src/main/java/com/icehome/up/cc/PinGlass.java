@@ -1377,6 +1377,9 @@ public final class PinGlass {
     /** Desde cuándo se quiere el fondo: una captura anterior puede ser de otra pantalla. */
     static volatile long wantSince;
     private static boolean looping, shotDone;                           // solo hilo principal
+    // Para medir cuánto tarda el cristal en estar listo desde que el teclado se ve (solo hilo principal).
+    private static long shownAt;                                        // 0 = aún transparente
+    private static boolean shownLogged;
     private static final Runnable TICK = new Runnable() {
         @Override
         public void run() {
@@ -1393,6 +1396,8 @@ public final class PinGlass {
         if (looping) return;
         looping = true;
         shotDone = false;
+        shownAt = 0;
+        shownLogged = false;
         wantSince = SystemClock.uptimeMillis();
         main().post(TICK);
     }
@@ -1430,8 +1435,17 @@ public final class PinGlass {
             // volvía. No hay riesgo de bucle eterno: arriba ya se para solo al apagar la pantalla,
             // desbloquear o quitarse el teclado (host == null).
             if (seenAlpha(host) < 0.01f) {
-                main().postDelayed(TICK, 300);
+                // Cada 100 ms y no 300: la espera es barata (solo mira un alfa) y con 300 ms se
+                // perdían hasta 300 ms entre que el teclado aparece y se pide la captura.
+                shownAt = 0;
+                main().postDelayed(TICK, 100);
                 return;
+            }
+            long nowT = SystemClock.uptimeMillis();
+            if (shownAt == 0) shownAt = nowT;                           // acaba de verse
+            if (!shownLogged && (CcGlass.pinBackdrop(host, wantSince) != null || CcGlass.pinDark(host, wantSince))) {
+                shownLogged = true;                                     // una vez por aparición
+                com.icehome.up.telon.Log.i("teclado PIN: cristal " + (nowT - shownAt) + " ms tras verse");
             }
             long delay = 500;
             if (CcGlass.canCapture()) {
