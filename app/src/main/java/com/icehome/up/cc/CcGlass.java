@@ -1087,9 +1087,23 @@ public final class CcGlass {
                             // esta aparición (sirve al volumen y al centro de control): mientras tanto
                             // se ve el desenfoque de MIUI y no la foto vieja de otra pantalla.
                             View prevRoot = backdropRoot != null ? backdropRoot.get() : null;
-                            // «|» y no «||»: la marca de ventana nueva se quita siempre, aunque cambie la ventana.
-                            if (WINDOW_NEW.remove(window) | prevRoot != window) {
+                            // Solo al aparecer la ventana: si cada cambio de ventana reiniciara el fundido,
+                            // dos ventanas turnándose la captura harían latir el cristal.
+                            if (WINDOW_NEW.remove(window)) {
                                 glassAt = android.os.SystemClock.uptimeMillis();
+                            }
+                            // Aviso si la captura va y viene entre dos ventanas (más de 6 veces en 2 s).
+                            if (prevRoot != null && prevRoot != window) {
+                                long nowS = android.os.SystemClock.uptimeMillis();
+                                if (nowS - swapSince > 2000) {
+                                    swapSince = nowS;
+                                    swaps = 0;
+                                }
+                                if (++swaps == 6) {
+                                    note("HyperSpring CC: la captura alterna entre ventanas: "
+                                            + prevRoot.getClass().getSimpleName() + " y " + window.getClass().getSimpleName()
+                                            + (prevRoot == ccWindow() || window == ccWindow() ? " (una es el centro de control)" : ""));
+                                }
                             }
                             if (openWaiting && window == ccWindow()) {
                                 long end = android.os.SystemClock.uptimeMillis();
@@ -1177,6 +1191,9 @@ public final class CcGlass {
      * desenfoque de MIUI (instantáneo) y no la captura vieja, que sería de otra pantalla.
      */
     private static long glassAt;
+    /** Cambios de ventana de la captura en los últimos 2 s (para el aviso de arriba). */
+    private static long swapSince;
+    private static int swaps;
     /**
      * Prioridad del hilo de las capturas. Con la normal (0) perdía la CPU frente a todo lo que se
      * mueve al abrir el centro de control: en un Redmi 14C cargado esperaba hasta 1 s sin hacer
@@ -1261,6 +1278,10 @@ public final class CcGlass {
     private static boolean backdropFits(View host) {
         View root = host.getRootView();
         if (root == null) return false;
+        // El centro de control cerrado no pide capturas: sus piezas pueden seguir dibujándose sin
+        // verse, y cada captura suya le quitaba la foto a la barra de volumen, que pedía otra, y así
+        // en bucle: el cristal del volumen «latía» entre el desenfoque de HyperOS y el nuestro (16/12).
+        if (root == ccWindow() && ccRatio <= 0.001f) return false;
         watchWindow(root);
         View br = backdropRoot != null ? backdropRoot.get() : null;
         if (br == root && !WINDOW_STALE.contains(root)) return true;

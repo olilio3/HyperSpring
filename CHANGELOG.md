@@ -6,6 +6,8 @@
 - Control center glass: while opening, it no longer shows for a moment the background of the previous time you opened it. Until the new screenshot is ready it keeps the HyperOS blur, and then the glass fades in.
 - The control center glass shows up faster: the screenshot behind it is now blurred on the GPU (with a fallback to the CPU), the capture thread no longer waits behind other work, and it is delivered first to the main thread. On a Redmi 14C it went from about 0.3 s (and over 1 s on a busy phone) to 0.06–0.2 s.
 - PIN pad glass appears sooner after the keyboard shows.
+- iPhone-style volume bar: its glass no longer pulses between the HyperOS blur and the liquid glass.
+- Fluid clock: the digits now fly on their own spring to the clock widget instead of following the home screen zoom, which made them stutter. The widget appears once the home screen has settled.
 
 ## 3.7.0
 

@@ -209,6 +209,8 @@ public final class FluidHome {
         int[] at = restPos(v);
         rest.set(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight());
         sent[0] = Float.NaN;
+        settled = false;
+        landWait = false;
         following = v;
         follow.run();
         sendGlyphs(v);
@@ -245,6 +247,16 @@ public final class FluidHome {
     private static final android.graphics.Matrix global = new android.graphics.Matrix();
     private static final float[] sent = new float[4];
     private static View following;
+    /** El widget está en su sitio de reposo; las cifras ya llegaron y esperan a que lo esté. */
+    private static boolean settled, landWait;
+    private static final Runnable LAND_CAP = new Runnable() {
+        @Override
+        public void run() {
+            if (!landWait) return;
+            landWait = false;
+            show(140);
+        }
+    };
 
     private static final Runnable follow = new Runnable() {
         @Override
@@ -258,6 +270,15 @@ public final class FluidHome {
                 global.mapRect(now);
                 float sx = now.width() / Math.max(1f, rest.width()), sy = now.height() / Math.max(1f, rest.height());
                 float tx = now.left - rest.left * sx, ty = now.top - rest.top * sy;
+                // ¿Ya está en su sitio de reposo (menos de 1 px)? Las cifras de SystemUI aterrizan
+                // ahí, así que el widget solo se enseña cuando coincide con ellas.
+                settled = Math.abs(sx - 1f) * rest.width() < 1f && Math.abs(sy - 1f) * rest.height() < 1f
+                        && Math.abs(tx) < 1f && Math.abs(ty) < 1f;
+                if (settled && landWait) {
+                    landWait = false;
+                    show(140);
+                    return;
+                }
                 // Solo si ha cambiado (medio píxel en el borde): quieto, no se manda nada.
                 boolean changed = Float.isNaN(sent[0]) || Math.abs(tx - sent[2]) > 0.5f || Math.abs(ty - sent[3]) > 0.5f
                         || Math.abs(sx - sent[0]) * rest.width() > 0.5f || Math.abs(sy - sent[1]) * rest.height() > 0.5f;
@@ -285,7 +306,16 @@ public final class FluidHome {
             done();
             return;
         }
-        com.icehome.up.telon.Log.i("reloj fluido: escritorio al aterrizar, escala " + sent[0] + " desplazado " + sent[2] + "," + sent[3]);
+        com.icehome.up.telon.Log.i("reloj fluido: escritorio al aterrizar, escala " + sent[0] + " desplazado " + sent[2] + "," + sent[3]
+                + (following != null && !settled ? " (espera a que se quede quieto)" : ""));
+        // Si el escritorio aún hace su zoom, el widget se enseñaría en otro sitio que las cifras:
+        // se espera a que se quede quieto (follow lo enseña). SAFETY lo enseña igualmente a los 2,5 s.
+        if (following != null && !settled) {
+            landWait = true;
+            // Como mucho 600 ms: SystemUI quita sus cifras a los 1,9 s, y el widget no puede faltar.
+            MAIN.postDelayed(LAND_CAP, 600);
+            return;
+        }
         show(140);
     }
 

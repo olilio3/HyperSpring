@@ -353,9 +353,12 @@ public final class FluidClock {
         } else if (m.what == GLYPHS && flight != null) {
             b.setClassLoader(Bitmap.class.getClassLoader());
             flight.arrived(b, SystemClock.uptimeMillis());
-        } else if (m.what == MOVE && flight != null) {
-            float[] f = b.getFloatArray("m");
-            if (f != null && f.length == 4) flight.follow(f);
+        } else if (m.what == MOVE) {
+            // Ya no se sigue al escritorio mientras vuelan las cifras: sus posiciones llegaban del
+            // launcher por mensaje, tarde y a saltos (su hilo está muy ocupado al desbloquear), y
+            // las cifras iban a tirones detrás de la animación de HyperOS (16/12). Ahora vuelan con
+            // su propio muelle hasta el sitio de reposo del widget, y el launcher espera a que el
+            // escritorio se quede quieto para enseñarlo (FluidHome.land).
         } else if (m.what == DONE && flight != null) {
             flight.finish();
         }
