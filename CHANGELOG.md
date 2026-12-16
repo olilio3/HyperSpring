@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.7.1
+
+**Fixes**
+- Control center glass: while opening, it no longer shows for a moment the background of the previous time you opened it. Until the new screenshot is ready it keeps the HyperOS blur, and then the glass fades in.
+- The control center glass shows up faster: the screenshot behind it is now blurred on the GPU (with a fallback to the CPU), the capture thread no longer waits behind other work, and it is delivered first to the main thread. On a Redmi 14C it went from about 0.3 s (and over 1 s on a busy phone) to 0.06–0.2 s.
+- PIN pad glass appears sooner after the keyboard shows.
+
 ## 3.7.0
 
 **Sorry for the long wait since 3.6.0.** This one took much longer than planned, but it is a big update: it gathers everything built since then (development builds 3.7.0 to 3.10.58, never published one by one), the new **iOS 26** animation style and many fixes.
@@ -17,7 +24,6 @@
 - **Copy only part of the log** (home screen or system).
 
 **Fixes**
-- Control center glass: while opening, it no longer shows for a moment the background of the previous time you opened it. Until the new screenshot is ready it keeps the HyperOS blur, and then the glass fades in. The glass also arrives sooner: about 0.2 s after opening instead of 0.3 s, and no more waits of over a second on a busy phone. The blur of the screenshot is now done on the GPU (falls back to the CPU if the phone can't), and the PIN pad glass appears sooner.
 - iOS 26: the app no longer ends bigger than the screen and springs back, and the window no longer swings to the side opposite the icon. The live app comes back sooner (it used to show a frozen screenshot for up to a second).
 - iOS 26: while an app is still starting, the icon keeps growing in place instead of showing a black shape.
 - iOS 26 with transparent (glass) icons: the window closes into a solid glass icon tinted by the wallpaper, instead of a grey square with the app inside.
