@@ -2085,13 +2085,14 @@ public class SettingsActivity extends Activity {
             // (cuánto se deforma) solo de los genios (clásico y Copa). El desenfoque va en todos.
             final boolean taper = "icehome_depth_taper".equals(key);
             final boolean glOnly = GL_ONLY.contains(key);
-            if (taper || glOnly || "icehome_genie_strength".equals(key)) {
+            final boolean blur26 = "icehome_ios26_blur".equals(key);
+            if (taper || blur26 || glOnly || "icehome_genie_strength".equals(key)) {
                 Runnable vis = new Runnable() {
                     @Override
                     public void run() {
                         int style = Genie.migrate(Math.round(stored(item(Tune.ITEMS, "icehome_genie_style"))));
                         boolean genie = style == Genie.STYLE_CLASSIC || Genie.ios(style);   // la intensidad
-                        boolean show = taper ? style == Genie.STYLE_DEPTH : glOnly ? style != Genie.STYLE_HYPEROS : genie;
+                        boolean show = taper ? style == Genie.STYLE_DEPTH : blur26 ? style == Genie.STYLE_IOS26 : glOnly ? style != Genie.STYLE_HYPEROS : genie;
                         row.setVisibility(show ? View.VISIBLE : View.GONE);
                     }
                 };

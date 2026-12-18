@@ -1,5 +1,41 @@
 # Changelog
 
+## 3.7.2
+
+**Changes**
+
+iOS 26 opening and closing animation measured frame by frame against a real iPhone 18 Pro (four opens and four closes of the same app):
+
+- Opening follows the physics measured on the iPhone (Phone app from the first dock slot, edges measured frame by frame): the size follows a critically damped spring of about 0.25 s, the height lags a little behind the width (so the card starts wider and lower), and the center goes ahead of the size (0.13-0.14 s), so the window moves quickly a little toward the middle and finishes growing there, like on the iPhone, instead of growing out of the icon. Closing goes from 0.27 s to 0.24 s.
+- The window comes out of the icon as a small copy of the app and grows diagonally to fill the screen, from wherever the icon is. Before it came out flat, travelled to the center and only stretched there.
+- Closing redone like the iPhone: the app shrinks almost in place (it even rises a little) and only then drops into the icon, and it stays the app until the very end. Before, it waited for the window screenshot and showed up already next to the icon ("it snaps into the icon").
+- The card is the app from the first frame instead of the icon growing first.
+- New: the home screen blurs behind the app while opening and closing (setting "Home screen blur", iOS 26 only). HyperSpring draws it itself, so it also works on phones without window blur; with a live wallpaper there is no blur.
+
+- With the default Strength (2.2) the sheet now bends as much as on iOS 26 (it bent about three quarters of that). Higher values bend it more.
+- iOS 26 closing, depending on where the icon is: with the icon at the bottom the window becomes a trapezoid that is narrower at the bottom, with the icon at the top an upside-down one, and with the icon in the middle it stays almost straight (before it narrowed in the middle). The sides curve very slightly inward, like the iOS pill (before they bulged slightly outward).
+- iOS 26: the window lands in its icon with a small bounce: it goes a little smaller than the icon and comes back.
+
+**Performance**
+- Smoother opening and closing: each new screenshot of the window is now prepared on the GPU as soon as it arrives, between two frames. Before, the next frame paid for it (5-9 ms on a Mali-G52) and often skipped a refresh.
+- The log no longer counts as stutters the refreshes that are skipped on purpose because nothing moves (5-6 false stutters at the end of every close). Those false stutters also made "Automatic resolution" lower the sharpness for no reason.
+
+**Fixes**
+- iOS 26: the window bends as soon as you swipe home. What was left of the finger after letting go held the bend back for the first frames and then made it grow late.
+- iOS 26: closing no longer slows down halfway and then speeds up again. When the window was already shrinking (for example with the home button), the animation started over with the small rise and pause of the beginning; it now carries on with the movement it already had.
+- iOS 26: the end of the close no longer jumps. The bend switched off in the last three frames and the card lost half its height at once; it now fades out from 40 % of the way, so the height goes down evenly into the icon.
+- iOS 26: when a closing app keeps going to its icon on its own (because another app opens meanwhile), it no longer jumps: it continues from what you see.
+- The blurred home screen behind the animation is no longer zoomed and shifted after an app was opened in landscape.
+- The light edge of the iOS 26 card no longer glows too much where the card is translucent.
+- iOS 26: closing with the home button no longer jumps back. The window shrank to about 70 % while the screenshot was being taken, then came back to almost full screen when the animation appeared, and shrank again. It now continues from the size you see.
+- iOS 26: the window is now drawn as a sheet that bends over the home screen, not as a flat shape. Each part of the window arrives a few milliseconds apart: when opening, the side away from the icon gets there first and the icon side a moment later; when closing, the icon side touches the icon first and the rest follows. The sides bend differently depending on where the icon is (bottom, top or middle), the app inside bends with the sheet, and the parts that lean back get a little darker. The icon itself never bends. The home screen darkens much less behind it (20 % instead of 45 %). Measured against a slow-motion iOS 26 video: the sides stay almost straight (about 10-15 % narrower on the icon side, like a card tilted in perspective), the app inside is never squashed and the card is not darkened.
+- Opening an app that has not drawn yet (for example Settings after Android closed it) no longer turns into a black card halfway: the window keeps showing the app's last image, or its icon, until the app draws, and only then is handed back.
+- iOS 26: the window no longer looks like a flat square. It keeps the icon's round corners on the way and only takes the screen corners at the end, the corners are continuous like on the iPhone (not quarter circles) and as round as on iOS 26 (they looked about half as round before), and it has a soft shadow and a thin light edge that separate it from the blurred home screen. Both fade out at full screen.
+- Opening no longer ends with a blurred flash and the app at 95 % growing slowly: when the app draws its first screen, MIUI started a second animation of the window that is now kept at full screen.
+- iOS 26: the window no longer goes off the screen and then back to the center when the icon is near an edge (for example the first dock slot). Like on the iPhone, it is pushed inside the screen and the edge next to the icon stays on the screen edge.
+- Opening no longer shows a black empty card for a moment when the saved image of the app was empty.
+- The last image of an app is now also saved when you close it with the home button (before, only with the gesture), so it opens with its image instead of the icon growing and the app fading in from black.
+
 ## 3.7.1
 
 **Fixes**

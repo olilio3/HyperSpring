@@ -216,6 +216,15 @@ final class GlassFolder {
         XposedBridge.log("IceHome: cristal suave en carpetas activo");
     }
 
+    /** Desplazamiento actual del fondo (0-1) entre páginas; lo usa el desenfoque del genio. */
+    static float wallOffsetX() {
+        return wallOffsetX;
+    }
+
+    static float wallOffsetY() {
+        return wallOffsetY;
+    }
+
     private static boolean offsetsHooked;
 
     /**

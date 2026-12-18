@@ -102,8 +102,11 @@ final class GlRenderer {
             + "uniform vec4 vel;\n"
             + "uniform vec4 ex;\n"
             + "uniform vec4 ex2;\n"
+            + "uniform float sheet;\n"
+            + "uniform vec4 rows[24];\n"
             + "varying vec2 vE;\n"
             + "varying vec2 vD;\n"
+            + "varying vec2 vS;\n"
             + PERSP
             + "vec2 row(float s) {\n"
             + "  float q = max(g.x, 0.0001);\n"
@@ -125,6 +128,32 @@ final class GlRenderer {
             + "  float mb = 2.0 + 0.5 * max(max(abs(vel.x), abs(vel.y)), max(abs(vel.z), abs(vel.w)));\n"
             // iOS (cup 3): el cuadrilátero de esquinas ex.xy, ex.zw, ex2.xy, ex2.zw. La malla es el
             // rectángulo que lo contiene; el fragment shader recorta la forma exacta.
+            + "  vS = vec2(0.0, 1.0);\n"
+            // iOS 26, la hoja: la fila k de la malla (0..64) va a su franja. Las filas 1..63 recorren
+            // la hoja de arriba (v = 0) abajo (v = 1) interpolando entre las 24 franjas; la 0 y la 64
+            // son el margen (antialias y sombra) por encima y por debajo. Cada fila lleva sus bordes
+            // (vE), la corrección por la pendiente de cada lado (vD) y su v y su luz (vS).
+            + "  if (cup > 2.5 && sheet > 0.5) {\n"
+            + "    float k = floor(aRow.x * 64.0 + 0.5);\n"
+            + "    float vv = clamp((k - 1.0) / 62.0, 0.0, 1.0);\n"
+            + "    float fi = vv * 23.0;\n"
+            + "    float i0 = min(floor(fi), 22.0);\n"
+            + "    vec4 ra = rows[int(i0)];\n"
+            + "    vec4 rb = rows[int(i0) + 1];\n"
+            + "    vec4 r = mix(ra, rb, fi - i0);\n"
+            + "    float m = mb + 3.0 * g.z;\n"
+            + "    float y = r.x;\n"
+            + "    if (k < 0.5) y = rows[0].x - m;\n"
+            + "    if (k > 63.5) y = rows[23].x + m;\n"
+            + "    float dyr = max(rb.x - ra.x, 0.01);\n"
+            + "    float sl = (rb.y - ra.y) / dyr, sr = (rb.z - ra.z) / dyr;\n"
+            + "    vE = r.yz;\n"
+            + "    vD = vec2(inversesqrt(1.0 + sl * sl), inversesqrt(1.0 + sr * sr));\n"
+            + "    vS = vec2(vv, r.w);\n"
+            + "    float xs = aRow.y < 0.5 ? r.y - m : r.z + m;\n"
+            + "    gl_Position = vec4(xs * scale / buf.x * 2.0 - 1.0, 1.0 - 2.0 * y * scale / buf.y, 0.0, 1.0);\n"
+            + "    return;\n"
+            + "  }\n"
             + "  if (cup > 2.5) {\n"
             + "    float x0 = min(min(ex.x, ex.z), min(ex2.x, ex2.z)), x1 = max(max(ex.x, ex.z), max(ex2.x, ex2.z));\n"
             + "    float y0 = min(min(ex.y, ex.w), min(ex2.y, ex2.w)), y1 = max(max(ex.y, ex.w), max(ex2.y, ex2.w));\n"
@@ -179,6 +208,9 @@ final class GlRenderer {
             // borde (izquierdo, arriba, derecho, abajo) mientras «el obturador está abierto».
             // En los demás estilos los dos son 0 y todo queda como antes.
             + "uniform float cup;\n"
+            + "uniform float curve26;\n"
+            + "uniform float rim;\n"
+            + "uniform float radNear;\n"
             + "uniform vec3 persp;\n"
             + "uniform vec4 vel;\n"
             // iOS: las 4 esquinas de su cuadrilátero (ver Genie.shapeOnly); media pantalla.
@@ -189,18 +221,26 @@ final class GlRenderer {
             // proporción (alto/ancho) de la pantalla: app e icono van al ancho y pegados arriba, y lo
             // que no cabe abajo se recorta (la forma es más baja que la pantalla).
             + "uniform float fit;\n"
+            // iOS 26, la hoja: 1 = la forma son las franjas (vE, vD y vS por fila, ver VERTEX).
+            + "uniform float sheet;\n"
             + "varying vec2 vE;\n"
             + "varying vec2 vD;\n"
+            + "varying vec2 vS;\n"
             + PERSP
             // iOS: dónde está cada lado a la altura v (0 arriba, 1 abajo), de 0 (x de la esquina
             // de arriba) a 1 (x de la de abajo). t va del extremo ancho (0) al estrecho (1): la
             // potencia (1,35) deja ancho más tramo y el smoothstep pone los lados verticales en
             // las esquinas. Con 1.0 y sin smoothstep sería la línea recta de antes.
+            // curve26 (iOS 26): 0 = curva de siempre, 1 = la del iPhone 18 Pro (17/12/2026): los
+            // lados bajan casi rectos desde el extremo ancho y se van cerrando cada vez más hacia
+            // el icono, sin enderezarse al final (como un vaso): t elevado a 2 (modelo de 4 esquinas, medido: casi rectos arriba y se cierran más hacia el icono). La S de siempre
+            // se ponía vertical en la esquina estrecha, y los lados rectos (3.7.2) parecían un trapecio.
             + "float iosEdge(float v, float wide) {\n"
             + "  float t = clamp(mix(1.0 - v, v, wide), 0.0, 1.0);\n"
             + "  float b = pow(t, 1.35);\n"
             + "  float e = b * b * (3.0 - 2.0 * b);\n"
-            + "  return mix(1.0 - e, e, wide);\n"
+            + "  float c = pow(t, 2.0);\n"
+            + "  return mix(mix(1.0 - e, e, wide), mix(1.0 - c, c, wide), curve26);\n"
             + "}\n"
             + "void main() {\n"
             + "  vec2 p = vec2(gl_FragCoord.x, bufH - gl_FragCoord.y) / scale;\n"
@@ -210,7 +250,22 @@ final class GlRenderer {
             // con la inversa de la interpolación bilineal (el contenido se deforma con la forma); la
             // distancia al borde, en px, con el ancho y el alto del cuadrilátero en ese punto, y las
             // esquinas redondeadas como en los demás estilos (antialias de un píxel).
-            + "  if (cup > 2.5) {\n"
+            // iOS 26, la hoja (ver Genie.ios26): cada fila llega con sus bordes (vE), su v dentro de
+            // la app y su luz (vS). Arriba y abajo de la hoja, en ex.x y ex.y, y el alto de la franja
+            // de delante (la que manda en el contenido al ancho) en ex.z. Esquinas continuas como las
+            // de Apple: superelipse de exponente 3,3 que llega a 1,53 veces el radio (ver abajo).
+            + "  if (cup > 2.5 && sheet > 0.5) {\n"
+            + "    wE = max(vE.y - vE.x, 1.0);\n"
+            + "    h = max(ex.z, 1.0);\n"
+            + "    u = clamp((p.x - vE.x) / wE, 0.0, 1.0);\n"
+            + "    s = clamp(vS.x, 0.0, 1.0);\n"
+            + "    float dx = min((p.x - vE.x) * vD.x, (vE.y - p.x) * vD.y);\n"
+            + "    float dy = min(p.y - ex.x, ex.y - p.y);\n"
+            + "    float radS = min(g.w * 1.53, min(wE, max(ex.y - ex.x, 1.0)) * 0.5);\n"
+            + "    vec2 cs = max(vec2(radS - dx, radS - dy), 0.0) / max(radS, 0.001);\n"
+            + "    float nrm = pow(pow(cs.x, 3.3) + pow(cs.y, 3.3), 0.303);\n"
+            + "    d = (dx < radS && dy < radS) ? (1.0 - nrm) * radS : min(dx, dy);\n"
+            + "  } else if (cup > 2.5) {\n"
             + "    vec2 q0 = ex.xy, q1 = ex.zw, q2 = ex2.xy, q3 = ex2.zw;\n"
             + "    vec2 e = q1 - q0, f = q3 - q0, gq = q0 - q1 + q2 - q3, hv = p - q0;\n"
             + "    float k2 = gq.x * f.y - gq.y * f.x;\n"
@@ -246,8 +301,26 @@ final class GlRenderer {
             + "    float sl = (q3.x - q0.x) * (evn - ev) / hy, sr = (q2.x - q1.x) * (evn - ev) / hy;\n"
             + "    float dx = min(uu * inversesqrt(1.0 + sl * sl), (1.0 - uu) * inversesqrt(1.0 + sr * sr)) * wE;\n"
             + "    float dy = min(vv, 1.0 - vv) * h;\n"
-            + "    float rad = min(g.w, min(wE * 0.5, h * 0.5));\n"
+            // Esquinas del lado estrecho (el del icono) con su propio radio (radNear, iOS 26):
+            // en el iPhone son bastante más redondas que las del lado ancho. El lado estrecho
+            // es el de abajo si wide = 1 y el de arriba si wide = 0. Con radNear <= 0, igual que antes.
+            + "    float nearSide = mix(step(vv, 0.5), step(0.5, vv), wide);\n"
+            + "    float rBase = (radNear > 0.0 && nearSide > 0.5) ? radNear : g.w;\n"
+            + "    float rad = min(rBase, min(wE * 0.5, h * 0.5));\n"
             + "    d = (dx < rad && dy < rad) ? rad - length(vec2(rad - dx, rad - dy)) : min(dx, dy);\n"
+            // Esquinas continuas de iOS (solo iOS 26), en vez del cuarto de círculo (que deja una unión
+            // seca con el lado recto y delata el cuadrado plano). Superelipse de exponente 3,3 que llega
+            // a 1,53 veces el radio: así se mete en la diagonal lo mismo que un círculo de ese radio (se
+            // ve igual de redonda) y empieza a curvarse antes, como la esquina continua de Apple. La de
+            // antes (exponente 5, x1,28) se pegaba tanto al ángulo recto que se veía la mitad de redonda
+            // (medido en un vídeo de iOS 26, 17/12/2026: ~8 % del ancho frente a ~29 %). El max evita
+            // pow de un negativo; cerca del borde esta d es casi la distancia real (sirve para el antialias).
+            + "    if (curve26 > 0.5) {\n"
+            + "      float radS = min(rad * 1.53, min(wE, h) * 0.5);\n"
+            + "      vec2 cs = max(vec2(radS - dx, radS - dy), 0.0) / max(radS, 0.001);\n"
+            + "      float nrm = pow(pow(cs.x, 3.3) + pow(cs.y, 3.3), 0.303);\n"
+            + "      d = (dx < radS && dy < radS) ? (1.0 - nrm) * radS : min(dx, dy);\n"
+            + "    }\n"
             + "  } else if (cup > 1.5) {\n"
             // Profundidad: de la pantalla al punto de la lámina (y0, x0), y allí, como siempre,
             // la distancia al borde redondeado. Se pasa a píxeles de pantalla con la escala de
@@ -302,6 +375,17 @@ final class GlRenderer {
             + "    col *= 0.125;\n"
             + "  }\n"
             + "  col = col + bg * (1.0 - col.a);\n"
+            // Hoja de iOS 26: lo que va inclinado hacia el fondo (la franja comprimida) recibe menos
+            // luz (vS.y < 1). En los demás estilos vS.y es 1.
+            + "  col.rgb *= vS.y;\n"
+            // Filo de luz (iOS 26): vale 1 en el borde y 0 a 2,5 px hacia dentro. d ya va en px de
+            // pantalla (p se divide por scale), así que no hace falta pasar de unidades.
+            + "  if (rim > 0.0) {\n"
+            + "    float edge = 1.0 - clamp(d / 2.5, 0.0, 1.0);\n"
+            // Hacia vec3(col.a), el blanco en alfa premultiplicado: hacia vec3(1.0) el color pasaba
+            // de su alfa donde la forma es translúcida (brillo sumado en el borde).
+            + "    col.rgb = mix(col.rgb, vec3(col.a), rim * edge);\n"
+            + "  }\n"
             // Fundido con el icono. El icono va cuadrado y centrado (antes se
             // estiraba a toda la forma); lo que sobra arriba y abajo se desvanece a transparente, así la
             // forma acaba siendo solo el icono (rellenarlo con el color del borde dejaba franjas oscuras).
@@ -379,6 +463,12 @@ final class GlRenderer {
         float flip;
         /** 1 = forma de copa; 0 = genio clásico. */
         float cup;
+        /** iOS 26: 0 = la curva en S de siempre, 1 = la del iPhone (ver iosEdge); solo lo pone Genie.ios26. */
+        float curve26;
+        /** iOS 26: fuerza del filo de luz en el borde de la tarjeta (0 = sin filo, y en todos los demás estilos). */
+        float rim26;
+        /** iOS 26: radio en px de las dos esquinas del lado estrecho (el del icono); 0 = igual que radius. */
+        float radiusNear;
         /** Con captura: 1 = solo la captura; menos, fundida con la pantalla provisional. */
         float fade = 1f;
         /** iOS 26: proporción alto/ancho de la pantalla (app e icono al ancho, arriba); 0 = estirados. */
@@ -391,7 +481,17 @@ final class GlRenderer {
         final float[] vel = new float[4];
         /** iOS: esquinas del cuadrilátero, en px: ex = arriba-izq. y arriba-der., ex2 = abajo-der. y abajo-izq. */
         final float[] ex = new float[4], ex2 = new float[4];
+        /**
+         * iOS 26, la hoja (ver Genie.ios26): 1 = la forma son las {@link #SHEET_ROWS} franjas de
+         * {@link #rows}; 0 = el cuadrilátero de siempre (todos los demás estilos).
+         */
+        float sheet;
+        /** Franjas de arriba abajo, 4 números cada una: y, borde izquierdo, borde derecho (px) y luz (0-1). */
+        final float[] rows = new float[SHEET_ROWS * 4];
     }
+
+    /** Franjas de la hoja de iOS 26. La malla ({@link #ROWS} filas) las recorre interpolando. */
+    static final int SHEET_ROWS = 24;
 
     static String fragment(boolean window) {
         return (window ? FRAGMENT_WINDOW : FRAGMENT_SPLASH) + FRAGMENT_BODY;
@@ -463,6 +563,11 @@ final class GlRenderer {
     }
 
     static SurfaceControl layer, parent;
+    /**
+     * Tamaño de la pantalla en la última {@link #ensure}. El búfer puede ser mayor: tras girar se
+     * queda con lo máximo de ambos lados (cuadrado), y el desenfoque del fondo debe cubrir solo la pantalla.
+     */
+    private static int screenW0, screenH0;
     private static Surface output;
     private static int width, height;          // tamaño del búfer (media resolución)
     static boolean warmed;
@@ -477,6 +582,8 @@ final class GlRenderer {
         float sc0 = Math.max(0.5f, Math.min(1f, wantedScale));
         int w = Math.round(screenW * sc0), h = Math.round(screenH * sc0);
         boolean sameScale = Math.abs(sc0 - scale) < 0.001f;
+        screenW0 = screenW;
+        screenH0 = screenH;
         if (layer != null && layer.isValid() && parent == root && sameScale && w <= width && h <= height
                 && window != EGL14.EGL_NO_SURFACE) {
             return true;
@@ -560,6 +667,11 @@ final class GlRenderer {
         java.util.Arrays.fill(programs, null);
         main = null;
         probeProgram = probeFbo = probeTex = 0;              // eran del contexto que se va
+        blurProgram = blurTex = 0;
+        blurBroken = false;
+        Bitmap old = blurUploaded;
+        blurUploaded = null;
+        if (old != null && !old.isRecycled()) old.recycle();
     }
 
     private static boolean createContext() {
@@ -628,6 +740,19 @@ final class GlRenderer {
     }
 
     /** Hilo de dibujo: pasa la última captura a la textura principal. Devuelve de quién era, o null. */
+    /** Como {@link #consume}, pero solo si la captura que espera es de {@code owner}. */
+    static boolean consumeFor(Object owner) {
+        synchronized (queueLock) {
+            if (!queued || queuedOwner != owner || window == EGL14.EGL_NO_SURFACE) return false;
+            try {
+                makeCurrent();                              // updateTexImage necesita el contexto
+            } catch (Throwable e) {
+                return false;                               // la deja en espera para render()
+            }
+            return consume() == owner;
+        }
+    }
+
     static Object consume() {
         synchronized (queueLock) {
             if (!queued) return null;
@@ -647,10 +772,11 @@ final class GlRenderer {
     // ------------------------------------------------------------------ captura vacía (issue #73)
 
     /**
-     * Lado de la muestra: la captura se dibuja en un cuadrado de 8×8 píxeles y se leen esos
-     * 64 puntos. Basta para saber si hay algo y leer tan poco no frena a la GPU (menos de 1 ms).
+     * Lado de la muestra: la captura se dibuja en un cuadrado de 32×32 píxeles y se leen esos
+     * 1024 puntos (4 KB). Basta para saber si hay algo y si es de un solo color, y leer tan poco no
+     * frena a la GPU (menos de 1 ms). Era 8×8, pero 64 puntos no bastaban para ver una interfaz oscura.
      */
-    private static final int PROBE = 8;
+    private static final int PROBE = 32;
     /** Por debajo de esta opacidad (0-255) en todos los puntos, la captura está vacía. */
     private static final int PROBE_MIN_ALPHA = 8;
     private static final String PROBE_VERTEX =
@@ -668,7 +794,7 @@ final class GlRenderer {
             + "void main() {\n"
             + "  gl_FragColor = texture2D(content, uv);\n"
             + "}\n";
-    /** Programa, su atributo y su uniforme; búfer de 8×8 donde se dibuja (0 = aún no creados). */
+    /** Programa, su atributo y su uniforme; búfer de 32×32 donde se dibuja (0 = aún no creados). */
     private static int probeProgram, probePos, probeContent, probeFbo, probeTex;
     private static final FloatBuffer probeQuad = (FloatBuffer) ByteBuffer.allocateDirect(8 * 4)
             .order(ByteOrder.nativeOrder()).asFloatBuffer().put(new float[]{0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f}).position(0);
@@ -687,31 +813,97 @@ final class GlRenderer {
      * Ante cualquier fallo devuelve false: se usa la captura como siempre.
      */
     static boolean windowEmpty() {
-        Content c = main;
-        if (c == null || window == EGL14.EGL_NO_SURFACE) return false;
+        return probeWindow() == PROBE_EMPTY;
+    }
+
+    /**
+     * Hilo de dibujo, justo después de {@link #consume}: la captura que acaba de entrar es opaca y de
+     * un solo color en los 1024 puntos de la muestra. Es la ventana de arranque de una app que aún no
+     * ha pintado nada (Ajustes con tema oscuro: negro opaco). Al abrir con la última imagen, esa
+     * captura la tapaba y se veía una tarjeta negra (vídeo del 17/12/2026). Ante cualquier fallo, false.
+     */
+    static boolean windowFlat() {
+        return probeWindow() == PROBE_FLAT;
+    }
+
+    /** Resultado de {@link #probeWindow}: con contenido, transparente del todo, o de un solo color. */
+    static final int PROBE_OK = 0, PROBE_EMPTY = 1, PROBE_FLAT = 2;
+    /**
+     * Diferencia máxima (0-255, por canal) entre los puntos de la muestra para que sea «de un solo
+     * color». Casi exacta: una ventana de arranque es de un color exacto, y una interfaz real (aun
+     * oscura y con poco texto) siempre tiene algo distinto entre 1024 puntos. Con 64 puntos y 6 de
+     * margen, la interfaz oscura de HyperSpring pasaba por «sin pintar» y se quedaba el icono.
+     */
+    private static final int PROBE_FLAT_RANGE = 2;
+
+    /**
+     * Hilo de dibujo, justo después de {@link #consume}: la GPU usa ya la captura nueva (la copia a
+     * la muestra de 32×32), sin esperar el resultado. El primer uso de cada captura le cuesta al
+     * driver 5-9 ms en el Mali-G52 (medido el 17/12/2026, con la GPU libre). Hecho en el rato libre
+     * entre dos fotogramas, el siguiente ya no lo paga (era un tirón cada vez que llegaba una).
+     */
+    static void touchWindow() {
+        if (main == null || window == EGL14.EGL_NO_SURFACE) return;
         try {
-            makeCurrent();
-            if (probeProgram == 0) makeProbe();
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, probeFbo);
-            GLES20.glViewport(0, 0, PROBE, PROBE);
-            GLES20.glDisable(GLES20.GL_BLEND);              // copiar tal cual, sin mezclar
-            GLES20.glUseProgram(probeProgram);
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, c.windowTexture);
-            GLES20.glUniform1i(probeContent, 0);
-            probeQuad.position(0);
-            GLES20.glEnableVertexAttribArray(probePos);
-            GLES20.glVertexAttribPointer(probePos, 2, GLES20.GL_FLOAT, false, 0, probeQuad);
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-            GLES20.glDisableVertexAttribArray(probePos);
+            if (probeDraw()) GLES20.glFlush();
+        } catch (Throwable e) {
+            Log.e("genio: no se pudo preparar la captura", e);
+        } finally {
+            try {
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** Copia la captura a la muestra de 32×32 (con el contexto actual). Devuelve si lo hizo. */
+    private static boolean probeDraw() {
+        Content c = main;
+        if (c == null) return false;
+        makeCurrent();
+        if (probeProgram == 0) makeProbe();
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, probeFbo);
+        GLES20.glViewport(0, 0, PROBE, PROBE);
+        GLES20.glDisable(GLES20.GL_BLEND);              // copiar tal cual, sin mezclar
+        GLES20.glUseProgram(probeProgram);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, c.windowTexture);
+        GLES20.glUniform1i(probeContent, 0);
+        probeQuad.position(0);
+        GLES20.glEnableVertexAttribArray(probePos);
+        GLES20.glVertexAttribPointer(probePos, 2, GLES20.GL_FLOAT, false, 0, probeQuad);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glDisableVertexAttribArray(probePos);
+        return true;
+    }
+
+    /** Mira la captura de la textura de la ventana con la muestra de 32×32 (ver {@link #windowEmpty}). */
+    private static int probeWindow() {
+        Content c = main;
+        if (c == null || window == EGL14.EGL_NO_SURFACE) return PROBE_OK;
+        try {
+            probeDraw();
             probePixels.position(0);
             GLES20.glReadPixels(0, 0, PROBE, PROBE, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, probePixels);
-            int max = 0;
-            for (int i = 3; i < PROBE * PROBE * 4; i += 4) max = Math.max(max, probePixels.get(i) & 255);
-            return max < PROBE_MIN_ALPHA;
+            int max = 0, minA = 255;
+            int[] lo = {255, 255, 255}, hi = {0, 0, 0};
+            for (int i = 0; i < PROBE * PROBE * 4; i += 4) {
+                int a = probePixels.get(i + 3) & 255;
+                max = Math.max(max, a);
+                minA = Math.min(minA, a);
+                for (int k = 0; k < 3; k++) {
+                    int v = probePixels.get(i + k) & 255;
+                    lo[k] = Math.min(lo[k], v);
+                    hi[k] = Math.max(hi[k], v);
+                }
+            }
+            if (max < PROBE_MIN_ALPHA) return PROBE_EMPTY;
+            boolean flat = minA > 250;
+            for (int k = 0; k < 3; k++) flat &= hi[k] - lo[k] <= PROBE_FLAT_RANGE;
+            return flat ? PROBE_FLAT : PROBE_OK;
         } catch (Throwable e) {
             Log.e("genio: no se pudo mirar la captura", e);
-            return false;
+            return PROBE_OK;
         } finally {
             // El genio dibuja en la pantalla (búfer 0); beginFrame vuelve a poner tamaño y mezcla.
             try {
@@ -721,7 +913,7 @@ final class GlRenderer {
         }
     }
 
-    /** Crea el programa y el búfer de 8×8 de {@link #windowEmpty} (con el contexto actual). */
+    /** Crea el programa y el búfer de 32×32 de {@link #windowEmpty} (con el contexto actual). */
     private static void makeProbe() {
         int id = GLES20.glCreateProgram();
         GLES20.glAttachShader(id, Program.compile(GLES20.GL_VERTEX_SHADER, PROBE_VERTEX));
@@ -820,17 +1012,149 @@ final class GlRenderer {
 
     /** Un fotograma de un solo genio, con el contenido principal. */
     static boolean draw(boolean fromWindow, Geo g, float fullHalf, float fullH, int bg) {
-        return beginFrame(0f) && drawGenie(main, fromWindow, g, fullHalf, fullH, bg) && endFrame();
+        return beginFrame(0f, 0f) && drawGenie(main, fromWindow, g, fullHalf, fullH, bg) && endFrame();
     }
 
-    /** Empieza un fotograma: búfer limpio y transparente. Luego {@link #drawGenie} y {@link #endFrame}. */
-    /** @param dim oscurecido del escritorio detrás (negro premultiplicado; 0 = transparente). */
-    static boolean beginFrame(float dim) {
+    // ------------------------------------------------------------------ escritorio desenfocado (iOS 26)
+
+    /**
+     * Cuadrado a pantalla completa con el fondo de pantalla ya desenfocado ({@link GenieBlur}).
+     * El vértice calcula la coordenada de textura (uvm = escala y desplazamiento, ya con el
+     * desplazamiento del fondo entre páginas) y el fragmento lo pinta ya premultiplicado.
+     */
+    private static final String BLUR_VERTEX =
+            "attribute vec2 aPos;\n"
+            + "uniform vec4 uvm;\n"
+            + "varying vec2 uv;\n"
+            + "void main() {\n"
+            + "  uv = vec2(uvm.z + aPos.x * uvm.x, uvm.w + (1.0 - aPos.y) * uvm.y);\n"
+            + "  gl_Position = vec4(aPos * 2.0 - 1.0, 0.0, 1.0);\n"
+            + "}\n";
+    /**
+     * k = 1 - oscurecido. Sobre el escritorio D queda k·(a·W + (1-a)·D): con a = 0 es justo el
+     * oscurecido de siempre (rgb 0, alfa = dim). Se dibuja SIN mezcla (sustituye al clear).
+     */
+    static final String BLUR_FRAGMENT =
+            "precision mediump float;\n"
+            + "uniform sampler2D wall;\n"
+            + "uniform vec2 mixDimBlur;\n"
+            + "varying vec2 uv;\n"
+            + "void main() {\n"
+            + "  float k = 1.0 - mixDimBlur.x;\n"
+            + "  float a = mixDimBlur.y;\n"
+            + "  vec3 w = texture2D(wall, uv).rgb;\n"
+            + "  gl_FragColor = vec4(k * a * w, 1.0 - k * (1.0 - a));\n"
+            + "}\n";
+    private static int blurProgram, blurPos, blurUvm, blurMix, blurWall, blurTex;
+    private static boolean blurBroken;
+    /** El Bitmap que hay ahora en {@link #blurTex} (para subirlo solo cuando cambie). */
+    private static Bitmap blurUploaded;
+
+    /** Hilo de dibujo: crea el programa del desenfoque (una vez). Si falla, no se reintenta. */
+    private static boolean makeBlur() {
+        if (blurProgram != 0) return true;
+        if (blurBroken) return false;
+        try {
+            int id = GLES20.glCreateProgram();
+            GLES20.glAttachShader(id, Program.compile(GLES20.GL_VERTEX_SHADER, BLUR_VERTEX));
+            GLES20.glAttachShader(id, Program.compile(GLES20.GL_FRAGMENT_SHADER, BLUR_FRAGMENT));
+            GLES20.glLinkProgram(id);
+            int[] ok = new int[1];
+            GLES20.glGetProgramiv(id, GLES20.GL_LINK_STATUS, ok, 0);
+            if (ok[0] == 0) throw new IllegalStateException("link: " + GLES20.glGetProgramInfoLog(id));
+            blurPos = GLES20.glGetAttribLocation(id, "aPos");
+            blurUvm = GLES20.glGetUniformLocation(id, "uvm");
+            blurMix = GLES20.glGetUniformLocation(id, "mixDimBlur");
+            blurWall = GLES20.glGetUniformLocation(id, "wall");
+            blurProgram = id;
+            return true;
+        } catch (Throwable e) {
+            blurBroken = true;                       // sin desenfoque, pero el genio sigue como siempre
+            Log.e("genio: sin desenfoque del escritorio", e);
+            return false;
+        }
+    }
+
+    /**
+     * Hilo de dibujo: deja en la GPU el Bitmap pedido (null = ninguno). Solo sube cuando la
+     * referencia cambia; el Bitmap viejo se recicla aquí, que es quien lo usaba.
+     */
+    private static boolean syncBlurTexture(Bitmap b) {
+        if (b == blurUploaded) return b != null && blurTex != 0;
+        Bitmap old = blurUploaded;
+        blurUploaded = null;
+        if (blurTex != 0) {
+            GLES20.glDeleteTextures(1, new int[]{blurTex}, 0);
+            blurTex = 0;
+        }
+        if (old != null && !old.isRecycled()) old.recycle();
+        if (b == null || b.isRecycled()) return false;
+        int[] names = new int[1];
+        GLES20.glGenTextures(1, names, 0);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        setupTexture(GLES20.GL_TEXTURE_2D, names[0]);       // lineal y CLAMP_TO_EDGE
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0);
+        blurTex = names[0];
+        blurUploaded = b;
+        return true;
+    }
+
+    /** Pinta el fondo desenfocado ocupando el sitio del clear. Devuelve false si no se pudo (y no toca nada). */
+    private static boolean drawBlur(float dim, float blur) {
+        Bitmap b = GenieBlur.bitmap();
+        if (b == null) {                                        // sin fondo: suelta la textura vieja, si la hay
+            if (blurUploaded != null) syncBlurTexture(null);
+            return false;
+        }
+        if (blur <= 0f) return false;                           // listo pero sin usar: no se sube aún
+        if (!makeBlur() || !syncBlurTexture(b)) return false;
+        // La pantalla en píxeles (la capa se dibuja más pequeña y se escala). El búfer puede ser
+        // mayor que la pantalla (tras girar): se dibuja solo en su parte de arriba a la izquierda.
+        float sw = screenW0 > 0 ? screenW0 : width / scale, sh = screenH0 > 0 ? screenH0 : height / scale;
+        int vw = Math.min(width, Math.round(sw * scale)), vh = Math.min(height, Math.round(sh * scale));
+        GLES20.glViewport(0, height - vh, vw, vh);
+        float bw = b.getWidth(), bh = b.getHeight();
+        float s = Math.max(sw / bw, sh / bh);                   // el fondo cubre la pantalla (center-crop)
+        float ux = Math.min(1f, sw / (bw * s)), uy = Math.min(1f, sh / (bh * s));
+        // Igual que GlassFolder: left = (bw·s - sw)·offsetX, en fracción del bitmap.
+        float ox = (1f - ux) * GlassFolder.wallOffsetX(), oy = (1f - uy) * GlassFolder.wallOffsetY();
+        GLES20.glDisable(GLES20.GL_BLEND);                      // sustituye al clear (ver BLUR_FRAGMENT)
+        GLES20.glUseProgram(blurProgram);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurTex);
+        GLES20.glUniform1i(blurWall, 0);
+        GLES20.glUniform4f(blurUvm, ux, uy, ox, oy);
+        GLES20.glUniform2f(blurMix, Math.max(0f, Math.min(1f, dim)), Math.min(1f, blur));
+        probeQuad.position(0);
+        GLES20.glEnableVertexAttribArray(blurPos);
+        GLES20.glVertexAttribPointer(blurPos, 2, GLES20.GL_FLOAT, false, 0, probeQuad);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glDisableVertexAttribArray(blurPos);
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glViewport(0, 0, width, height);
+        return true;
+    }
+
+    /**
+     * Empieza un fotograma: búfer limpio y transparente. Luego {@link #drawGenie} y {@link #endFrame}.
+     *
+     * @param dim  oscurecido del escritorio detrás (negro premultiplicado; 0 = transparente)
+     * @param blur cuánto escritorio desenfocado se ve detrás (0-1); 0, o sin fondo listo, es solo el oscurecido
+     */
+    static boolean beginFrame(float dim, float blur) {
         try {
             makeCurrent();
             GLES20.glViewport(0, 0, width, height);
             GLES20.glClearColor(0f, 0f, 0f, Math.max(0f, Math.min(1f, dim)));
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+            // Fondo desenfocado: si falla, se queda el clear de arriba y el genio sigue igual.
+            try {
+                drawBlur(dim, blur);
+            } catch (Throwable e) {
+                blurBroken = true;
+                Log.e("genio: desenfoque del escritorio", e);
+            }
+            GLES20.glViewport(0, 0, width, height);         // por si drawBlur falló con la suya puesta
             // Alfa premultiplicado: un genio encima de otro (el que se abre sobre el que se cierra).
             GLES20.glEnable(GLES20.GL_BLEND);
             GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
@@ -883,11 +1207,16 @@ final class GlRenderer {
             GLES20.glUniform1f(p.bend, g.bend);
             GLES20.glUniform1f(p.flip, g.flip);
             GLES20.glUniform1f(p.cup, g.cup);
+            GLES20.glUniform1f(p.curve26, g.curve26);
+            GLES20.glUniform1f(p.rim, g.rim26);
+            GLES20.glUniform1f(p.radNear, g.radiusNear);
             GLES20.glUniform3f(p.persp, g.tilt, g.curl, g.push);
             GLES20.glUniform4f(p.vel, g.vel[0], g.vel[1], g.vel[2], g.vel[3]);
             GLES20.glUniform4f(p.ex, g.ex[0], g.ex[1], g.ex[2], g.ex[3]);
             GLES20.glUniform4f(p.ex2, g.ex2[0], g.ex2[1], g.ex2[2], g.ex2[3]);
             GLES20.glUniform1f(p.fit, g.fit);
+            GLES20.glUniform1f(p.sheet, g.sheet);
+            if (g.sheet > 0.5f) GLES20.glUniform4fv(p.rows, SHEET_ROWS, g.rows, 0);
             mesh.position(0);
             GLES20.glEnableVertexAttribArray(p.pos);
             GLES20.glVertexAttribPointer(p.pos, 2, GLES20.GL_FLOAT, false, 0, mesh);
@@ -959,8 +1288,8 @@ final class GlRenderer {
 
     /** Un programa con sus uniformes. */
     private static final class Program {
-        final int id, pos, content, texM, iconTex, splash, fade, bend, flip, cup, buf, cur, icon, g, iconMix, fullHalf, bg, scale, bufH,
-                persp, vel, ex, ex2, fit;
+        final int id, pos, content, texM, iconTex, splash, fade, bend, flip, cup, curve26, rim, radNear, buf, cur, icon, g, iconMix, fullHalf, bg, scale, bufH,
+                persp, vel, ex, ex2, fit, sheet, rows;
 
         Program(String fragment) {
             id = GLES20.glCreateProgram();
@@ -979,6 +1308,9 @@ final class GlRenderer {
             bend = u("bend");
             flip = u("flip");
             cup = u("cup");
+            curve26 = u("curve26");
+            rim = u("rim");
+            radNear = u("radNear");
             buf = u("buf");
             cur = u("cur");
             icon = u("icon");
@@ -993,6 +1325,8 @@ final class GlRenderer {
             ex = u("ex");
             ex2 = u("ex2");
             fit = u("fit");
+            sheet = u("sheet");
+            rows = u("rows");
         }
 
         private int u(String name) {

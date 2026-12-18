@@ -98,7 +98,13 @@ final class Springs {
                 // El centro, sin rebote: al pasarse, la ventana llena se iba al lado contrario del
                 // icono y volvía (lo vio el usuario). En iOS solo el tamaño se pasa un poquito.
                 if ("centerX".equals(k) || "centerY".equals(k)) d = 1f;
-                r = (open ? Genie.IOS26_OPEN_RESPONSE : Genie.IOS26_CLOSE_RESPONSE) / s;
+                // Al abrir: el centro vertical va algo por delante del tamaño y el horizontal mucho
+                // más lento (iPhone, Teléfono desde el dock, 17/12/2026): la ventana crece encima
+                // del icono y solo al final se centra. Con los dos por delante se iba al centro y
+                // allí se abría.
+                float openR = "centerY".equals(k) ? Genie.IOS26_OPEN_CENTER_RESPONSE
+                        : "centerX".equals(k) ? Genie.IOS26_OPEN_CENTER_X_RESPONSE : Genie.IOS26_OPEN_RESPONSE;
+                r = (open ? openR : Genie.IOS26_CLOSE_RESPONSE) / s;
             } else if (b > 0f && isGeometry(k)) d = Math.min(d, 1f - b);
             Array.set(out, i, make.newInstance(k, d, r, impulse.getFloat(sp)));
         }

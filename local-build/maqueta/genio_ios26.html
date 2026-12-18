@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Maqueta del genio iOS 26 frente al iPhone</title>
+<style>
+  :root { color-scheme: dark; --bg:#14161a; --panel:#1d2026; --line:#2c313a; --text:#e8eaed; --dim:#9aa0a8; --acc:#ff5a4e; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+  header { padding:14px 20px 4px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  header p { margin:0; color:var(--dim); max-width:980px; }
+  main { display:flex; gap:18px; padding:14px 20px; align-items:flex-start; flex-wrap:wrap; }
+  .vista { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; }
+  .vista h2 { font-size:13px; font-weight:600; margin:0 0 8px; color:var(--dim); }
+  canvas { display:block; border-radius:18px; background:#000; width:295px; height:639px; }
+  .controles { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; width:360px; }
+  .fila { display:grid; grid-template-columns: 1fr 64px; gap:2px 8px; align-items:center; margin:6px 0; }
+  .fila label { color:var(--dim); font-size:12.5px; }
+  .fila input[type=range] { grid-column: 1 / 3; width:100%; accent-color: var(--acc); }
+  .fila output { text-align:right; font-variant-numeric: tabular-nums; }
+  .grupo { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--acc); margin:14px 0 2px; }
+  .botones { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
+  button { background:#2a2f38; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  pre { background:#111317; border:1px solid var(--line); border-radius:8px; padding:8px; font-size:12px; white-space:pre-wrap; margin:8px 0 0; }
+  .tiempo { font-variant-numeric: tabular-nums; color:var(--dim); margin:8px 0 0; font-size:12.5px; }
+  label.check { display:flex; gap:6px; align-items:center; color:var(--dim); font-size:12.5px; margin:4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Genio iOS 26: maqueta frente al iPhone 18 Pro</h1>
+  <p>Izquierda: los fotogramas reales del iPhone abriendo Teléfono desde el primer hueco del dock (vídeo del 15/12, 30 fps, enderezados a una pantalla de 393×852), con el contorno de nuestro modelo encima en rojo. Derecha: nuestro modelo con la misma física y la misma forma que el sombreador del genio (<code>Genie.ios26</code> e <code>iosEdge</code>). Mueve los deslizadores hasta que el contorno rojo calque la tarjeta del iPhone en todos los fotogramas, y copia los valores de abajo.</p>
+</header>
+<main>
+  <section class="vista">
+    <h2>iPhone (fotograma real) + contorno del modelo</h2>
+    <canvas id="iphone" width="393" height="852"></canvas>
+    <div class="tiempo" id="tiempoIphone"></div>
+  </section>
+  <section class="vista">
+    <h2>Nuestro modelo</h2>
+    <canvas id="modelo" width="393" height="852"></canvas>
+    <div class="tiempo" id="tiempoModelo"></div>
+  </section>
+  <section class="vista">
+    <h2>Otras posiciones (contornos cada 33 ms)</h2>
+    <canvas id="posiciones" width="393" height="852"></canvas>
+    <div class="botones" id="sitios"></div>
+    <div class="tiempo" id="tiempoPos"></div>
+  </section>
+  <section class="controles" id="controles">
+    <div class="fila"><label for="frame">Fotograma del iPhone</label><output id="o_frame"></output><input id="frame" type="range" min="0" max="10" step="1" value="5"></div>
+    <div class="botones">
+      <button id="atras">◀ Fotograma</button><button id="adelante">Fotograma ▶</button>
+      <button id="play">Reproducir (lento ×4)</button>
+    </div>
+    <label class="check"><input type="checkbox" id="contorno" checked> Contorno del modelo sobre el iPhone</label>
+    <label class="check"><input type="checkbox" id="dentro" checked> Mantener la tarjeta dentro de la pantalla (como el iPhone)</label>
+  </section>
+</main>
+<script>
+// ---------------------------------------------------------------------------------------------
+// Parámetros: los nombres son los de Genie.java. Los valores de partida son los de la 3.7.2.
+// ---------------------------------------------------------------------------------------------
+const P = [
+  ['Tiempo', null],
+  ['t0', 'Momento del fotograma 3 (ms)', -40, 60, 1, 14],
+  ['Física (muelles críticos, s)', null],
+  ['Tsize', 'Tamaño: IOS26_OPEN_RESPONSE', 0.10, 0.40, 0.005, 0.25],
+  ['hPow', 'Alto por detrás del ancho (avance^x)', 0.5, 2.5, 0.05, 1.4],
+  ['Tcx', 'Centro horizontal', 0.08, 0.60, 0.005, 0.14],
+  ['Tcy', 'Centro vertical: IOS26_OPEN_CENTER_RESPONSE', 0.08, 0.40, 0.005, 0.13],
+  ['Icono de partida (px de 393×852)', null],
+  ['icx', 'Centro x del icono', 20, 373, 1, 123],
+  ['icy', 'Centro y del icono', 600, 850, 1, 765],
+  ['isz', 'Tamaño del icono', 40, 90, 1, 62],
+  ['mixEnd', 'Fin del fundido icono→app (avance)', 0.0, 0.5, 0.01, 0.12],
+  ['Forma', null],
+  ['taper', 'Estrechamiento: IOS26_TAPER', 0, 0.6, 0.01, 0.28],
+  ['shapeEnd', 'Recta del todo con este avance: IOS26_SHAPE_END', 0.4, 1.0, 0.01, 0.78],
+  ['shapeFade', 'Tramo en que se endereza: IOS26_SHAPE_FADE (0 = forma antigua)', 0, 0.6, 0.01, 0.35],
+  ['skew', 'Inclinación hacia el icono: IOS26_SKEW (modelo antiguo)', 0, 0.2, 0.005, 0.055],
+  ['pull', 'Esquinas del icono tiran hacia él: IOS26_PULL (0 = modelo antiguo)', 0, 0.8, 0.01, 0.35],
+  ['shapeIn', 'Avance en que el doblez llega entero: IOS26_SHAPE_IN', 0.05, 0.6, 0.01, 0.1],
+  ['curvePow', 'Curva de los lados (potencia)', 1, 3, 0.05, 1.4],
+  ['curve26', 'Mezcla S antigua (0) / curva iPhone (1)', 0, 1, 0.05, 1],
+  ['Esquinas (fracción del ancho)', null],
+  ['rIcon', 'Del icono: IOS26_R_ICON', 0.1, 0.35, 0.005, 0.225],
+  ['rMid', 'Lado ancho: IOS26_R_MID', 0.05, 0.35, 0.005, 0.14],
+  ['rNear', 'Lado del icono: IOS26_R_NEAR', 0.05, 0.5, 0.005, 0.31],
+  ['rScreen', 'Pantalla al final (px)', 20, 70, 1, 55],
+  ['Fondo', null],
+  ['dim', 'Oscurecer el escritorio: IOS26_DIM', 0, 0.6, 0.01, 0.2],
+];
+const V = {};
+const ctl = document.getElementById('controles');
+const salida = document.createElement('pre');
+for (const p of P) {
+  if (p[1] === null) { const g = document.createElement('div'); g.className = 'grupo'; g.textContent = p[0]; ctl.appendChild(g); continue; }
+  const [k, label, min, max, step, val] = p;
+  V[k] = val;
+  const d = document.createElement('div'); d.className = 'fila';
+  d.innerHTML = `<label for="${k}">${label}</label><output id="o_${k}">${val}</output><input id="${k}" type="range" min="${min}" max="${max}" step="${step}" value="${val}">`;
+  ctl.appendChild(d);
+  d.querySelector('input').addEventListener('input', e => { V[k] = parseFloat(e.target.value); document.getElementById('o_' + k).textContent = V[k]; draw(); });
+}
+ctl.appendChild(salida);
+
+// ---------------------------------------------------------------------------------------------
+// Imágenes: 11 fotogramas del iPhone (cada 33,3 ms). El 3 es el primero en que se mueve el icono.
+// ---------------------------------------------------------------------------------------------
+const W = 393, H = 852, N = 11, FIRST = 3, DT = 1000 / 30;
+const frames = [];
+let loaded = 0;
+for (let i = 0; i < N; i++) {
+  const im = new Image();
+  im.onload = () => { if (++loaded === N) prepare(); };
+  im.src = `iphone_telefono/f_${String(i).padStart(2, '0')}.jpg`;
+  frames.push(im);
+}
+let appPx, iconPx, bgCanvas;
+function pixels(img, sx, sy, sw, sh, w, h, filter) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); if (filter) x.filter = filter;
+  x.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+  return { c, d: x.getImageData(0, 0, w, h).data, w, h };
+}
+function prepare() {
+  appPx = pixels(frames[10], 0, 0, W, H, W, H);                         // la app entera (último fotograma)
+  bgCanvas = pixels(frames[2], 0, 0, W, H, W, H, 'blur(14px)').c;        // el escritorio, desenfocado
+  draw();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Modelo: lo mismo que hace el genio (ver Genie.ios26, Springs y el sombreador iosEdge).
+// ---------------------------------------------------------------------------------------------
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+function crit(t, T) { if (t <= 0) return 0; const w = 2 * Math.PI / T; return 1 - (1 + w * t) * Math.exp(-w * t); }
+
+function model(tms) {
+  const t = tms / 1000;
+  const iw = V.isz, ih = V.isz;
+  const pw = crit(t, V.Tsize);
+  const w = lerp(iw, W, pw), hApp = lerp(ih, H, Math.pow(pw, V.hPow));
+  let cx = lerp(V.icx, W / 2, crit(t, V.Tcx));
+  let cy = lerp(V.icy, H / 2, crit(t, V.Tcy));
+  const mix = 1 - smooth(pw / Math.max(0.001, V.mixEnd));
+  const h = lerp(hApp, w, mix);
+  // Dentro de la pantalla: el iPhone nunca saca la tarjeta. El centro va más lento que el tamaño, así
+  // que el borde del lado del icono llegaría antes que el resto y se saldría; en vez de eso, la tarjeta
+  // se empuja hacia dentro (sin cambiar su tamaño) y ese borde se queda pegado al de la pantalla.
+  // Medido en el iPhone 18 Pro: Teléfono (dock 1) con el borde izquierdo a 4 y 1 px; Casa (arriba a la
+  // derecha) con el borde derecho y el de arriba pegados a los de la pantalla desde el 2.º fotograma.
+  const inside = document.getElementById('dentro').checked;
+  if (inside) { cx = clamp(cx, w / 2, W - w / 2); cy = clamp(cy, h / 2, H - h / 2); }
+  // Zona del icono: 1 abajo (copa), 0 arriba y en el centro (como Genie.flipFor con IOS_BOTTOM 0,67).
+  const y = V.icy / H;
+  // 1 abajo (copa), -1 arriba (copa al revés), 0 en el centro. Con el modelo antiguo, solo abajo.
+  const zone = smooth((y - 0.67) / 0.08 + 0.5) - (V.pull > 0 ? smooth((0.33 - y) / 0.08 + 0.5) : 0);
+  // Cuánto se dobla según el avance. Antigua (shapeFade 0): raíz hasta el final, doblada casi hasta la
+  // pantalla completa. Nueva: entera hasta shapeEnd − shapeFade y recta del todo en shapeEnd (iPhone:
+  // recta a partir del 76 % del ancho).
+  const env = (V.shapeFade > 0 ? clamp((V.shapeEnd - pw) / V.shapeFade)
+      : Math.sqrt(Math.min(1, (1 - pw) / V.shapeEnd))) * smooth(pw / V.shapeIn);
+  const k = Math.abs(zone) * env * (1 - mix);
+  const side = clamp(Math.abs(V.icx - W / 2) / (W / 2)) * Math.sign(V.icx - W / 2);
+  const farHalf = w / 2, nearHalf = w / 2 * (1 - V.taper * k);
+  const nearX = cx + V.skew * side * k * w;
+  const top = cy - h / 2, bottom = cy + h / 2;
+  const r = lerp(lerp(V.rIcon, V.rMid, smooth(pw / 0.3)) * w, V.rScreen, smooth((pw - 0.6) / 0.4));
+  const rn = lerp(lerp(V.rIcon, V.rNear, smooth(pw / 0.3)) * w, V.rScreen, smooth((pw - 0.6) / 0.4));
+  const radius = lerp(r, V.rIcon * w, mix), radN = lerp(radius, lerp(rn, V.rIcon * w, mix), clamp(k));
+  let nl = nearX - nearHalf, nr = nearX + nearHalf;
+  if (V.pull > 0) {
+    // Modelo de 4 esquinas: la pareja del lado del icono va con retraso y tira hacia el icono (sus
+    // bordes van de los de la otra pareja hacia los del icono, IOS26_PULL·k del camino). Así se
+    // estrecha y a la vez se desplaza hacia el icono, y el sentido cambia solo según dónde esté.
+    const g = V.pull * k;
+    // Primero el estrechamiento simétrico (taper) y luego el tirón hacia el icono: en el iPhone los
+    // dos lados se curvan, y el del icono algo más.
+    const hl = w / 2 * (1 - V.taper * k);
+    nl = Math.max(0, lerp(cx - hl, V.icx - iw / 2, g));
+    nr = Math.min(W, lerp(cx + hl, V.icx + iw / 2, g));
+  }
+  const up = zone < 0;                                   // icono arriba: la pareja de arriba es la del icono
+  return { pw, w, h, cx, cy, top, bottom, tl: up ? nl : cx - farHalf, tr: up ? nr : cx + farHalf,
+    bl: up ? cx - farHalf : nl, br: up ? cx + farHalf : nr, radius, radN, radTopNear: up, mix, k };
+}
+// iosEdge del sombreador: fracción (0 arriba, 1 abajo) del camino de la x de cada lado.
+function edge(v) {
+  const t = clamp(v);
+  const b = Math.pow(t, 1.35), e = b * b * (3 - 2 * b);
+  return lerp(e, Math.pow(t, V.curvePow), V.curve26);
+}
+// Máscara: cobertura (0-1) de cada píxel, y su (u, v) dentro de la tarjeta.
+function mask(m) {
+  const cov = new Float32Array(W * H), U = new Float32Array(W * H), Vv = new Float32Array(W * H);
+  const h = Math.max(1, m.bottom - m.top);
+  const y0 = Math.max(0, Math.floor(m.top)), y1 = Math.min(H - 1, Math.ceil(m.bottom));
+  for (let y = y0; y <= y1; y++) {
+    const v = (y + 0.5 - m.top) / h;
+    if (v < 0 || v > 1) continue;
+    const e = m.radTopNear ? 1 - edge(1 - v) : edge(v);
+    const xl = lerp(m.tl, m.bl, e), xr = lerp(m.tr, m.br, e), wE = Math.max(1, xr - xl);
+    const rad = Math.min((v > 0.5) !== !!m.radTopNear ? m.radN : m.radius, wE / 2, h / 2);
+    const dy = Math.min(v, 1 - v) * h;
+    for (let x = Math.max(0, Math.floor(xl)); x <= Math.min(W - 1, Math.ceil(xr)); x++) {
+      const uu = (x + 0.5 - xl) / wE;
+      const dx = Math.min(uu, 1 - uu) * wE;
+      const d = (dx < rad && dy < rad) ? rad - Math.hypot(rad - dx, rad - dy) : Math.min(dx, dy);
+      const a = clamp(d + 0.5);
+      if (a <= 0) continue;
+      const i = y * W + x; cov[i] = a; U[i] = uu; Vv[i] = v;
+    }
+  }
+  return { cov, U, V: Vv, h };
+}
+
+const ci = document.getElementById('iphone').getContext('2d');
+const cm = document.getElementById('modelo').getContext('2d');
+let frame = 5;
+function timeOf(f) { return (f - FIRST) * DT + V.t0; }
+
+var draw; draw = function (tOverride) {
+  if (loaded < N) return;
+  const f = frame, tms = tOverride ?? timeOf(f);
+  const m = model(tms), mk = mask(m);
+  // iPhone con el contorno del modelo
+  ci.drawImage(frames[f], 0, 0, W, H);
+  if (document.getElementById('contorno').checked && tms > 0) {
+    const img = ci.getImageData(0, 0, W, H), d = img.data;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x, a = mk.cov[i] > 0.5;
+      if (a !== (mk.cov[i - 1] > 0.5) || a !== (mk.cov[i - W] > 0.5)) {
+        for (const j of [i, i + 1, i + W]) { d[j * 4] = 255; d[j * 4 + 1] = 40; d[j * 4 + 2] = 40; }
+      }
+    }
+    ci.putImageData(img, 0, 0);
+  }
+  // Modelo: escritorio desenfocado y oscurecido, y la tarjeta con la app (al ancho, arriba)
+  cm.drawImage(bgCanvas, 0, 0);
+  cm.fillStyle = `rgba(0,0,0,${V.dim * clamp(m.pw)})`; cm.fillRect(0, 0, W, H);
+  if (tms > 0) {
+    const img = cm.getImageData(0, 0, W, H), d = img.data, a = appPx.d;
+    const fitH = m.w * (H / W);                       // alto del contenido al ancho de la tarjeta
+    for (let i = 0; i < W * H; i++) {
+      const c = mk.cov[i]; if (c <= 0) continue;
+      const sx = Math.min(W - 1, Math.max(0, Math.floor(mk.U[i] * W)));
+      const sy = Math.min(H - 1, Math.max(0, Math.floor(mk.V[i] * mk.h / fitH * H)));
+      const j = (sy * W + sx) * 4, o = i * 4;
+      // mientras se ve el icono, verde de Teléfono
+      const r = lerp(a[j], 76, m.mix), g = lerp(a[j + 1], 217, m.mix), b = lerp(a[j + 2], 100, m.mix);
+      d[o] = lerp(d[o], r, c); d[o + 1] = lerp(d[o + 1], g, c); d[o + 2] = lerp(d[o + 2], b, c);
+    }
+    cm.putImageData(img, 0, 0);
+  }
+  document.getElementById('o_frame').textContent = f;
+  const txt = `t = ${tms.toFixed(0)} ms · avance ${m.pw.toFixed(2)} · ancho ${(m.w / W * 100).toFixed(0)} % · centro (${(m.cx / W * 100).toFixed(0)} %, ${(m.cy / H * 100).toFixed(0)} %) · arriba ${(m.top / H * 100).toFixed(0)} % · abajo ${(m.bottom / H * 100).toFixed(0)} %`;
+  document.getElementById('tiempoIphone').textContent = `fotograma ${f} (${((f - FIRST) * DT).toFixed(0)} ms desde el primero que se mueve)`;
+  document.getElementById('tiempoModelo').textContent = txt;
+  salida.textContent =
+`IOS26_OPEN_RESPONSE = ${V.Tsize}f   // tamaño
+alto: avance^${V.hPow}
+centro horizontal   = ${V.Tcx}f
+IOS26_OPEN_CENTER_RESPONSE = ${V.Tcy}f   // centro vertical
+IOS26_PULL = ${V.pull}f, IOS26_SHAPE_IN = ${V.shapeIn}f, IOS26_TAPER = ${V.taper}f, IOS26_SHAPE_END = ${V.shapeEnd}f, IOS26_SHAPE_FADE = ${V.shapeFade}f, IOS26_DIM = ${V.dim}f, IOS26_SKEW = ${V.skew}f
+curva de los lados: pow(t, ${V.curvePow}), IOS26_CURVE = ${V.curve26}f
+IOS26_R_ICON = ${V.rIcon}f, IOS26_R_MID = ${V.rMid}f, IOS26_R_NEAR = ${V.rNear}f
+IOS26_MIX_OPEN_END = ${V.mixEnd}f`;
+}
+const fr = document.getElementById('frame');
+fr.addEventListener('input', e => { frame = +e.target.value; draw(); });
+document.getElementById('atras').onclick = () => { frame = Math.max(0, frame - 1); fr.value = frame; draw(); };
+document.getElementById('adelante').onclick = () => { frame = Math.min(N - 1, frame + 1); fr.value = frame; draw(); };
+document.getElementById('contorno').onchange = () => draw();
+document.getElementById('play').onclick = () => {
+  // reproduce el modelo a ×4 más lento; el iPhone salta al fotograma más cercano
+  const start = performance.now();
+  function step(now) {
+    const tms = (now - start) / 4 - 60;
+    frame = clamp(Math.round((tms - V.t0) / DT) + FIRST, 0, N - 1); fr.value = frame;
+    draw(tms);
+    if (tms < 450) requestAnimationFrame(step); else draw();
+  }
+  requestAnimationFrame(step);
+};
+// ---------------------------------------------------------------------------------------------
+// Otras posiciones del icono: el mismo modelo, con los contornos de toda la apertura superpuestos.
+// Sirve para ver de un vistazo que la tarjeta no se sale nunca de la pantalla ni «va al centro».
+// ---------------------------------------------------------------------------------------------
+const SITIOS = [
+  ['Dock 1 (Teléfono)', 123, 765], ['Dock 4', 270, 765], ['Arriba dcha. (Casa)', 336, 112],
+  ['Arriba izda.', 57, 112], ['Centro', 196, 420], ['Fila de abajo dcha.', 336, 620],
+];
+let sitio = 0;
+const cp = document.getElementById('posiciones').getContext('2d');
+function outline(m) {
+  // contorno con la misma curva de lados que la máscara (sin esquinas: basta para ver la posición)
+  const pts = [], n = 24, h = m.bottom - m.top;
+  for (let i = 0; i <= n; i++) { const v = i / n, e = m.radTopNear ? 1 - edge(1 - v) : edge(v); pts.push([lerp(m.tl, m.bl, e), m.top + v * h]); }
+  for (let i = n; i >= 0; i--) { const v = i / n, e = m.radTopNear ? 1 - edge(1 - v) : edge(v); pts.push([lerp(m.tr, m.br, e), m.top + v * h]); }
+  return pts;
+}
+function drawSitios() {
+  const [nombre, x, y] = SITIOS[sitio];
+  const keep = [V.icx, V.icy]; V.icx = x; V.icy = y;
+  cp.fillStyle = '#0b0c0f'; cp.fillRect(0, 0, W, H);
+  cp.strokeStyle = '#3a404a'; cp.lineWidth = 2; cp.strokeRect(1, 1, W - 2, H - 2);
+  let fuera = 0;
+  for (let k = 1; k <= 14; k++) {
+    const m = model(k * DT);
+    fuera = Math.max(fuera, -Math.min(m.tl, m.bl), Math.max(m.tr, m.br) - W, -m.top, m.bottom - H);
+    const pts = outline(m);
+    cp.beginPath(); pts.forEach(([a, b], i) => i ? cp.lineTo(a, b) : cp.moveTo(a, b)); cp.closePath();
+    cp.strokeStyle = `hsl(${4 + k * 14}, 85%, ${45 + k * 2}%)`; cp.lineWidth = 1.5; cp.stroke();
+  }
+  cp.fillStyle = '#4cd964'; cp.beginPath(); cp.roundRect(x - V.isz / 2, y - V.isz / 2, V.isz, V.isz, V.isz * 0.225); cp.fill();
+  V.icx = keep[0]; V.icy = keep[1];
+  document.getElementById('tiempoPos').textContent =
+    `${nombre}: ${fuera > 0.5 ? 'se sale ' + fuera.toFixed(0) + ' px de la pantalla' : 'nunca sale de la pantalla'}`;
+}
+const sitiosDiv = document.getElementById('sitios');
+SITIOS.forEach((s, i) => { const b = document.createElement('button'); b.textContent = s[0]; b.onclick = () => { sitio = i; drawSitios(); }; sitiosDiv.appendChild(b); });
+const drawBase = draw;
+draw = function (t) { drawBase(t); drawSitios(); };
+document.getElementById('dentro').onchange = () => draw();
+window.maqueta = { V, draw, model, setFrame: f => { frame = f; fr.value = f; draw(); } };
+</script>
+</body>
+</html>

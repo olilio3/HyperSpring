@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Genio iOS 26 como hoja: maqueta frente al iPhone</title>
+<style>
+  :root { color-scheme: dark; --bg:#14161a; --panel:#1d2026; --line:#2c313a; --text:#e8eaed; --dim:#9aa0a8; --acc:#ff5a4e; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+  header { padding:14px 20px 4px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  header p { margin:0; color:var(--dim); max-width:1000px; }
+  main { display:flex; gap:18px; padding:14px 20px; align-items:flex-start; flex-wrap:wrap; }
+  .vista { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px; }
+  .vista h2 { font-size:13px; font-weight:600; margin:0 0 8px; color:var(--dim); }
+  canvas { display:block; border-radius:18px; background:#000; width:295px; height:639px; }
+  .controles { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; width:360px; }
+  .fila { display:grid; grid-template-columns: 1fr 64px; gap:2px 8px; align-items:center; margin:6px 0; }
+  .fila label { color:var(--dim); font-size:12.5px; }
+  .fila input[type=range] { grid-column: 1 / 3; width:100%; accent-color: var(--acc); }
+  .fila output { text-align:right; font-variant-numeric: tabular-nums; }
+  .grupo { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--acc); margin:14px 0 2px; }
+  .botones { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
+  button { background:#2a2f38; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font:inherit; cursor:pointer; }
+  button:hover, button.on { border-color:var(--acc); }
+  pre { background:#111317; border:1px solid var(--line); border-radius:8px; padding:8px; font-size:12px; white-space:pre-wrap; margin:8px 0 0; }
+  .tiempo { font-variant-numeric: tabular-nums; color:var(--dim); margin:8px 0 0; font-size:12.5px; max-width:300px; }
+  label.check { display:flex; gap:6px; align-items:center; color:var(--dim); font-size:12.5px; margin:4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Genio iOS 26 como una hoja que se dobla</h1>
+  <p>La ventana es una hoja de franjas horizontales. Cada franja va por detrás de la caja según lo cerca que esté del borde del icono (su avance es p^e, como Genie.sheet): al abrir, lo lejano llega antes y lo del icono unas milésimas después; al cerrar, al revés. Así los lados se curvan solos (distinto según dónde esté el icono), el interior se dobla con la hoja (cada franja lleva su trozo de la app) y lo que va retrasado se ve inclinado (más oscuro). Izquierda: iPhone 18 Pro con el contorno del modelo en rojo. Centro: el modelo. Derecha: otras posiciones del icono.</p>
+</header>
+<main>
+  <section class="vista">
+    <h2>iPhone (fotograma real) + contorno del modelo</h2>
+    <canvas id="iphone" width="393" height="852"></canvas>
+    <div class="tiempo" id="tiempoIphone"></div>
+  </section>
+  <section class="vista">
+    <h2>Modelo (hoja)</h2>
+    <canvas id="modelo" width="393" height="852"></canvas>
+    <div class="botones" id="sitios"></div>
+    <div class="tiempo" id="tiempoModelo"></div>
+  </section>
+  <section class="controles" id="controles">
+    <div class="fila"><label for="frame">Fotograma del iPhone</label><output id="o_frame"></output><input id="frame" type="range" min="0" max="10" step="1" value="5"></div>
+    <div class="botones">
+      <button id="atras">◀ Fotograma</button><button id="adelante">Fotograma ▶</button>
+      <button id="play">Abrir (lento ×4)</button><button id="playC">Cerrar (lento ×4)</button>
+    </div>
+    <label class="check"><input type="checkbox" id="contorno" checked> Contorno del modelo sobre el iPhone</label>
+  </section>
+</main>
+<script>
+// Parámetros. Los muelles son los de la 3.7.2 (ajustados antes a la caja de la tarjeta del iPhone).
+const P = [
+  ['Tiempo', null],
+  ['t0', 'Momento del fotograma 3 (ms)', -40, 60, 1, 14],
+  ['Física de la caja (muelles críticos, s)', null],
+  ['Tsize', 'Tamaño: IOS26_OPEN_RESPONSE', 0.10, 0.40, 0.005, 0.25],
+  ['hPow', 'Alto por detrás del ancho (avance^x)', 0.5, 2.5, 0.05, 1.4],
+  ['Tcx', 'Centro horizontal', 0.08, 0.60, 0.005, 0.38],
+  ['Tcy', 'Centro vertical', 0.08, 0.40, 0.005, 0.19],
+  ['Tclose', 'Cierre: tamaño y centro (s)', 0.10, 0.40, 0.005, 0.24],
+  ['Hoja', null],
+  ['lag', 'Retraso en el avance de la franja del icono: p^(1+lag) (IOS26_LAG)', 0, 2, 0.05, 0.53],
+  ['shade', 'Luz que pierde lo estrecho por cada 100 % (IOS26_SHADE)', 0, 2, 0.05, 0],
+  ['Icono (px de 393×852)', null],
+  ['icx', 'Centro x del icono', 20, 373, 1, 123],
+  ['icy', 'Centro y del icono', 60, 850, 1, 765],
+  ['isz', 'Tamaño del icono', 40, 90, 1, 62],
+  ['mixEnd', 'Fin del fundido icono→app (avance)', 0.0, 0.5, 0.01, 0.12],
+  ['Esquinas', null],
+  ['rIcon', 'Del icono (fracción del ancho)', 0.1, 0.35, 0.005, 0.225],
+  ['rScreen', 'Pantalla al final (px)', 20, 70, 1, 55],
+];
+const V = {};
+const ctl = document.getElementById('controles');
+const salida = document.createElement('pre');
+for (const p of P) {
+  if (p[1] === null) { const g = document.createElement('div'); g.className = 'grupo'; g.textContent = p[0]; ctl.appendChild(g); continue; }
+  const [k, label, min, max, step, val] = p;
+  V[k] = val;
+  const d = document.createElement('div'); d.className = 'fila';
+  d.innerHTML = `<label for="${k}">${label}</label><output id="o_${k}">${val}</output><input id="${k}" type="range" min="${min}" max="${max}" step="${step}" value="${val}">`;
+  ctl.appendChild(d);
+  d.querySelector('input').addEventListener('input', e => { V[k] = parseFloat(e.target.value); document.getElementById('o_' + k).textContent = V[k]; draw(); });
+}
+ctl.appendChild(salida);
+function setV(o) { for (const k in o) { V[k] = o[k]; const el = document.getElementById(k); if (el) { el.value = o[k]; document.getElementById('o_' + k).textContent = o[k]; } } draw(); }
+
+const W = 393, H = 852, N = 11, FIRST = 3, DT = 1000 / 30, R = 64;
+const frames = []; let loaded = 0;
+for (let i = 0; i < N; i++) {
+  const im = new Image();
+  im.onload = () => { if (++loaded === N) prepare(); };
+  im.src = `iphone_telefono/f_${String(i).padStart(2, '0')}.jpg`;
+  frames.push(im);
+}
+let appPx, bgCanvas;
+function pixels(img, w, h, filter) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); if (filter) x.filter = filter;
+  x.drawImage(img, 0, 0, w, h);
+  return { c, d: x.getImageData(0, 0, w, h).data };
+}
+function prepare() { appPx = pixels(frames[10], W, H); bgCanvas = pixels(frames[2], W, H, 'blur(14px)').c; draw(); }
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+function crit(t, T) { if (t <= 0) return 0; const w = 2 * Math.PI / T; return 1 - (1 + w * t) * Math.exp(-w * t); }
+
+// ---------------------------------------------------------------------------------------------
+// La caja a un tiempo t (s): la misma física de la 3.7.2 (Genie.ios26 + Springs), empujada dentro
+// de la pantalla. open = false: el cierre, de pantalla completa al icono.
+// ---------------------------------------------------------------------------------------------
+function boxAt(t, open) {
+  const iw = V.isz;
+  let pw, pcx, pcy;
+  if (open) { pw = crit(t, V.Tsize); pcx = crit(t, V.Tcx); pcy = crit(t, V.Tcy); }
+  else { pw = 1 - crit(t, V.Tclose); pcx = pw; pcy = 1 - crit(t, V.Tclose * 0.73); }
+  const w = lerp(iw, W, pw);
+  const hApp = lerp(iw, H, pw > 0 ? Math.pow(pw, V.hPow) : 0);
+  const mix = 1 - smooth(pw / Math.max(0.001, V.mixEnd));
+  const h = lerp(hApp, w, mix);
+  let cx = lerp(V.icx, W / 2, pcx), cy = lerp(V.icy, H / 2, pcy);
+  cx = clamp(cx, w / 2, W - w / 2); cy = clamp(cy, h / 2, H - h / 2);
+  return { pw, w, h, cx, cy, mix };
+}
+// Cuánto retrasa cada franja (0 la más lejana del icono, 1 la del icono). Con el icono abajo, la de
+// abajo; arriba, la de arriba; en el centro, las del medio (la hoja se dobla por el medio).
+function lagW(v) {
+  // Como Genie.sheet: la franja que más espera es la del borde del lado del icono (zona 1 abajo,
+  // -1 arriba, 0 centro); en el centro, la distancia se redondea para que no haga pico.
+  const y = V.icy / H;
+  const zone = smooth((y - 0.67) / 0.08 + 0.5) - smooth((0.33 - y) / 0.08 + 0.5);
+  const yi = 0.5 + 0.5 * zone, span = Math.max(yi, 1 - yi);
+  const eps = 0.2 * (1 - Math.abs(zone)), dMax = Math.sqrt(1 + eps * eps) - eps;
+  let d = Math.min(1, Math.abs(v - yi) / span);
+  d = (Math.sqrt(d * d + eps * eps) - eps) / dMax;
+  return 1 - Math.min(1, d);
+}
+// La hoja: R+1 franjas. Retraso en el avance (no en el tiempo, como Genie.sheet): si la caja va por
+// p, la franja va por p^e, con e > 1 cerca del icono al abrir y e < 1 lejos de él al cerrar.
+function model(tms, open = true) {
+  const t = tms / 1000, rows = [];
+  const lead = boxAt(t, open);
+  const iw = V.isz, p = Math.max(1e-3, Math.min(1, lead.pw));
+  const lag = V.lag * (1 - lead.mix);
+  let top = 0, bottom = 0, maxW = 0;
+  for (let i = 0; i <= R; i++) {
+    const v = i / R, near = lagW(v);
+    const e = open ? 1 + lag * near : 1 / (1 + lag * (1 - near));
+    const f = Math.pow(p, e - 1);
+    const bw = Math.min(W, lerp(iw, lead.w, f)), bh = Math.min(H, lerp(iw, lead.h, f));
+    const bx = clamp(lerp(V.icx, lead.cx, f), bw / 2, W - bw / 2), by = clamp(lerp(V.icy, lead.cy, f), bh / 2, H - bh / 2);
+    if (i === 0) top = by - bh / 2;
+    if (i === R) bottom = by + bh / 2;
+    maxW = Math.max(maxW, bw);
+    rows.push({ v, y: 0, xl: bx - bw / 2, xr: bx + bw / 2, bw });
+  }
+  // Alturas en perspectiva (como Genie.sheet): cada trozo, tan alto como su escala al cuadrado.
+  const seg = []; let sum = 0;
+  for (let i = 0; i < R; i++) { const sc = (rows[i].bw + rows[i + 1].bw) / 2 / maxW; seg.push(sc * sc); sum += sc * sc; }
+  let acc = 0;
+  for (let i = 0; i <= R; i++) { rows[i].y = top + (bottom - top) * acc / sum; rows[i].light = 1 - V.shade * (1 - lead.mix) * (1 - rows[i].bw / maxW); if (i < R) acc += seg[i]; }
+  const r = lerp(V.rIcon * lead.w, V.rScreen, smooth((lead.pw - 0.6) / 0.4));
+  return { rows, lead, r, mix: lead.mix, top: rows[0].y, bottom: rows[R].y,
+    L: Math.min(...rows.map(o => o.xl)), Rr: Math.max(...rows.map(o => o.xr)) };
+}
+// Esquina continua de Apple (superelipse n = 3,3 hasta 1,53 veces el radio, como GlRenderer):
+// distancia aproximada al borde, en px.
+function cornerD(dx, dy, r) {
+  const rs = r * 1.53;
+  if (dx >= rs || dy >= rs) return Math.min(dx, dy);
+  const a = (rs - dx) / rs, b = (rs - dy) / rs;
+  return (1 - Math.pow(a ** 3.3 + b ** 3.3, 0.303)) * rs;
+}
+// Píxeles de la hoja: cobertura, (u, v) y luz de cada uno.
+function raster(m) {
+  const n = W * H, cov = new Float32Array(n), U = new Float32Array(n), VV = new Float32Array(n), L = new Float32Array(n);
+  const rows = m.rows, top = rows[0].y, bot = rows[R].y, hLead = m.lead.h;
+  let i = 0;
+  for (let y = Math.max(0, Math.floor(top)); y <= Math.min(H - 1, Math.ceil(bot)); y++) {
+    const yc = y + 0.5;
+    while (i < R - 1 && rows[i + 1].y < yc) i++;
+    const a = rows[i], b = rows[i + 1];
+    const f = clamp((yc - a.y) / Math.max(0.01, b.y - a.y));
+    const v = lerp(a.v, b.v, f), xl = lerp(a.xl, b.xl, f), xr = lerp(a.xr, b.xr, f);
+    // Luz: lo que va comprimido (la hoja inclinada hacia el fondo) se oscurece.
+    const light = lerp(a.light, b.light, f);
+    const dy = Math.min(yc - top, bot - yc);
+    for (let x = Math.max(0, Math.floor(xl)); x <= Math.min(W - 1, Math.ceil(xr)); x++) {
+      const xc = x + 0.5, dx = Math.min(xc - xl, xr - xc);
+      const c = clamp(cornerD(dx, dy, m.r) + 0.5);
+      if (c <= 0) continue;
+      const k = y * W + x; cov[k] = c; U[k] = (xc - xl) / Math.max(1, xr - xl); VV[k] = v; L[k] = light;
+    }
+  }
+  return { cov, U, V: VV, L };
+}
+
+const ci = document.getElementById('iphone').getContext('2d');
+const cm = document.getElementById('modelo').getContext('2d');
+let frame = 5, closing = false;
+function timeOf(f) { return (f - FIRST) * DT + V.t0; }
+function paintModel(m, tms) {
+  const mk = raster(m);
+  cm.drawImage(bgCanvas, 0, 0);
+  cm.fillStyle = `rgba(0,0,0,${0.2 * clamp(m.lead.pw)})`; cm.fillRect(0, 0, W, H);
+  if (tms <= 0 && !closing) return;
+  const img = cm.getImageData(0, 0, W, H), d = img.data, a = appPx.d;
+  const fitH = m.lead.w * H / W;                        // contenido al ancho de la franja de delante, arriba
+  for (let k = 0; k < W * H; k++) {
+    const c = mk.cov[k]; if (c <= 0) continue;
+    const sx = Math.min(W - 1, Math.floor(mk.U[k] * W));
+    const sy = Math.min(H - 1, Math.floor(mk.V[k] * m.lead.h / fitH * H));
+    const j = (sy * W + sx) * 4, o = k * 4, l = mk.L[k];
+    const r = lerp(a[j], 76, m.mix) * l, g = lerp(a[j + 1], 217, m.mix) * l, b = lerp(a[j + 2], 100, m.mix) * l;
+    d[o] = lerp(d[o], r, c); d[o + 1] = lerp(d[o + 1], g, c); d[o + 2] = lerp(d[o + 2], b, c);
+  }
+  cm.putImageData(img, 0, 0);
+}
+function outline(m, ctx, color) {
+  ctx.beginPath();
+  m.rows.forEach((o, i) => i ? ctx.lineTo(o.xl, o.y) : ctx.moveTo(o.xl, o.y));
+  for (let i = R; i >= 0; i--) ctx.lineTo(m.rows[i].xr, m.rows[i].y);
+  ctx.closePath(); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+}
+var draw = function (tOverride) {
+  if (loaded < N) return;
+  const tms = tOverride ?? timeOf(frame);
+  const m = model(tms, !closing);
+  ci.drawImage(frames[frame], 0, 0, W, H);
+  if (document.getElementById('contorno').checked && tms > 0 && !closing) outline(m, ci, '#ff2828');
+  paintModel(m, tms);
+  document.getElementById('o_frame').textContent = frame;
+  document.getElementById('tiempoIphone').textContent = `fotograma ${frame} (${((frame - FIRST) * DT).toFixed(0)} ms desde el primero que se mueve)`;
+  document.getElementById('tiempoModelo').textContent = `${closing ? 'cerrar' : 'abrir'} · t = ${tms.toFixed(0)} ms · avance ${m.lead.pw.toFixed(2)} · arriba ${m.top.toFixed(0)} · abajo ${m.bottom.toFixed(0)} · izq. ${m.L.toFixed(0)} · der. ${m.Rr.toFixed(0)}`;
+  salida.textContent = JSON.stringify(V);
+};
+const fr = document.getElementById('frame');
+fr.addEventListener('input', e => { frame = +e.target.value; closing = false; draw(); });
+document.getElementById('atras').onclick = () => { frame = Math.max(0, frame - 1); fr.value = frame; closing = false; draw(); };
+document.getElementById('adelante').onclick = () => { frame = Math.min(N - 1, frame + 1); fr.value = frame; closing = false; draw(); };
+document.getElementById('contorno').onchange = () => draw();
+function play(close) {
+  const start = performance.now(); closing = close;
+  function step(now) {
+    const tms = (now - start) / 4 - 40;
+    if (!close) { frame = clamp(Math.round((tms - V.t0) / DT) + FIRST, 0, N - 1); fr.value = frame; }
+    draw(tms);
+    if (tms < 650) requestAnimationFrame(step); else { closing = false; draw(); }
+  }
+  requestAnimationFrame(step);
+}
+document.getElementById('play').onclick = () => play(false);
+document.getElementById('playC').onclick = () => play(true);
+const SITIOS = [['Dock 1 (Teléfono)', 123, 765], ['Dock 4', 270, 765], ['Arriba dcha. (Casa)', 336, 112], ['Centro', 196, 420]];
+const sd = document.getElementById('sitios');
+SITIOS.forEach(([n, x, y]) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => setV({ icx: x, icy: y }); sd.appendChild(b); });
+window.maqueta = { V, setV, model, draw, setFrame: f => { frame = f; fr.value = f; closing = false; draw(); }, setClosing: c => { closing = c; } };
+</script>
+</body>
+</html>

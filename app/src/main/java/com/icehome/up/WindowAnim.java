@@ -117,7 +117,14 @@ final class WindowAnim {
             protected void beforeHookedMethod(MethodHookParam p) {
                 long t0 = System.nanoTime();
                 try {
+                    forceOpaque = false;
                     onFrame(p.thisObject, (RectF) p.args[2], p.args[3], (Rect) p.args[6]);
+                    // Cola de MIUI tras la entrega temprana: ventana opaca (alfa 1) además de a pantalla completa.
+                    if (forceOpaque) {
+                        forceOpaque = false;
+                        if (p.args[0] instanceof Float) p.args[0] = 1f;
+                        if (p.args[1] instanceof Float) p.args[1] = 1f;
+                    }
                 } catch (Throwable t) {
                     Genie.stop("error");
                     Log.e("genio: fotograma", t);
@@ -639,6 +646,9 @@ final class WindowAnim {
         }
     }
 
+    /** Lo pone onFrame para que el hook deje la ventana opaca en la cola de MIUI tras la entrega. */
+    private static boolean forceOpaque;
+
     /** Un fotograma: decide si va con genio y pasa el estado al controlador. */
     private static void onFrame(Object impl, RectF cur, Object radii, Rect bounds) throws Throwable {
         // Sin tipo (el animador aún no lo sabe): nada que hacer. Antes daba un error con traza
@@ -740,6 +750,16 @@ final class WindowAnim {
             // ya en el icono.
             float pw = (cur.width() - (f.hasIcon ? f.icon.width() : 0f)) / Math.max(1f, f.full.width());
             if (open ? pw > 0.6f : (!drag && pw < 0.08f)) {
+                // Tras una entrega temprana, al pintar la app su primera ventana MIUI lanza otra
+                // apertura de la misma tarea que empieza al ~96 % y redondeada: se vería el escritorio
+                // borroso y la ventana creciendo oscura. La dejamos en su estado final (pantalla
+                // completa y opaca) en vez de rechazarla fotograma a fotograma.
+                if (open && Genie.justHandedBack(task)) {
+                    cur.set(f.full);
+                    forceOpaque = true;
+                    if (Genie.firstTailLog()) Log.i("genio: cola de MIUI tras la entrega, a pantalla completa");
+                    return;
+                }
                 reject(type, "la animación ya está acabando (anchura " + Math.round(pw * 100) + "%)");
                 return;
             }
