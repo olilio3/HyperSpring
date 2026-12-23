@@ -103,6 +103,8 @@ public final class Remote {
                 Tune.reload(lapp);
                 GlassFolder.retune(lapp);
                 Log.i(TuneStore.failed() ? "ajustes: la app sigue sin contestar" : "ajustes: leídos tras el arranque");
+                // El aviso de «cargado» del arranque tampoco llegó (la app no contestaba): otra vez.
+                if (!TuneStore.failed()) seen(lapp, "launcher_seen");
             }
         });
         seen(ctx, "launcher_seen");
@@ -152,6 +154,13 @@ public final class Remote {
                 com.icehome.up.telon.Tune.reload(sapp);
                 if (MainHook.ccInstalled) CcGlass.retune(sapp);
                 com.icehome.up.telon.Log.i(TuneStore.failed() ? "ajustes: la app sigue sin contestar" : "ajustes: leídos tras el arranque");
+                // SystemUI arranca antes de desbloquear el móvil y su aviso de «cargado» se perdía:
+                // la app decía «No detectado» aunque estuviera enganchada (#83). Otra vez, ahora
+                // que la app contesta (y el del centro de control, que también se perdía).
+                if (!TuneStore.failed()) {
+                    seen(sapp, "systemui_seen");
+                    com.icehome.up.telon.Log.retry();
+                }
             }
         });
         seen(ctx, "systemui_seen");

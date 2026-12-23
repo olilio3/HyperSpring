@@ -17,7 +17,8 @@ public final class GlassLook {
     public static final class Params {
         public float blur = 8f, sat = 1.3f, tone = 1.1f, white = 0.03f, gloss = 34f, magnify = 0.04f,
                 refr = 20f, refrH = 14f, chroma = 1f, edge = 4f, edgeOver = 3.5f, edgeSat = 0.4f,
-                rim = 0.69f, rimGain = 1f, bevel = 0f, fresnel = 0f, shade = 0f, depth = 0f;
+                rim = 0.69f, rimGain = 1f, bevel = 0f, fresnel = 0f, shade = 0f, depth = 0f, hairline = 0f,
+                envTint = 0f, rimSym = 0f;
 
         /** Pone un ajuste por su clave (kashiplus_cc_*). Devuelve false si no es del cristal. */
         public boolean set(String key, float v) {
@@ -38,6 +39,9 @@ public final class GlassLook {
                 case "kashiplus_cc_rim_gain": rimGain = v; return true;
                 case "kashiplus_cc_bevel": bevel = v; return true;
                 case "kashiplus_cc_fresnel": fresnel = v; return true;
+                case "kashiplus_cc_hairline": hairline = v; return true;
+                case "kashiplus_cc_env_tint": envTint = v; return true;
+                case "kashiplus_cc_rim_sym": rimSym = v; return true;
                 case "kashiplus_cc_shade": shade = v; return true;
                 case "kashiplus_cc_depth": depth = v; return true;
                 default: return false;
@@ -46,7 +50,7 @@ public final class GlassLook {
 
         /** Huella de los ajustes: si cambia, hay que rehacer los shaders. */
         public int sig() {
-            float[] all = {blur, sat, tone, white, gloss, magnify, refr, refrH, chroma, edge, edgeOver, edgeSat, rim, rimGain, bevel, fresnel, shade, depth};
+            float[] all = {blur, sat, tone, white, gloss, magnify, refr, refrH, chroma, edge, edgeOver, edgeSat, rim, rimGain, bevel, fresnel, shade, depth, hairline, envTint, rimSym};
             int h = 17;
             for (float f : all) h = h * 31 + Float.floatToIntBits(f);
             return h;
@@ -72,8 +76,11 @@ public final class GlassLook {
         p.rimGain = Tune.rimGain;
         p.bevel = Tune.bevel;
         p.fresnel = Tune.fresnel;
+        p.hairline = Tune.hairline;
         p.shade = Tune.shade;
         p.depth = Tune.depth;
+        p.envTint = Tune.envTint;
+        p.rimSym = Tune.rimSym;
         return p;
     }
 
@@ -99,22 +106,33 @@ public final class GlassLook {
         u.setFloatUniform("overshoot", p.edgeOver * dp);
         u.setFloatUniform("edgeSat", p.edgeSat);
         u.setFloatUniform("mag", p.magnify);
-        // Hasta la mitad del lado corto (el centro): las piezas altas, como el volumen, doblan
-        // mucho como en HyperLight. Las pequeñas ya las frena lensScale.
-        float side = Math.min(w, h);
-        float want = p.refrH * dp * lensScale(side, dp, false);
-        float lensH = Math.min(want, side / 2f);
-        u.setFloatUniform("refrH", lensH);
-        u.setFloatUniform("refrAmt", p.refr * dp * lensScale(side, dp, true) * (lensH / Math.max(1f, want)));
+        setRefraction(u, w, h, dp, p.refrH, p.refr, p.bevel, p.depth);
         u.setFloatUniform("chroma", p.chroma);
-        u.setFloatUniform("bevel", p.bevel);
-        u.setFloatUniform("depth", p.depth);
         u.setFloatUniform("rimGain", 0f);                  // el canto de luz va encima (lens)
         u.setFloatUniform("light", 0f);
         u.setFloatUniform("fill", 1f);
         u.setFloatUniform("bandAlpha", 1f);
         u.setFloatUniform("active", 0f);
+        // Tinte del entorno: el velo va hacia el color medio del fondo (envCol lo pone place()).
+        u.setFloatUniform("envTint", p.envTint);
         return u;
+    }
+
+    /**
+     * La lente del borde. La usan el cuerpo y la pasada de luz: así el canto toma su color del mismo
+     * punto refractado que se ve debajo. {@code refrH} y {@code refr} en dp; 0 = sin lente.
+     */
+    static void setRefraction(RuntimeShader u, float w, float h, float dp,
+                              float refrH, float refr, float bevel, float depth) {
+        // Hasta la mitad del lado corto (el centro): las piezas altas, como el volumen, doblan
+        // mucho como en HyperLight. Las pequeñas ya las frena lensScale.
+        float side = Math.min(w, h);
+        float want = refrH * dp * lensScale(side, dp, false);
+        float lensH = Math.min(want, side / 2f);
+        u.setFloatUniform("refrH", lensH);
+        u.setFloatUniform("refrAmt", refr * dp * lensScale(side, dp, true) * (lensH / Math.max(1f, want)));
+        u.setFloatUniform("bevel", bevel);
+        u.setFloatUniform("depth", depth);
     }
 
     /**
@@ -145,7 +163,8 @@ public final class GlassLook {
         u.setFloatUniform("disp", 0f);
         u.setFloatUniform("stretch", 1f);
         u.setFloatUniform("overshoot", p.edgeOver * dp);
-        u.setFloatUniform("dispersion", CcGlass.DISPERSION);
+        // En iOS 26 la lente dobla mucho: separar colores daría a la línea un color que no está detrás.
+        u.setFloatUniform("dispersion", p.rimSym > 0f ? 0f : CcGlass.DISPERSION);
         u.setFloatUniform("fill", 0f);
         u.setFloatUniform("bandAlpha", 0f);                // sobre el cuerpo: solo la luz, sin otra franja
         u.setFloatUniform("tone", CcGlass.TONE);
@@ -157,6 +176,11 @@ public final class GlassLook {
         u.setFloatUniform("rimGain", p.rimGain);
         u.setFloatUniform("light", CcGlass.LENS_LIGHT);
         u.setFloatUniform("fresnel", p.fresnel);
+        u.setFloatUniform("hairline", p.hairline);
+        u.setFloatUniform("rimSym", p.rimSym);   // luz del canto también arriba y abajo
+        // Solo iOS 26: la línea toma el color de lo ya refractado. Con rimSym 0, ceros (como antes).
+        boolean refracted = p.rimSym > 0f;
+        setRefraction(u, w, h, dp, refracted ? p.refrH : 0f, refracted ? p.refr : 0f, p.bevel, p.depth);
         u.setFloatUniform("shade", p.shade);
         u.setFloatUniform("active", 0f);
         return u;
@@ -177,6 +201,49 @@ public final class GlassLook {
         u.setFloatUniform("origin", ox, oy);
         u.setFloatUniform("scale", sx, sy);
         u.setFloatUniform("hasWall", 1f);
+        // Color medio del fondo para el velo (envTint); sin él el velo sería blanco lechoso.
+        float[] a = wallAvg(wall);
+        u.setFloatUniform("envCol", a[0], a[1], a[2]);
+    }
+
+    // Caché por identidad del último fondo medido (se llama desde el hilo principal).
+    private static volatile java.lang.ref.WeakReference<Bitmap> avgFor;
+    private static volatile float[] avgVal = {1f, 1f, 1f};
+
+    /**
+     * Color medio (0..1) de un fondo, para el tinte del entorno. Nunca lanza y es barato: usa a lo
+     * sumo ~64x64 muestras y cachea el último bitmap. Un bitmap HARDWARE no se copia (copiar de la
+     * GPU en el hilo principal es lento): el velo queda blanco, como antes.
+     */
+    static float[] wallAvg(Bitmap wall) {
+        final float[] white = {1f, 1f, 1f};
+        try {
+            if (wall == null || wall.isRecycled()) return white;
+            if (CcGlass.isBackdrop(wall)) return CcGlass.backdropAvg;
+            java.lang.ref.WeakReference<Bitmap> last = avgFor;
+            if (last != null && last.get() == wall) return avgVal;
+            float[] res = white;
+            if (wall.getConfig() != Bitmap.Config.HARDWARE) {
+                int w = wall.getWidth(), h = wall.getHeight();
+                int step = Math.max(1, Math.max(w, h) / 64);
+                long r = 0, g = 0, b = 0, cnt = 0;
+                for (int y = 0; y < h; y += step) {
+                    for (int x = 0; x < w; x += step) {
+                        int c = wall.getPixel(x, y);
+                        r += (c >> 16) & 255;
+                        g += (c >> 8) & 255;
+                        b += c & 255;
+                        cnt++;
+                    }
+                }
+                if (cnt > 0) res = new float[]{r / (255f * cnt), g / (255f * cnt), b / (255f * cnt)};
+            }
+            avgVal = res;
+            avgFor = new java.lang.ref.WeakReference<Bitmap>(wall);
+            return res;
+        } catch (Throwable t) {
+            return white;
+        }
     }
 
     /** Solo cambia dónde cae la pieza (el fondo ya está puesto). Barato: para cada fotograma. */

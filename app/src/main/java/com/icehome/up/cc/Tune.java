@@ -19,7 +19,8 @@ public final class Tune {
             {"kashiplus_cc_sat", "Saturación de las tarjetas", 0.5f, 2.5f, 1.3f, 2, "Intensidad de los colores que se ven a través de las tarjetas grandes. 1 = sin cambio."},
             {"kashiplus_cc_sat_button", "Saturación de los botones", 0.5f, 2.5f, 1.2f, 2, "Lo mismo para los botones redondos y pequeños."},
             {"kashiplus_cc_tone", "Brillo del cristal", 0.6f, 1.5f, 1.1f, 2, "Más de 1 aclara el cristal; menos de 1 lo oscurece."},
-            {"kashiplus_cc_white", "Velo blanco", 0f, 0.4f, 0.03f, 2, "Capa blanca muy sutil sobre el cristal, para que se lea mejor el texto sobre fondos oscuros."},
+            {"kashiplus_cc_white", "Velo blanco", 0f, 0.7f, 0.03f, 2, "Capa blanca muy sutil sobre el cristal, para que se lea mejor el texto sobre fondos oscuros."},
+            {"kashiplus_cc_env_tint", "Tinte del entorno", 0f, 1f, 0f, 2, "El velo toma el color medio de lo que hay detrás en vez de blanco, como en iOS 26. 0 = velo blanco."},
             {"kashiplus_cc_gloss", "Reflejo superior", 0f, 160f, 34f, 0, "Reflejo suave de luz en la parte de arriba de cada pieza, como el brillo de una gota. 0 lo quita."},
             {"kashiplus_cc_magnify", "Efecto lupa", 0f, 0.12f, 0.04f, 3, "Aumento de lo que se ve por el centro de la pieza, como una lente gruesa."},
             {"#", "Refracción del borde"},
@@ -33,9 +34,12 @@ public final class Tune {
             {"kashiplus_cc_edge_sat", "Intensidad del tinte del borde", 0f, 1.5f, 0.4f, 2, "Cuánta saturación tiene ese color en el borde."},
             {"kashiplus_cc_rim", "Grosor de la línea de luz", 0f, 2.5f, 0.69f, 2, "La línea brillante que recorre el borde, en dp."},
             {"kashiplus_cc_rim_gain", "Intensidad de la línea de luz", 0f, 2.5f, 1f, 2, "Brillo de esa línea. 0 la quita."},
+            {"kashiplus_cc_rim_sym", "Luz del canto arriba y abajo", 0f, 1f, 0f, 2, "0 = la luz del canto viene de arriba a la izquierda, como HyperOS. 1 = brilla igual arriba y abajo, como iOS 26."},
             {"kashiplus_cc_fresnel", "Contorno blanco fino", 0f, 2f, 0f, 2, "Un hilo blanco muy fino que rodea toda la pieza, más fuerte en el lado que mira a la luz y algo más suave en el contrario. 0 lo quita."},
+            {"kashiplus_cc_hairline", "Hilo oscuro del canto", 0f, 1f, 0f, 2, "Una línea oscura muy fina en el borde de fuera de cada pieza, justo por fuera de la línea de luz, como en iOS 26. Hace que el cristal se recorte nítido sobre cualquier fondo. 0 la quita."},
             {"kashiplus_cc_shade", "Sombra interior", 0f, 0.4f, 0f, 2, "Sombra suave por dentro del borde de abajo, para que el cristal parezca grueso. 0 la quita."},
             {"kashiplus_cc_depth", "Borde en cúpula", 0f, 2f, 0f, 2, "La lente del borde se curva como una cúpula: lo de detrás se abre hacia fuera desde el centro. 0 la quita."},
+            {"kashiplus_cc_touch", "Respuesta al dedo", 0f, 1.5f, 1f, 2, "Al tocar una pieza, la luz del borde se aviva junto al dedo y el cristal se hunde un poco. 0 lo quita."},
             {"#", "Calidad y fluidez"},
             {"kashiplus_cc_quality", "Calidad del fondo del cristal", 0f, 2f, 1f, 0, "Resolución del fondo que se ve a través del cristal: 0 baja (más rápido), 1 media, 2 alta (más nítido, gasta más). Se nota en la próxima captura."},
             {"kashiplus_cc_fps", "Fluidez del cristal (FPS)", 15f, 120f, 60f, 0, "Cuántas veces por segundo se redibuja el cristal de la notificación mientras se mueve. Menos gasta menos, pero el cristal va algo por detrás."},
@@ -61,10 +65,10 @@ public final class Tune {
     };
 
     static volatile boolean ccOn = true;
-    static volatile float ccBlur = 8f, sat = 1.3f, satButton = 1.2f, tone = 1.1f, white = 0.03f,
+    static volatile float ccBlur = 8f, sat = 1.3f, satButton = 1.2f, tone = 1.1f, white = 0.03f, envTint = 0f,
             gloss = 34f, edge = 4f, edgeOver = 3.5f, edgeSat = 0.4f, magnify = 0.04f,
             rim = 0.69f, rimGain = 1f, dim = 0.5f, refr = 20f, refrH = 14f, chroma = 1f, fps = 60f,
-            bevel = 0f, fresnel = 0f, shade = 0f, depth = 0f, bgBlur = 1f, outline = 1f;
+            bevel = 0f, rimSym = 0f, fresnel = 0f, hairline = 0f, touch = 1f, shade = 0f, depth = 0f, bgBlur = 1f, outline = 1f;
     static volatile int material = 1;
     static volatile int quality = 1;
     static volatile boolean coloros = false;
@@ -113,6 +117,7 @@ public final class Tune {
         satButton = get(c, "kashiplus_cc_sat_button", saved);
         tone = get(c, "kashiplus_cc_tone", saved);
         white = get(c, "kashiplus_cc_white", saved);
+        envTint = get(c, "kashiplus_cc_env_tint", saved);
         gloss = get(c, "kashiplus_cc_gloss", saved);
         edge = get(c, "kashiplus_cc_edge", saved);
         edgeOver = get(c, "kashiplus_cc_edge_over", saved);
@@ -127,7 +132,10 @@ public final class Tune {
         chroma = get(c, "kashiplus_cc_chroma", saved);
         bevel = get(c, "kashiplus_cc_bevel", saved);
         fresnel = get(c, "kashiplus_cc_fresnel", saved);
+        rimSym = get(c, "kashiplus_cc_rim_sym", saved);
+        hairline = get(c, "kashiplus_cc_hairline", saved);
         shade = get(c, "kashiplus_cc_shade", saved);
+        touch = get(c, "kashiplus_cc_touch", saved);
         depth = get(c, "kashiplus_cc_depth", saved);
         quality = Math.round(get(c, "kashiplus_cc_quality", saved));
         fps = get(c, "kashiplus_cc_fps", saved);

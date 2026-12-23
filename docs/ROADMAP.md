@@ -29,6 +29,8 @@ Not started, in no fixed order.
 - [ ] **Icons that spring out of the way** when you drag one across the home screen, instead of sliding in a straight line.
 - [ ] **HyperOS 4: open and close apps from the system side.** On OS4 the home screen is native (Dart and Rust) and the current genie cannot reach it. Look into whether the animation goes through Shell (`RemoteTransition`, in the system UI): that would work with any launcher. First, a test build that only logs it, and a log from someone with OS4.
 - [ ] **A tick when the widget stack changes**, like the ones the genie (on landing) and folders (on resize) already have.
+- [ ] **iOS-style notification center** (idea from 2026-12-22), in steps and optional: first a measured mockup and the look only; the sliding sheet and stacking come later, if it stays smooth.
+- [ ] **Control center laid out and animated like iOS** (idea from 2026-12-22): as a HyperSpring style, not as our own build of Xiaomi's plugin APK (signature, license and redoing it for every HyperOS version). Reasons in `docs/DISENO.md`.
 
 ### New styles for opening and closing apps
 Proposed on 2026-11-19. All of them use the genie engine (OpenGL with the window capture), so they cost nothing to people who don't pick them. Each one has to hold 60 fps on the Redmi 14C (Mali-G52) and work the same in reverse when closing. Suggested order: cheapest and safest first.

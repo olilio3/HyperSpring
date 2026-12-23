@@ -146,12 +146,17 @@ final class Hidden {
 
     /** Pone un búfer de la GPU en una Surface sin copiarlo (como la animación de girar la pantalla). */
     static boolean queueBuffer(Surface surface, HardwareBuffer buffer, ColorSpace cs) {
+        long t0 = android.os.SystemClock.uptimeMillis();
+        Throwable why = null;
         try {
             attachAndQueue.invoke(surface, buffer, cs != null ? cs : ColorSpace.get(ColorSpace.Named.SRGB));
-            return true;
         } catch (Throwable t) {
-            return false;
+            why = t.getCause() != null ? t.getCause() : t;
         }
+        // Para saber por qué un genio sale tarde: aquí el hilo de dibujo se puede quedar esperando.
+        long ms = android.os.SystemClock.uptimeMillis() - t0;
+        if (why != null || ms > 50) Log.i("genio: poner la imagen en la GPU tardó " + ms + " ms" + (why != null ? "; falló: " + why : ""));
+        return why == null;
     }
 
     static void setRelativeLayer(SurfaceControl.Transaction t, SurfaceControl sc, SurfaceControl to, int z) {
@@ -203,6 +208,7 @@ final class Hidden {
 
     static void setCornerRadius(SurfaceControl.Transaction t, SurfaceControl sc, float r) {
         try {
+            if (corner == null) corner = SurfaceControl.Transaction.class.getMethod("setCornerRadius", SurfaceControl.class, float.class);
             corner.invoke(t, sc, r);
         } catch (Throwable ignored) {
         }

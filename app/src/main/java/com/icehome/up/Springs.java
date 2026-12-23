@@ -104,6 +104,14 @@ final class Springs {
                 // allí se abría.
                 float openR = "centerY".equals(k) ? Genie.IOS26_OPEN_CENTER_RESPONSE
                         : "centerX".equals(k) ? Genie.IOS26_OPEN_CENTER_X_RESPONSE : Genie.IOS26_OPEN_RESPONSE;
+                // La tarjeta la mueve el muelle del genio (Genie.ios26Open), que acaba más despacio. El
+                // de MIUI tiene que durar más que él: al acabar, MIUI enseña la app real a pantalla
+                // completa, y lo hacía con la tarjeta aún al 97 %: el final se cortaba de golpe
+                // (vídeo del 20/12/2026: MIUI a 850 ms, la tarjeta a 1050). Sin genio, como siempre.
+                if (open && !WindowAnim.plainOpen()) {
+                    d = Genie.IOS26_MIUI_DAMPING;
+                    openR *= Genie.IOS26_MIUI_RESPONSE;
+                }
                 r = (open ? openR : Genie.IOS26_CLOSE_RESPONSE) / s;
             } else if (b > 0f && isGeometry(k)) d = Math.min(d, 1f - b);
             Array.set(out, i, make.newInstance(k, d, r, impulse.getFloat(sp)));

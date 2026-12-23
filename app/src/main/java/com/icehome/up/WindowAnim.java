@@ -118,6 +118,7 @@ final class WindowAnim {
                 long t0 = System.nanoTime();
                 try {
                     forceOpaque = false;
+                    heldIcon = null;
                     onFrame(p.thisObject, (RectF) p.args[2], p.args[3], (Rect) p.args[6]);
                     // Cola de MIUI tras la entrega temprana: ventana opaca (alfa 1) además de a pantalla completa.
                     if (forceOpaque) {
@@ -258,6 +259,15 @@ final class WindowAnim {
      * {@link Genie#floatingIconAlpha()}.
      */
     private static void hookFloatingIcon(ClassLoader cl, Class<?> tx, Class<?> compat) {
+        // El icono flotante tiene su propio rectángulo: sus update(rect, rect, …) lo colocan. Aparte,
+        // para que si una versión del launcher no los tiene, lo demás siga.
+        for (String c : new String[] {"views.FloatingIconView2", "views.FloatingIconLayer2"}) {
+            try {
+                holdIcon(XposedHelpers.findClass(P + c, cl));
+            } catch (Throwable t) {
+                Log.e("genio: parar el icono flotante (" + c + ")", t);
+            }
+        }
         XposedHelpers.findAndHookMethod(P + "views.FloatingIconView2", cl, "draw", Canvas.class, new XC_MethodHook() {
             // Sin sesión de genio el icono flotante se dibuja entero (transparencia 1): nada que hacer.
             @Override
@@ -307,6 +317,39 @@ final class WindowAnim {
                 if (a >= 0.999f) return;
                 Object icon = iconSc.invoke(self);
                 if (icon != null) setAlpha.invoke(t, icon, drawIcon.getBoolean(self) ? (Float) p.args[3] * a : 0f);
+            }
+        });
+    }
+
+    /** El icono flotante de MIUI, quieto mientras {@link Genie#holdOpen} lo pida. */
+    private static void holdIcon(Class<?> icon) {
+        XposedBridge.hookAllMethods(icon, "update", new XC_MethodHook() {
+            // Los números (radio, velo, transparencia) del primer fotograma parado, por número de
+            // argumentos (hay dos update). Si no, parado y todo se iba redondeando y oscureciendo.
+            private final android.util.SparseArray<Object[]> first = new android.util.SparseArray<>();
+            private long lastMs;
+
+            @Override
+            protected boolean skip(Object self) {
+                return heldIcon == null;
+            }
+
+            @Override
+            protected void beforeHookedMethod(MethodHookParam p) {
+                RectF r = heldIcon;
+                if (r != null && android.os.SystemClock.uptimeMillis() - heldIconMs > 100) r = heldIcon = null;
+                if (r == null || p.args.length < 2 || !(p.args[0] instanceof RectF) || !(p.args[1] instanceof RectF)) return;
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - lastMs > 250) first.clear();         // otra apertura
+                lastMs = now;
+                Object[] was = first.get(p.args.length);
+                if (was == null) {
+                    first.put(p.args.length, p.args.clone());
+                } else {
+                    for (int i = 2; i < was.length; i++) if (was[i] instanceof Float) p.args[i] = was[i];
+                }
+                p.args[0] = new RectF(r);
+                p.args[1] = new RectF(r);
             }
         });
     }
@@ -799,10 +842,37 @@ final class WindowAnim {
         }
         if (!open && f.hasIcon && (starting || wantIcon || Genie.needsTarget(impl))) f.targetView = currentTargetView();
         Genie.frame(f);
+        // Al cerrar, la ventana real espera quieta y opaca a que el genio se vea (ver Session.hold).
+        if (!open && !drag && Genie.holdClose(impl, cur)) forceOpaque = true;
+        // Al abrir, el icono flotante de MIUI espera quieto a que salga el genio (ver Genie.holdOpen).
+        if (open && f.hasIcon && Genie.holdOpen(impl)) {
+            cur.set(f.icon);
+            heldIcon = new RectF(f.icon);
+            heldIconMs = android.os.SystemClock.uptimeMillis();
+        }
+        // Al final de abrir, la ventana real (oculta bajo el genio) se coloca ya a pantalla completa y
+        // opaca. Al devolverla a MIUI (entrega temprana) se enseña tal como la dejó su último
+        // fotograma: con su muelle, más lento que el nuestro, estaba al ~97 % y redondeada, y se veía
+        // un salto atrás de uno o dos fotogramas antes de la cola a pantalla completa (vídeo del
+        // 19/12/2026: «un movimiento rígido al final de abrir»). f.cur ya tiene la copia de MIUI.
+        if (open && Genie.forceFull(impl)) {
+            cur.set(f.full);
+            forceOpaque = true;
+        }
     }
+
+    /** Dónde debe quedarse quieto el icono flotante en este fotograma (null = que siga). Ver holdIcon. */
+    private static volatile RectF heldIcon;
+    /** Cuándo se puso heldIcon: si MIUI deja de mandar fotogramas, el icono no se queda parado para siempre. */
+    private static volatile long heldIconMs;
 
     /** Paquete del último icono del escritorio que se ha tocado. */
     private static volatile String touchedPkg;
+
+    /** ¿La app que se acaba de tocar se abre sin genio (excluida, en pausa o protegida)? */
+    static boolean plainOpen() {
+        return Exclude.genie(touchedPkg) || Exclude.secure(touchedPkg);
+    }
 
     /** Coste de nuestros hooks por fotograma (solo hilo de animación de MIUI). */
     private static long hookNs, hookMaxNs, applyNs;

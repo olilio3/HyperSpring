@@ -452,6 +452,18 @@ public class MainHook {
             } catch (Throwable t) {
                 com.icehome.up.telon.Log.e("no se pudo instalar la apertura ColorOS de las notificaciones", t);
             }
+            // Centro de notificaciones como el del iPhone: como el volumen, no se carga si la
+            // interfaz viene de reiniciarse; mira su interruptor al empezar cada gesto.
+            try {
+                int starts = com.icehome.up.telon.SafeMode.starts(com.icehome.up.telon.Tune.systemContext());
+                if (starts >= 2) {
+                    com.icehome.up.telon.Log.w("centro de notificaciones: no se carga (la interfaz se ha reiniciado " + starts + " veces seguidas)");
+                } else {
+                    com.icehome.up.cc.NotifSheet.install(cl);
+                }
+            } catch (Throwable t) {
+                com.icehome.up.telon.Log.e("no se pudo instalar el centro de notificaciones como iPhone", t);
+            }
             watchPluginLoader();
         }
     }

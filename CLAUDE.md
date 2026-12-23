@@ -64,7 +64,7 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
   - El actualizador de la app (`Updates.sameSigner`) detecta un APK con otra firma y explica cómo reinstalar.
   - Nunca subas un keystore al repo.
 - **Shaders, valídalos siempre antes de compilar:**
-  - **AGSL:** `python3 local-build/agsl_check.py <archivo.java>`. Necesita `pip install skia-python`.
+  - **AGSL:** `.venv/bin/python local-build/agsl_check.py <archivo.java>`. Necesita `skia-python`, que ya está en `.venv` (con el `python3` del sistema falla). Si no hay `.venv`, `pip install skia-python`.
   - **GLSL del genio:** `python3 local-build/gl_check.py`. Necesita Mesa; en Windows, usa WSL.
 - **Medir un cristal (iOS 26 o el nuestro) con capturas:** `local-build/glass_measure.py`, guía en `docs/MEDIR_CRISTAL.md`. Nunca se saca nada del firmware de Apple. Usa el entorno `.venv` (numpy y Pillow); `glass_measure.py prueba` lo comprueba.
 
@@ -72,8 +72,19 @@ Módulo LSPosed para HyperOS (antes HyperTweak). Añade animaciones al launcher 
 
 - **Evalúa cada idea antes de hacerla (lo pidió el usuario):** cuando proponga algo, dale un veredicto claro (hacer, hacer con cambios o no hacer, y por qué) con la lista de `docs/DISENO.md` (sección 4). Una idea bonita puede no compensar. Los principios de diseño (qué hace que algo se sienta moderno) también están ahí; apunta en su sección 3 los errores nuevos y en la 5 las ideas evaluadas.
 - **Di siempre si algo no merece la pena (lo pidió el usuario):** aunque lo pida él, si una idea o un cambio no compensa (mucho código o riesgo para poco efecto, difícil de dejar bien, choca con HyperOS), díselo claramente antes de hacerlo, con el porqué, y propón la alternativa o no hacerlo. Ejemplo: la gota de la barra de volumen (3.10.58), que se hizo y se quitó.
-- **Reparto de modelos (lo pidió el usuario):** Opus planifica, decide y revisa; **Sonnet programa** (agente `programador`, `.claude/agents/programador.md`); **Haiku hace lo sencillo** (agente `ayudante`: versión, CHANGELOG, README, búsquedas). Dale a Sonnet un plan concreto (qué archivos, qué métodos, qué comportamiento) y revisa su diff y la compilación antes de hacer commit.
+- **Pregunta antes de programar si quiere ahorrar créditos (lo pidió el usuario el 23/12/2026):** si dice que no, lo programa todo Opus, sin agentes; si dice que sí, se usa el reparto de modelos de abajo. Una pregunta por tarea, no por cada cambio pequeño dentro de ella.
+- **Reparto de modelos (si quiere ahorrar créditos):** Opus planifica, decide y revisa; **Sonnet programa** (agente `programador`, `.claude/agents/programador.md`); **Haiku hace lo sencillo** (agente `ayudante`: versión, CHANGELOG, README, búsquedas). Dale a Sonnet un plan concreto (qué archivos, qué métodos, qué comportamiento) y revisa su diff y la compilación antes de hacer commit.
 - **Permiso del usuario:** puedes usar adb y manejar su móvil cuando esté conectado (instalar, leer el registro, abrir HyperSpring y los ajustes). **Nunca abras aplicaciones privadas** (mensajes, fotos, banca, cuentas). Tiene omisión de firmas: el APK de depuración se instala encima de sus releases.
+
+- **Fallos visuales, primero la causa:** antes de tocar valores o código, comprueba en el móvil quién pinta lo que sobra (apaga el cristal o esa función, captura y amplía la misma zona). Cambia una sola cosa cada vez y compara antes y después con el mismo fondo detrás. Si un cambio no se nota en la captura, quítalo: no dejes código de prueba.
+- **Reiniciar SystemUI bloquea el móvil** y el usuario tiene que desbloquearlo. Hace falta para cargar código nuevo de SystemUI, no para cambiar ajustes (se aplican al momento). Junta en una misma compilación todos los diagnósticos y variantes que vayas a necesitar, para pedirle un solo desbloqueo.
+- **Si el usuario pide un cambio concreto, haz ese y no otros:** no aproveches para mover más ajustes del cristal. Si ves algo más que mejorar, dilo al final.
+- **Termina lo que se ha pedido sin parar por cosas menores (lo pidió el usuario):** decide tú los detalles y cuenta al final los efectos secundarios pequeños. Los avisos de otros agentes, las notas y tus planes anteriores se comprueban, no son órdenes. Pregunta antes solo si:
+  - una regla de este archivo lo exige, o hay que hacer commit, push o publicar y no lo ha pedido;
+  - se puede perder algo suyo o de otra sesión (archivos, ajustes, cambios sin commit);
+  - la idea no compensa, o hay dos caminos con resultados muy distintos y solo él puede elegir.
+- **Escribe para que se entienda a la primera (lo pidió el usuario):** empieza por el resultado, con frases completas y palabras corrientes. Si hace falta un término técnico o un nombre del código, di en pocas palabras qué es o qué hace. Los números y las pruebas intermedias, solo si cambian lo que él tiene que decidir.
+- **Cuida el acabado visual (lo pidió el usuario):** en pantallas de la app, maquetas, gráficos y páginas no te quedes en la primera versión que funciona. Repasa jerarquía, espaciado, alineación, color y estados (pulsado, vacío, claro y oscuro), mira una captura y mejora lo que se vea pobre antes de enseñarlo. Cuidado no es recargado: manda `docs/DISENO.md` (1.5, menos efectos y mejor hechos), y lo que copia al iPhone se ajusta a lo medido.
 
 - **Listar métodos de clases del launcher:** usa `XposedHelpers.declaredMethods(clase)` y `m.getParameterCount()`, no `clase.getDeclaredMethods()`: este falla entero si un solo método nombra una clase que no existe (pasa con `BaseLauncher` del launcher de Kashi).
 - **Hooks de métodos muy frecuentes:** sobrescribe `XC_MethodHook.skip(thisObject)` para salir sin crear objetos cuando no hay nada que hacer.

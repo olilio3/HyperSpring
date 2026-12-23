@@ -1655,6 +1655,8 @@ public class SettingsActivity extends Activity {
         on.addView(settingRow(item(com.icehome.up.cc.Tune.ITEMS, "kashiplus_cc_on")));
         on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_notif_glass")));
         on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_notif_tint")));
+        on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_nc_sheet")));
+        on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_nc_clock")));
         on.addView(settingRow(item(Tune.ITEMS, "icehome_folder_glass_on")));
         on.addView(settingRow(item(Tune.ITEMS, "icehome_dock_glass_on")));
         on.addView(settingRow(item(Tune.ITEMS, "icehome_icon_glass_on")));

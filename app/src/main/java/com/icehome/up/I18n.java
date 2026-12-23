@@ -253,6 +253,10 @@ final class I18n {
                 "If you open another app while one is still closing, the closing one flies to its icon as a rectangle of its colour instead of with the genie (two genies at once stutter on modest phones). Off = always the genie; Auto = only if the phone stutters; Always = always this way.");
         i("telon_notif_tint", "Notification glass veil",
                 "A light (or dark, in dark mode) layer over the glass so the text is readable. 0 leaves the glass clearer.");
+        i("telon_nc_clock", "Lock screen clock in notifications",
+                "Your lock screen clock appears at the top of the notification center and the cards start below it. Needs the iPhone-style notification center.");
+        i("telon_nc_sheet", "iPhone-style notification center",
+                "When you pull down notifications with the phone unlocked, a sheet of glass comes down stuck to your finger with the list on it; fully open, the lock screen wallpaper appears behind. Experimental.");
         i("telon_squeeze_size", "Size",
                 "Size of the screen, in %, at the deepest point. Pixel phones stay at about 97 %, a soft push.");
         i("telon_squeeze_left", "To the left",
@@ -296,6 +300,7 @@ final class I18n {
                 "Above 1 lightens the glass; below 1 darkens it.");
         i("kashiplus_cc_white", "White veil",
                 "A very subtle white layer on the glass so text reads better over dark backgrounds.");
+        i("kashiplus_cc_env_tint", "Surrounding tint", "The veil takes the average colour of what is behind instead of white, as in iOS 26. 0 = white veil.");
         i("kashiplus_cc_gloss", "Top reflection",
                 "A soft reflection of light at the top of each tile, like the shine on a drop. 0 turns it off.");
         i("kashiplus_cc_magnify", "Magnifier",
@@ -310,6 +315,12 @@ final class I18n {
                 "Shape of the edge lens. 0 = the usual round curve; 1 = the tile's centre stays flat (undistorted) and all the bending is squeezed right at the edge, like iOS 26. With 1, raise the refraction.");
         i("kashiplus_cc_fresnel", "Thin white outline",
                 "A very thin white thread all around the tile, stronger on the side facing the light and a little softer on the opposite one. 0 turns it off.");
+        i("kashiplus_cc_rim_sym", "Edge light top and bottom",
+                "0 = the edge light comes from the top left, like HyperOS. 1 = it shines equally at the top and bottom, like iOS 26.");
+        i("kashiplus_cc_hairline", "Dark edge line",
+                "A very thin dark line on the outer edge of each tile, just outside the light line, like iOS 26. It makes the glass stand out sharply on any background. 0 turns it off.");
+        i("kashiplus_cc_touch", "Response to touch",
+                "When you touch a tile, its edge light brightens next to your finger and the glass sinks a little. 0 turns it off.");
         i("kashiplus_cc_shade", "Inner shadow",
                 "A soft shadow inside the bottom edge, so the glass looks thick. 0 turns it off.");
         i("kashiplus_cc_depth", "Domed edge",

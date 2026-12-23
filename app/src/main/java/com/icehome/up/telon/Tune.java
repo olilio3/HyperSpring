@@ -45,6 +45,8 @@ public final class Tune {
             {"telon_notif_blur", "Desenfoque", 0f, 1.5f, 1f, 2, "La notificación sale borrosa y se enfoca al crecer. 0 lo quita (gasta menos)."},
             {"telon_notif_glass", "Cristal en las notificaciones flotantes", 0f, 1f, 1f, -1, "La notificación flotante es de cristal, como en iOS 27: se ve lo de detrás desenfocado, con un borde de luz. Solo la flotante; en el panel se queda como siempre."},
             {"telon_notif_tint", "Velo del cristal de las notificaciones", 0f, 1f, 0.35f, 2, "Capa clara (u oscura en modo oscuro) sobre el cristal para que el texto se lea. 0 deja el cristal más transparente."},
+            {"telon_nc_sheet", "Centro de notificaciones como iPhone", 0f, 1f, 0f, -1, "Al bajar las notificaciones con el móvil desbloqueado, una lámina de cristal baja pegada al dedo con la lista encima; abierta del todo aparece detrás el fondo de bloqueo. En pruebas."},
+            {"telon_nc_clock", "Reloj de bloqueo en las notificaciones", 0f, 1f, 1f, -1, "La hora de tu pantalla de bloqueo aparece arriba del centro de notificaciones y las tarjetas empiezan debajo. Necesita el centro de notificaciones como iPhone."},
             {"#", "Reloj de bloqueo"},
             {"telon_lockclock_fluid", "Reloj fluido", 0f, 1f, 0f, -1, "Al desbloquear, las cifras del reloj de bloqueo vuelan y se convierten en las del widget de reloj del escritorio, como en ColorOS 17. Hace falta un widget de reloj digital, sin fondo, en la página que se vea al desbloquear; si no lo hay, el desbloqueo es el de siempre."},
             {"telon_lockclock_on", "Reloj de cristal en el bloqueo", 0f, 1f, 0f, -1, "El reloj que tengas en la pantalla de bloqueo (cualquier estilo del editor de HyperOS) pasa a ser de cristal líquido, como en iOS 26 y HyperOS 4: las cifras doblan el fondo en el borde y brillan en el borde. En el AOD se queda el de siempre."},
@@ -109,6 +111,9 @@ public final class Tune {
         NotifPop.blur = f(c, "telon_notif_blur");
         com.icehome.up.cc.NotifGlass.enabled = !paused && f(c, "telon_notif_glass") >= 0.5f;
         com.icehome.up.cc.NotifGlass.tint = f(c, "telon_notif_tint");
+        com.icehome.up.cc.NotifSheet.enabled = !paused && f(c, "telon_nc_sheet") >= 0.5f;
+        com.icehome.up.cc.NotifSheet.clockOn = f(c, "telon_nc_clock") >= 0.5f;
+        com.icehome.up.cc.NotifSheet.retune();
         com.icehome.up.cc.LockClock.enabled = !paused && f(c, "telon_lockclock_on") >= 0.5f;
         com.icehome.up.cc.PinGlass.enabled = !paused && f(c, "telon_pin_glass") >= 0.5f;
         com.icehome.up.cc.PinGlass.light = f(c, "telon_pin_light");

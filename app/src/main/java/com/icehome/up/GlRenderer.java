@@ -209,7 +209,7 @@ final class GlRenderer {
             // En los demás estilos los dos son 0 y todo queda como antes.
             + "uniform float cup;\n"
             + "uniform float curve26;\n"
-            + "uniform float rim;\n"
+            + "uniform float iconTall;\n"
             + "uniform float radNear;\n"
             + "uniform vec3 persp;\n"
             + "uniform vec4 vel;\n"
@@ -261,9 +261,10 @@ final class GlRenderer {
             + "    s = clamp(vS.x, 0.0, 1.0);\n"
             + "    float dx = min((p.x - vE.x) * vD.x, (vE.y - p.x) * vD.y);\n"
             + "    float dy = min(p.y - ex.x, ex.y - p.y);\n"
-            + "    float radS = min(g.w * 1.53, min(wE, max(ex.y - ex.x, 1.0)) * 0.5);\n"
+            // Arriba ex2.x y abajo ex2.y (hasta dónde llega la curva), con exponente ex2.z.
+            + "    float radS = min(s < 0.5 ? ex2.x : ex2.y, min(wE, max(ex.y - ex.x, 1.0)) * 0.5);\n"
             + "    vec2 cs = max(vec2(radS - dx, radS - dy), 0.0) / max(radS, 0.001);\n"
-            + "    float nrm = pow(pow(cs.x, 3.3) + pow(cs.y, 3.3), 0.303);\n"
+            + "    float nrm = pow(pow(cs.x, ex2.z) + pow(cs.y, ex2.z), 1.0 / ex2.z);\n"
             + "    d = (dx < radS && dy < radS) ? (1.0 - nrm) * radS : min(dx, dy);\n"
             + "  } else if (cup > 2.5) {\n"
             + "    vec2 q0 = ex.xy, q1 = ex.zw, q2 = ex2.xy, q3 = ex2.zw;\n"
@@ -378,21 +379,23 @@ final class GlRenderer {
             // Hoja de iOS 26: lo que va inclinado hacia el fondo (la franja comprimida) recibe menos
             // luz (vS.y < 1). En los demás estilos vS.y es 1.
             + "  col.rgb *= vS.y;\n"
-            // Filo de luz (iOS 26): vale 1 en el borde y 0 a 2,5 px hacia dentro. d ya va en px de
-            // pantalla (p se divide por scale), así que no hace falta pasar de unidades.
-            + "  if (rim > 0.0) {\n"
-            + "    float edge = 1.0 - clamp(d / 2.5, 0.0, 1.0);\n"
-            // Hacia vec3(col.a), el blanco en alfa premultiplicado: hacia vec3(1.0) el color pasaba
-            // de su alfa donde la forma es translúcida (brillo sumado en el borde).
-            + "    col.rgb = mix(col.rgb, vec3(col.a), rim * edge);\n"
-            + "  }\n"
             // Fundido con el icono. El icono va cuadrado y centrado (antes se
             // estiraba a toda la forma); lo que sobra arriba y abajo se desvanece a transparente, así la
             // forma acaba siendo solo el icono (rellenarlo con el color del borde dejaba franjas oscuras).
             + "  if (iconMix > 0.0) {\n"
             // iOS 26: el icono, del ancho de la forma y arriba (como la app); debajo sigue la app.
-            + "    vec2 qm = fit > 0.0 ? vec2(u, s * h / wF)\n"
+            // En vuelo la forma es algo más alta que ancha: el icono se estira con ella (hasta 1,45).
+            + "    float tall = max(h / wF, 0.001), over = tall / clamp(tall, 1.0, 1.45);\n"
+            + "    vec2 qm = fit > 0.0 ? vec2(u, s * over)\n"
             + "        : (vec2(u, s) - 0.5) * vec2(wE, h) / max(min(wE, h), 1.0) + 0.5;\n"
+            // Desde un widget: con su proporción, sin estirarse, y lo que falta por debajo se rellena
+            // con su propio fondo (la fila de casi abajo del todo, lejos de sus esquinas redondeadas).
+            + "    if (iconTall > 0.0) {\n"
+            + "      over = tall / iconTall;\n"
+            + "      float grown = clamp((over - 1.0) * 20.0, 0.0, 1.0), end = mix(1.0, 0.955, grown);\n"
+            + "      qm = vec2(u, s * over);\n"
+            + "      if (qm.y > end) qm = vec2(clamp(u, 0.06 * grown, 1.0 - 0.06 * grown), end);\n"
+            + "    }\n"
             + "    vec4 ik = vec4(0.0);\n"
             // (Un píxel de margen abajo: con el redondeo, h/wF puede pasar de 1 por muy poco y el
             // antialias del borde cogía el color de la app, una raya al posarse con apps oscuras.)
@@ -405,8 +408,15 @@ final class GlRenderer {
             + "    ik = mix(ik, op, 1.0 - iconMix);\n"
             // iOS 26: con la forma ya más alta que el icono, el icono va encima de la app (no en su
             // lugar): en sus esquinas redondeadas (transparentes) se veía el escritorio, como mordiscos.
-            + "    if (fit > 0.0) ik += col * (1.0 - ik.a) * clamp((h / wF - 1.0) * 10.0, 0.0, 1.0);\n"
-            + "    col = mix(col, ik, (fit > 0.0 && !inIcon) ? 0.0 : iconMix);\n"
+            // Y antes que la app, el propio fondo del icono (su canto de arriba o de abajo, donde no hay dibujo), también
+            // por debajo de él: en el iPhone su color llena la tarjeta entera mientras se funde. Con la
+            // app a la vista ahí, si era oscura, el icono llevaba un filo negro (22/12/2026).
+            + "    if (fit > 0.0) {\n"
+            + "      float more = clamp((over - 1.0) * 10.0, 0.0, 1.0);\n"
+            + "      ik += texture2D(iconTex, vec2(mix(0.5, u, 0.6), qm.y < 0.5 ? 0.05 : 0.95)) * (1.0 - ik.a) * more;\n"
+            + "      ik += col * (1.0 - ik.a) * more;\n"
+            + "    }\n"
+            + "    col = mix(col, ik, iconMix);\n"
             + "  }\n"
             // (iOS: en el borde con antialias, la sombra por debajo, para que no quede una raya clara.)
             + "  gl_FragColor = col * a + (cup > 2.5 ? vec4(0.0, 0.0, 0.0, g.y * (1.0 - a)) : vec4(0.0));\n"
@@ -465,8 +475,8 @@ final class GlRenderer {
         float cup;
         /** iOS 26: 0 = la curva en S de siempre, 1 = la del iPhone (ver iosEdge); solo lo pone Genie.ios26. */
         float curve26;
-        /** iOS 26: fuerza del filo de luz en el borde de la tarjeta (0 = sin filo, y en todos los demás estilos). */
-        float rim26;
+        /** iOS 26, desde un widget: su alto/ancho (no se estira, solo se alarga su fondo); 0 = un icono. */
+        float iconTall;
         /** iOS 26: radio en px de las dos esquinas del lado estrecho (el del icono); 0 = igual que radius. */
         float radiusNear;
         /** Con captura: 1 = solo la captura; menos, fundida con la pantalla provisional. */
@@ -578,6 +588,21 @@ final class GlRenderer {
      * Capa colgada de {@code root} que cubre {@code screenW × screenH}, con su contexto listo. Si ya
      * está, no hace nada; rehacerla es lento y no debería pasar en mitad de una animación.
      */
+    /** Pone una marca en la cola de la GPU, detrás de lo dibujado hasta ahora (0 si no se puede). */
+    static long mark() {
+        long m = android.opengl.GLES30.glFenceSync(android.opengl.GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        GLES20.glFlush();                                      // si no, la marca podría no llegar a enviarse
+        return m;
+    }
+
+    /** La GPU ya ha pasado por la marca (no espera). Si ha pasado, la borra. */
+    static boolean markDone(long m) {
+        int r = android.opengl.GLES30.glClientWaitSync(m, 0, 0);
+        if (r == android.opengl.GLES30.GL_TIMEOUT_EXPIRED) return false;
+        android.opengl.GLES30.glDeleteSync(m);
+        return true;                                           // pasada, o error: no seguir esperando
+    }
+
     static boolean ensure(SurfaceControl root, int screenW, int screenH) {
         float sc0 = Math.max(0.5f, Math.min(1f, wantedScale));
         int w = Math.round(screenW * sc0), h = Math.round(screenH * sc0);
@@ -1208,7 +1233,7 @@ final class GlRenderer {
             GLES20.glUniform1f(p.flip, g.flip);
             GLES20.glUniform1f(p.cup, g.cup);
             GLES20.glUniform1f(p.curve26, g.curve26);
-            GLES20.glUniform1f(p.rim, g.rim26);
+            GLES20.glUniform1f(p.iconTall, g.iconTall);
             GLES20.glUniform1f(p.radNear, g.radiusNear);
             GLES20.glUniform3f(p.persp, g.tilt, g.curl, g.push);
             GLES20.glUniform4f(p.vel, g.vel[0], g.vel[1], g.vel[2], g.vel[3]);
@@ -1288,7 +1313,7 @@ final class GlRenderer {
 
     /** Un programa con sus uniformes. */
     private static final class Program {
-        final int id, pos, content, texM, iconTex, splash, fade, bend, flip, cup, curve26, rim, radNear, buf, cur, icon, g, iconMix, fullHalf, bg, scale, bufH,
+        final int id, pos, content, texM, iconTex, splash, fade, bend, flip, cup, curve26, iconTall, radNear, buf, cur, icon, g, iconMix, fullHalf, bg, scale, bufH,
                 persp, vel, ex, ex2, fit, sheet, rows;
 
         Program(String fragment) {
@@ -1309,7 +1334,7 @@ final class GlRenderer {
             flip = u("flip");
             cup = u("cup");
             curve26 = u("curve26");
-            rim = u("rim");
+            iconTall = u("iconTall");
             radNear = u("radNear");
             buf = u("buf");
             cur = u("cur");

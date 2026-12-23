@@ -197,6 +197,43 @@ public final class LockClock {
         return backdropScale;
     }
 
+    /**
+     * El reloj de la pantalla de bloqueo pintado con la hora de ahora, con el móvil desbloqueado
+     * (lo usa el centro de notificaciones). Su contenedor está oculto (GONE) y no se vuelve a
+     * colocar solo, así que se pone en hora y se coloca cada pieza a mano, sin tocar visibilidades.
+     * Hilo principal. Null si no hay reloj en ventana o el móvil está bloqueado.
+     *
+     * <p>Sale ya al tamaño que se va a usar, cabiendo en {@code maxW} x {@code maxH}: con
+     * notificaciones, HyperOS encoge las cifras, y estirar esa imagen las dejaba borrosas. Como son
+     * dibujos vectoriales, pintarlas con el lienzo ampliado las saca nítidas.
+     */
+    static Bitmap stockFor(float maxW, float maxH) {
+        for (ClockView v : new ArrayList<>(VIEWS)) {
+            if (!v.isAttachedToWindow() || v.getWidth() <= 0 || v.getHeight() <= 0) continue;
+            android.app.KeyguardManager km = v.getContext().getSystemService(android.app.KeyguardManager.class);
+            if (km == null || km.isKeyguardLocked()) return null;
+            List<View> pieces = v.stock();
+            if (pieces.isEmpty()) continue;
+            for (View p : pieces) {
+                try {
+                    p.getClass().getMethod("updateTime").invoke(p);
+                } catch (NoSuchMethodException ignored) {
+                    // no es una pieza con hora (la fecha, un icono…)
+                } catch (Throwable t) {
+                    com.icehome.up.telon.Log.e("reloj de cristal: poner en hora", t);
+                }
+                int w = p.getWidth(), h = p.getHeight();
+                if (w <= 0 || h <= 0) continue;
+                p.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+                p.layout(p.getLeft(), p.getTop(), p.getRight(), p.getBottom());
+            }
+            Bitmap b = v.stockFit(maxW, maxH);
+            if (b != null) return b;
+        }
+        return null;
+    }
+
     static boolean dark(Bitmap b) {
         long sum = 0;
         int n = 0;
@@ -459,9 +496,49 @@ public final class LockClock {
             return paintStock(mask, at) ? mask : null;
         }
 
+        /** El reloj de serie recortado a lo que tiene tinta y a la escala que quepa en maxW x maxH (hasta el doble). */
+        Bitmap stockFit(float maxW, float maxH) {
+            int w = getWidth(), h = getHeight();
+            if (w == 0 || h == 0) return null;
+            int[] at = new int[2];
+            getLocationOnScreen(at);
+            // Primero en pequeño (un cuarto), solo para saber dónde hay tinta: es 16 veces menos que mirar.
+            final int q = 4;
+            int pw = w / q + 1, ph = h / q + 1;
+            Bitmap probe = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
+            Canvas pc = new Canvas(probe);
+            pc.scale(1f / q, 1f / q);
+            if (!paintStock(pc, at)) return null;
+            int[] px = new int[pw * ph];
+            probe.getPixels(px, 0, pw, 0, 0, pw, ph);
+            int l = pw, r = -1, t = ph, b = -1;
+            for (int y = 0; y < ph; y++) {
+                for (int x = 0; x < pw; x++) {
+                    if ((px[y * pw + x] >>> 24) <= 8) continue;
+                    if (x < l) l = x;
+                    if (x > r) r = x;
+                    if (y < t) t = y;
+                    b = y;
+                }
+            }
+            if (r < 0) return null;
+            // Un punto de más por cada lado: en el cuarto de tamaño el borde no es exacto.
+            float x0 = (l - 1) * q, y0 = (t - 1) * q, iw = (r - l + 3) * q, ih = (b - t + 3) * q;
+            float k = Math.min(2f, Math.min(maxW / iw, maxH / ih));
+            Bitmap out = Bitmap.createBitmap(Math.max(1, Math.round(iw * k)), Math.max(1, Math.round(ih * k)),
+                    Bitmap.Config.ARGB_8888);
+            Canvas oc = new Canvas(out);
+            oc.scale(k, k);
+            oc.translate(-x0, -y0);
+            return paintStock(oc, at) ? out : null;
+        }
+
         /** Pinta el reloj de serie en {@code mask} (esquina {@code at} en pantalla). */
         private boolean paintStock(Bitmap mask, int[] at) {
-            Canvas mc = new Canvas(mask);
+            return paintStock(new Canvas(mask), at);
+        }
+
+        private boolean paintStock(Canvas mc, int[] at) {
             boolean drawn = false;
             for (View ch : stock()) {
                 ch.getLocationOnScreen(tmpLoc);

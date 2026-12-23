@@ -48,9 +48,10 @@ final class Presets {
     /** Ajustes del aspecto del cristal: los que gestionan los estilos de cristal. */
     static final String[] GLASS_KEYS = {
             "kashiplus_cc_blur", "kashiplus_cc_sat", "kashiplus_cc_sat_button", "kashiplus_cc_tone",
-            "kashiplus_cc_white", "kashiplus_cc_gloss", "kashiplus_cc_magnify", "kashiplus_cc_refr",
+            "kashiplus_cc_white", "kashiplus_cc_env_tint", "kashiplus_cc_gloss", "kashiplus_cc_magnify", "kashiplus_cc_refr",
             "kashiplus_cc_refr_h", "kashiplus_cc_chroma", "kashiplus_cc_rim_gain", "kashiplus_cc_edge",
-            "kashiplus_cc_bevel", "kashiplus_cc_fresnel", "kashiplus_cc_shade", "kashiplus_cc_depth",
+            "kashiplus_cc_bevel", "kashiplus_cc_fresnel", "kashiplus_cc_rim_sym", "kashiplus_cc_shade", "kashiplus_cc_depth",
+            "kashiplus_cc_hairline",
             "icehome_folder_blur", "icehome_folder_lens", "icehome_folder_refr", "icehome_folder_chroma",
             "icehome_folder_light",
     };
@@ -107,6 +108,43 @@ final class Presets {
                             "kashiplus_cc_chroma", "0.08", "kashiplus_cc_rim_gain", "0", "kashiplus_cc_depth", "1.3",
                             "kashiplus_cc_fresnel", "1.2", "kashiplus_cc_edge", "0", "icehome_folder_blur", "3", "icehome_folder_chroma", "0.1",
                             "icehome_folder_refr", "45"}, GLASS_KEYS},
+            // Sacado de los vídeos de tienda de un iPhone 18 Pro con iOS 26 (centro de control en
+            // modo oscuro, 15/12): las piezas son ventanas claras y lisas, con un velo blanco
+            // (el doble de luminosidad que el fondo oscurecido de alrededor), colores apagados
+            // (saturación casi igual que el fondo), lo de detrás muy desenfocado, la curva de la
+            // lente solo en una franja fina pegada al canto (centro plano, sin lupa ni arcoíris) y
+            // una línea de luz blanca fina arriba y abajo. Medido a ojo en fotogramas de cámara, no
+            // con glass_measure.py (no hay capturas del iPhone con nuestros fondos de prueba).
+            // Medido el 21/12 en el Redmi con una maqueta: detrás de nuestro centro de control se puso
+            // el escritorio del iPhone del vídeo (justo antes de abrirlo), colocado para que cada pieza
+            // tuviera detrás lo mismo que la suya, y se comparó pieza a pieza con el iPhone abierto.
+            // El cristal de iOS 26 deja pasar la mitad de lo de detrás, poco desenfocado (`blur` 6,
+            // σ ≈ 12 px), y la otra mitad la pone él con el color medio de la zona: velo 0,5 hacia
+            // ese color (`env_tint` 1), no hacia el blanco. Con el velo blanco quedaba lechoso y,
+            // dejando pasar casi todo con más desenfoque, lo de detrás se veía como manchas grandes
+            // y vivas («efecto lupa»). El velo solo aplana la luz: el color se suma después, entero
+            // (vivid() en GlassShader; medido el 22/12: sat 2,3 en todo y tono 0,9).
+            // El canto brilla arriba y abajo (`rim_sym` 1) y poco en los lados, con la línea blanca
+            // de ~2 pt (`rim` 2,2, `rim_gain` 0,7 para que no se sature en las diagonales,
+            // `fresnel` 0: dejaba un segundo aro por dentro que el iPhone no tiene, `edge` 3) y el hilo oscuro por fuera (`hairline` 1). La lente, medida
+            // el 22/12 dejando libre el desplazamiento del fondo, ocupa ~12 dp y desvía 30-45 dp hacia
+            // dentro con curva redonda (`refr` 44, `refr_h` 12, `bevel` 0); con bisel 1 quedaba tapada
+            // por la línea de luz.
+            // Fuera del material toca tres ajustes que los demás estilos no tocan (no están en
+            // GLASS_KEYS): `rim`, el oscurecido del fondo (`dim` 0,48: el fondo queda como el del
+            // iPhone) y su desenfoque (`bg_blur` 0,35: HyperOS no gradúa el radio; por debajo de ~0,3
+            // sale una imagen doble).
+            {"iOS 26 (vídeos)", "iOS 26 (videos)",
+                    "Como el centro de control del iPhone de los vídeos: piezas de cristal teñidas con el color de lo que hay detrás, que lo dejan ver suave, un borde blanco que brilla arriba y abajo con un hilo oscuro por fuera. El fondo se desenfoca menos, para que se adivinen los iconos.",
+                    "Like the iPhone control centre in the videos: glass pieces tinted with the colour of what is behind, letting it show softly, a white edge that shines at the top and bottom with a thin dark line outside. The background is blurred less, so the icons show through.",
+                    new String[]{"kashiplus_cc_blur", "7", "kashiplus_cc_white", "0.5", "kashiplus_cc_env_tint", "1",
+                            "kashiplus_cc_tone", "0.9", "kashiplus_cc_sat", "2.3", "kashiplus_cc_sat_button", "2.3",
+                            "kashiplus_cc_gloss", "0", "kashiplus_cc_magnify", "0", "kashiplus_cc_refr", "44",
+                            "kashiplus_cc_refr_h", "12", "kashiplus_cc_chroma", "0.15", "kashiplus_cc_rim_gain", "0.7",
+                            "kashiplus_cc_edge", "3", "kashiplus_cc_bevel", "0", "kashiplus_cc_fresnel", "0",
+                            "kashiplus_cc_rim_sym", "1", "kashiplus_cc_hairline", "1", "kashiplus_cc_shade", "0.08",
+                            "icehome_folder_blur", "6", "icehome_folder_chroma", "0.15", "icehome_folder_refr", "20",
+                            "kashiplus_cc_rim", "2.2", "kashiplus_cc_dim", "0.48", "kashiplus_cc_bg_blur", "0.35"}, GLASS_KEYS},
     };
 
     /** Animaciones y cristal a la vez: lo que gestionan los modos de sistema. */

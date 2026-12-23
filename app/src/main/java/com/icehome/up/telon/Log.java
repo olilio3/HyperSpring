@@ -28,6 +28,7 @@ public final class Log {
         sender = com.icehome.up.Threads.start("HyperSpring-uilog", android.os.Process.THREAD_PRIORITY_BACKGROUND);
         for (String l : early) send(l);
         early.clear();
+        sender.post(FLUSH_STATES);                          // los que llegaron antes de tener hilo
         i("registro de " + app.getPackageName() + " (uid " + android.os.Process.myUid() + ")");
     }
 
@@ -76,6 +77,7 @@ public final class Log {
                     if (!deliver(pending.peekFirst())) return;          // se reintenta con la próxima línea
                     pending.removeFirst();
                 }
+                flushStates();                                          // la app ya contesta
             }
         });
     }
@@ -98,19 +100,67 @@ public final class Log {
 
     /** Estado para la app (p. ej. «el centro de control está enganchado»), por el mismo hilo. */
     public static void state(final String key, final String value) {
-        synchronized (Log.class) {
-            if (sender == null) return;
+        // Se guarda hasta que la app lo acepte. Antes se tiraba si aún no había hilo de envío o si
+        // la app no contestaba (al arrancar, antes de desbloquear): el centro de control salía
+        // «No detectado» aunque estuviera enganchado (#83).
+        synchronized (states) {
+            states.put(key, value);
         }
-        sender.post(new Runnable() {
+        Handler h;
+        synchronized (Log.class) {
+            h = sender;
+        }
+        if (h != null) h.post(FLUSH_STATES);
+    }
+
+    /** Estados que aún no ha aceptado la app (el último de cada clave). */
+    private static final java.util.Map<String, String> states = new java.util.LinkedHashMap<>();
+
+    private static final Runnable FLUSH_STATES = new Runnable() {
+        @Override
+        public void run() {
+            flushStates();
+        }
+    };
+
+    /** Solo en el hilo de envío. */
+    private static void flushStates() {
+        java.util.Map<String, String> copy;
+        synchronized (states) {
+            if (states.isEmpty()) return;
+            copy = new java.util.LinkedHashMap<>(states);
+        }
+        for (java.util.Map.Entry<String, String> e : copy.entrySet()) {
+            boolean ok = false;
+            try {
+                ContentValues v = new ContentValues();
+                v.put("key", e.getKey());
+                v.put("value", e.getValue());
+                ok = app.getContentResolver().insert(com.icehome.up.PrefsProvider.STATE, v) != null;
+            } catch (Throwable ignored) {
+            }
+            if (!ok) return;                                    // la app aún no contesta: luego
+            synchronized (states) {
+                if (e.getValue().equals(states.get(e.getKey()))) states.remove(e.getKey());
+            }
+        }
+    }
+
+    /** La app ya contesta (tras desbloquear): manda lo que esperaba, líneas y estados. */
+    public static void retry() {
+        Handler h;
+        synchronized (Log.class) {
+            h = sender;
+        }
+        if (h == null) return;
+        h.post(new Runnable() {
             @Override
             public void run() {
-                try {
-                    ContentValues v = new ContentValues();
-                    v.put("key", key);
-                    v.put("value", value);
-                    app.getContentResolver().insert(com.icehome.up.PrefsProvider.STATE, v);
-                } catch (Throwable ignored) {
+                while (!pending.isEmpty()) {
+                    if (!deliver(pending.peekFirst())) return;
+                    pending.removeFirst();
                 }
+                flushStates();
             }
         });
     }

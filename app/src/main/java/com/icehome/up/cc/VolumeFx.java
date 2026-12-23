@@ -211,6 +211,7 @@ public final class VolumeFx {
         containerRef = new WeakReference<>(container);
         columnsRef = new WeakReference<>(byName(dialog, "volume_dialog_columns", 0));
         columnRef = new WeakReference<>(column);
+        if (column != null) CcGlass.clippedByParent(column);
         shadowRef = new WeakReference<>(byName(root, "shadow", 0));
         ringerRef = new WeakReference<>(byName(dialog, "miui_volume_ringer_layout", 0));
         // La barra entera (cápsula, icono y cristal) es el padre de la cápsula.
@@ -857,6 +858,11 @@ public final class VolumeFx {
             }
         }
     };
+
+    /** ¿Recorta esta vista la barra con nuestra forma de cápsula? */
+    static boolean isPill(View v) {
+        return v.getOutlineProvider() == PILL;
+    }
 
     private static void round(View pill) {
         if (pill == null || pill.getOutlineProvider() == PILL) return;

@@ -20,8 +20,10 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.view.MotionEvent;
 import android.view.SurfaceControl;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
 import android.view.animation.PathInterpolator;
@@ -115,9 +117,16 @@ public final class CcGlass {
     static final float BIO_SAT_BUTTON = 1.3f;
     /** Círculos apagados: sin aclarar, translúcidos como en HyperOS 4. */
     static final float BUTTON_TONE = 1.07f;
+
+    /** Con tinte del entorno los botones son el mismo material que las tarjetas y siguen su tono. */
+    static float buttonTone() {
+        return BUTTON_TONE + (Tune.tone - BUTTON_TONE) * Tune.envTint;
+    }
     static final int GLOSS_BUTTON = 0x10;
     /** Línea interior tenue y oscura bajo la raya blanca: da el contorno nítido. */
     static final float INNER_DARK = 0.02f;
+    /** Respuesta al dedo: hasta dónde llega (dp), cuánto se hunde y lo que tarda en apretar y soltar. */
+    static final float TOUCH_REACH_DP = 56f, TOUCH_REACH_MAX = 0.7f, TOUCH_MARGIN_DP = 16f, TOUCH_SINK = 0.35f, TOUCH_IN_S = 0.24f, TOUCH_OUT_S = 0.5f;
     /** Canto como HyperOS 4: el color de lo que hay junto al borde se estira hacia dentro. */
     static final float EDGE_STRETCH = 1f, EDGE_OVER_DP = 3f, EDGE_SAT = 0.4f;
     static final float THICK_DP = 3f, THICK_MAX_FRACTION = 0.07f, THICK_DISP_DP = 0f, THICK_DISPERSION = 0.06f;
@@ -229,12 +238,31 @@ public final class CcGlass {
                             if (clear || (Integer) p.args[0] == 0) off((View) p.thisObject);
                         }
                     });
+                } else if (m.getName().equals("setMiBloomStroke") && pt.length == 1 && pt[0] == float[].class) {
+                    // El anillo de luz del sistema lo pinta el motor gráfico por encima de todo lo de
+                    // la vista. El material del mod iOS lo vuelve a poner cada vez que se aplica, así
+                    // que quitarlo una sola vez no basta: con nuestro cristal puesto llega a ceros.
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override
+                        protected boolean skip(Object self) {
+                            return !Tune.ccOn || SKINS.get((View) self) == null;
+                        }
+
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            Skin s = SKINS.get((View) p.thisObject);
+                            float[] a = (float[]) p.args[0];
+                            if (s == null || a == null) return;
+                            if (s.ownRing()) p.args[0] = new float[a.length];
+                        }
+                    });
                 }
             } catch (Throwable t) {
                 once("fw " + m.getName(), t);
             }
         }
         frameworkHooked = n > 0;
+        hookTouches();
         if (FULL_GLASS) {
             try {
                 XposedHelpers.findAndHookMethod(View.class, "drawBackground", Canvas.class, new XC_MethodHook() {
@@ -268,6 +296,71 @@ public final class CcGlass {
         }
         note("HyperSpring CC: desenfoque MIUI " + (frameworkHooked ? "enganchado" : "no encontrado")
                 + ", material nativo " + (setGlass != null ? "presente" : "ausente") + (hasNative() ? " (en uso)" : " (motor propio)"));
+    }
+
+    // ---------------------------------------------------------------- respuesta al dedo
+    private static java.lang.ref.WeakReference<Skin> touched;   // la pieza que se está tocando
+
+    /**
+     * Mira los toques de las ventanas de SystemUI sin cambiarlos. dispatchPointerEvent lo llama
+     * Android una sola vez por toque, en la vista raíz de la ventana: con un gancho basta para
+     * todas las piezas.
+     */
+    private static void hookTouches() {
+        try {
+            XposedHelpers.findAndHookMethod(View.class, "dispatchPointerEvent", MotionEvent.class, new XC_MethodHook() {
+                @Override
+                protected boolean skip(Object self) {
+                    return !Tune.ccOn || Tune.touch <= 0f || SKINS.size() == 0;
+                }
+
+                @Override
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        onTouch((View) p.thisObject, (MotionEvent) p.args[0]);
+                    } catch (Throwable t) {
+                        once("toque", t);
+                    }
+                }
+            });
+            // Quien lo llama puede llevarlo incrustado, y entonces el gancho no saltaría.
+            Deopt.all(XposedHelpers.findClassIfExists("android.view.ViewRootImpl$ViewPostImeInputStage", null));
+            Deopt.all(XposedHelpers.findClassIfExists("com.xiaomi.mirror.MiuiMirrorStub", null));
+        } catch (Throwable t) {
+            once("toques", t);
+        }
+    }
+
+    private static void onTouch(View root, MotionEvent e) {
+        int a = e.getActionMasked();
+        Skin s = touched == null ? null : touched.get();
+        if (a == MotionEvent.ACTION_DOWN) {
+            if (s != null) s.release();
+            // La barra de volumen lleva su propio cristal y sus propios gestos.
+            s = VolumeFx.ownWindow(root) || !ValueAnimator.areAnimatorsEnabled() ? null : pieceAt(root, e.getRawX(), e.getRawY());
+            touched = s == null ? null : new java.lang.ref.WeakReference<>(s);
+            if (s != null) s.finger(e.getRawX(), e.getRawY(), true);
+        } else if (s != null && s.host.getRootView() == root) {
+            if (a == MotionEvent.ACTION_MOVE) s.finger(e.getRawX(), e.getRawY(), false);
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                s.release();
+                touched = null;
+            }
+        }
+    }
+
+    /** La pieza de cristal más pequeña que hay bajo el dedo y que de verdad se ve. */
+    private static Skin pieceAt(View root, float x, float y) {
+        Skin best = null;
+        for (Skin s : SKINS.values()) {
+            if (!s.on || !s.eligible || s.suppressed || !s.host.isShown() || s.host.getRootView() != root) continue;
+            s.place(true);
+            if (!s.contains(x, y, 0f) || (best != null && best.w * best.h <= s.w * s.h)) continue;
+            float alpha = 1f;                                // con el panel cerrado siguen ahí, transparentes
+            for (View v = s.host; v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) alpha *= v.getAlpha();
+            if (alpha > 0.5f) best = s;
+        }
+        return best;
     }
 
     /** Con el cargador de clases del plugin. */
@@ -737,6 +830,11 @@ public final class CcGlass {
     private static void hookIos(ClassLoader cl) {
         forceIosGlass(cl);
         try {
+            ConnRim.hook(cl);
+        } catch (Throwable t) {
+            once("círculos de conexiones", t);
+        }
+        try {
             hookTileCards(cl);
         } catch (Throwable t) {
             once("tilecards", t);
@@ -803,11 +901,46 @@ public final class CcGlass {
             });
             n++;
         }
+        // El mod iOS pinta además un filo blanco de 1,2 dp sobre cada botón. Lo dibuja la lista que
+        // los contiene (IosDecor.onDrawOver), no el botón, así que queda por encima de todo. Donde
+        // el canto ya lo pone nuestro cristal se vería una segunda línea: ahí no se dibuja.
+        Class<?> deco = XposedHelpers.findClassIfExists("com.kashi.ios.IosDecor", cl);
+        if (deco != null) {
+            for (Method m : XposedHelpers.declaredMethods(deco)) {
+                Class<?>[] pt = m.getParameterTypes();
+                if (!m.getName().equals("drawRim") || pt.length < 2 || pt[1] != View.class) continue;
+                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam p) {
+                        if (Tune.ccOn && hasOwnRing((View) p.args[1], 4)) p.setResult(null);
+                    }
+                });
+                n++;
+            }
+            Deopt.all(deco);
+        }
         note("HyperSpring CC: mod iOS/miuix (" + n + " hooks)");
+    }
+
+    /** ¿Lleva esta pieza de la lista, o alguna vista de dentro, el canto de nuestro cristal? */
+    private static boolean hasOwnRing(View v, int depth) {
+        if (v == null) return false;
+        Skin s = SKINS.get(v);
+        if (s != null && s.ownRing()) return true;
+        if (depth == 0 || !(v instanceof android.view.ViewGroup)) return false;
+        android.view.ViewGroup g = (android.view.ViewGroup) v;
+        for (int i = 0; i < g.getChildCount(); i++) if (hasOwnRing(g.getChildAt(i), depth - 1)) return true;
+        return false;
     }
 
     // ---------------------------------------------------------------- captura al abrir
     private static Bitmap backdrop;
+    // Color medio (r,g,b) de la captura: el velo de iOS 26 se tiñe con él (ajuste «Tinte del entorno»).
+    static volatile float[] backdropAvg = {1f, 1f, 1f};
+    /** ¿Es este el fondo compartido? (GlassLook lo usa para no recalcular su color medio). */
+    static boolean isBackdrop(Bitmap b) {
+        return b != null && b == backdrop;
+    }
     private static float backdropScale = 1f;         // px de captura por px de pantalla
     private static Handler worker;
     private static boolean captureBroken, captureInFlight;
@@ -1067,6 +1200,7 @@ public final class CcGlass {
                     // descarta una foto negra (fondo dibujado dentro de SystemUI) y usa la suya.
                     // (con la GPU ya viene calculado al leer la imagen; con la CPU, aquí)
                     final boolean isDark = sh.dark;
+                    final float[] avgCol = sh.avg;       // se publica junto a backdrop, en el mismo Runnable
                     tm[4] = android.os.SystemClock.uptimeMillis();
                     float bgPx = BG_SAMPLE_DP * dm.density;
                     GlassShader.Shrunk softS = VIBRANT_BACKGROUND
@@ -1117,6 +1251,7 @@ public final class CcGlass {
                                 openWaiting = false;
                             }
                             backdrop = small;
+                            if (avgCol != null) backdropAvg = avgCol;
                             backdropScale = scale;
                             backdropRoot = new java.lang.ref.WeakReference<>(window);
                             backdropAt = android.os.SystemClock.uptimeMillis();
@@ -1354,6 +1489,7 @@ public final class CcGlass {
             @Override
             public void run() {
                 Bitmap small0 = null;
+                float[] avg0 = null;
                 try {
                     Tune.load(ctx);
                     Bitmap shot = lastShot;
@@ -1361,16 +1497,19 @@ public final class CcGlass {
                         GlassShader.Shrunk r = GlassShader.shrinkBlurFast(shot, 1f / lastFrame, sampleDp() * lastDensity,
                                 (lastVolLook ? VolumeFx.GLASS_BLUR_DP : Tune.ccBlur) * lastDensity);
                         small0 = r == null ? null : r.bmp;
+                        avg0 = r == null ? null : r.avg;
                     }
                 } catch (Throwable t) {
                     once("retune", t);           // la captura anterior pudo liberarse: se usa la que hay
                 }
                 final Bitmap small = small0;
+                final float[] avgR = avg0;
                 new Handler(Looper.getMainLooper()).post(new Runnable() {
                     @Override
                     public void run() {
                         if (small != null) {
                             backdrop = small;
+                            if (avgR != null) backdropAvg = avgR;
                             backdropScale = 1f / (sampleDp() * lastDensity);
                         }
                         for (Skin s : SKINS.values()) {
@@ -1484,6 +1623,8 @@ public final class CcGlass {
                         exclude(fill);                                                  // relleno: blanco sólido
                         exclude(sliderView(b, p.thisObject, "icon", "icon"));           // icono del slider
                         if (host != null) {
+                            CLIPPED.add(host);                                          // antes de medir su radio
+                            BARS.add(host);                                             // y de ponerle el canto
                             apply(host, 0f, false);
                             bendFill(fill, host);
                         } else {
@@ -1639,7 +1780,7 @@ public final class CcGlass {
             // animando, el recorte quedaba corrido y las esquinas desaparecían hasta otro cambio.
             int ox = Math.round(layoutPos(fill, true) - layoutPos(host, true));
             int oy = Math.round(layoutPos(fill, false) - layoutPos(host, false));
-            float radius = Math.max(0f, radiusOf(host));
+            float radius = Math.max(radiusOf(host), clipRadius(host));
             String key = w + "," + h + "," + fill.getWidth() + "," + fill.getHeight() + "," + ox + "," + oy + "," + rh + "," + amt + "," + radius + "," + Tune.depth;
             if (key.equals(BENT_KEY.get(fill))) return;
             BENT_KEY.put(fill, key);
@@ -1694,7 +1835,9 @@ public final class CcGlass {
         if (s == null) {
             s = new Skin(v);
             SKINS.put(v, s);
-            v.getOverlay().add(s);
+            // El relleno blanco de las barras es hermano del fondo y va por delante: con el canto en
+            // el overlay del fondo quedaba tapado. En el del padre (mismo tamaño) va por encima.
+            (BARS.contains(v) && v.getParent() instanceof View ? (View) v.getParent() : v).getOverlay().add(s);
             if (FULL_GLASS && v.willNotDraw()) v.setWillNotDraw(false);   // para que se llame drawBackground
             final Skin fs = s;
             v.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
@@ -1846,6 +1989,10 @@ public final class CcGlass {
 
         /** Pone o quita el contorno si hace falta (solo hace algo cuando cambia). */
         void outline() {
+            // El anillo que la vista ya tuviera antes de llevar nuestro cristal (los que lleguen
+            // después los para el hook de setMiBloomStroke).
+            if (Tune.ccOn && ownRing()) clearSystemStroke();
+            else sysStrokeCleared = false;
             float want = Tune.ccOn || !on || !edged || suppressed || inside() ? 0f : Tune.outline;
             if (want == stroked) return;
             stroked = want;
@@ -1865,6 +2012,27 @@ public final class CcGlass {
                 host.invalidate();
             } catch (Throwable t) {
                 setStroke = null;                             // pasa al trazo propio
+                once("contorno", t);
+            }
+        }
+
+        private boolean sysStrokeCleared;   // el contorno del sistema ya se ha quitado bajo el cristal
+
+        /** El canto lo pone nuestro cristal: el de esta vista o el de la hija que la tapa entera. */
+        boolean ownRing() {
+            return suppressed || (on && eligible);
+        }
+
+        /** Pone a ceros el contorno del sistema (una vez por pieza, hasta que se apague el cristal). */
+        private void clearSystemStroke() {
+            if (sysStrokeCleared) return;
+            Method m = stroke();
+            if (m == null) return;                            // ROM sin setMiBloomStroke: nada que hacer
+            sysStrokeCleared = true;
+            try {
+                m.invoke(host, (Object) new float[STROKE.length]);
+                host.invalidate();
+            } catch (Throwable t) {
                 once("contorno", t);
             }
         }
@@ -1900,7 +2068,14 @@ public final class CcGlass {
         private Object shader;                     // RuntimeShader (API 33+)
         private Bitmap boundBackdrop, underBackdrop;
         private Object under;                      // RuntimeShader del cristal bajo el contenido
+        /**
+         * Hay que volver a darle los valores a {@link #under}. Se reutiliza el mismo sombreador: crear otro
+         * obliga a leer y preparar su código (unos 10 ms por pieza, en el hilo principal), y al abrir el
+         * panel cambian de tamaño todas a la vez. Era casi un tercio del trabajo de la apertura.
+         */
+        private boolean underStale = true;
         private boolean underVol;                  // hecho con el cristal propio del volumen
+        private boolean lensVol;                   // lo mismo para la lente de la pasada de luz
         private final Paint underPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean underDrawn;
         private float thick;
@@ -1925,6 +2100,83 @@ public final class CcGlass {
             chainScale(host, sc);
         }
 
+        // Respuesta al dedo: cuánto aprieta (muelle) y dónde (sigue al dedo un pelín por detrás).
+        private float press, pressV, fx, fy, fxTo, fyTo;
+        private boolean pressing, stepping;
+        private long stepAt;
+
+        boolean contains(float x, float y, float margin) {
+            return x >= loc[0] - margin && y >= loc[1] - margin
+                    && x <= loc[0] + w * sc[0] + margin && y <= loc[1] + h * sc[1] + margin;
+        }
+
+        /** El dedo está en este punto de la pantalla. */
+        void finger(float x, float y, boolean down) {
+            place(true);
+            if (sc[0] <= 0f || sc[1] <= 0f) return;
+            // Fuera de la pieza (con algo de margen) se apaga; si el dedo vuelve, se enciende otra vez.
+            pressing = contains(x, y, TOUCH_MARGIN_DP * dp);
+            fxTo = Math.max(0f, Math.min(w, (x - loc[0]) / sc[0]));
+            fyTo = Math.max(0f, Math.min(h, (y - loc[1]) / sc[1]));
+            if (down && press < 0.05f) {                     // al empezar nace bajo el dedo, no viaja hasta él
+                fx = fxTo;
+                fy = fyTo;
+            }
+            startSteps();
+        }
+
+        void release() {
+            pressing = false;
+            startSteps();
+        }
+
+        private void startSteps() {
+            if (stepping) return;
+            stepping = true;
+            stepAt = 0;
+            android.view.Choreographer.getInstance().postFrameCallback(step);
+        }
+
+        private final android.view.Choreographer.FrameCallback step = new android.view.Choreographer.FrameCallback() {
+            @Override
+            public void doFrame(long now) {
+                stepping = false;
+                float dt = stepAt == 0 ? 1f / 90f : Math.min(0.034f, (now - stepAt) / 1e9f);
+                stepAt = now;
+                float to = pressing ? 1f : 0f;
+                // Aprieta rápido y con un pelín de rebote; al soltar vuelve más despacio y sin rebote.
+                float om = (float) (2 * Math.PI) / (pressing ? TOUCH_IN_S : TOUCH_OUT_S), z = pressing ? 0.8f : 1f;
+                for (int i = 0; i < 4; i++) {
+                    pressV += (om * om * (to - press) - 2f * z * om * pressV) * dt / 4f;
+                    press += pressV * dt / 4f;
+                }
+                float k = 1f - (float) Math.exp(-dt / 0.035f);
+                fx += (fxTo - fx) * k;
+                fy += (fyTo - fy) * k;
+                boolean still = Math.abs(to - press) < 0.004f && Math.abs(pressV) < 0.05f
+                        && Math.abs(fxTo - fx) + Math.abs(fyTo - fy) < 0.5f;
+                if (still || !host.isAttachedToWindow()) {
+                    press = host.isAttachedToWindow() ? to : 0f;
+                    pressV = 0f;
+                } else {
+                    stepping = true;
+                    android.view.Choreographer.getInstance().postFrameCallback(this);
+                }
+                invalidateSelf();
+                if (underDrawn) host.invalidate();
+            }
+        };
+
+        /** Pasa el dedo al sombreador: en la pasada de abajo hunde la lente; en la de encima, da luz. */
+        private void setFinger(RuntimeShader rs, boolean below) {
+            float p = Math.max(0f, press) * Tune.touch;
+            rs.setFloatUniform("fingerLight", below ? 0f : p);
+            rs.setFloatUniform("fingerSink", below ? p * TOUCH_SINK : 0f);
+            rs.setFloatUniform("finger", fx, fy);
+            // En un botón redondo, con el alcance entero se encendería todo el aro a la vez.
+            rs.setFloatUniform("reach", Math.min(TOUCH_REACH_DP * dp, Math.min(w, h) * TOUCH_REACH_MAX));
+        }
+
         Skin(View host) {
             this.host = host;
             this.dp = host.getResources().getDisplayMetrics().density;
@@ -1941,7 +2193,7 @@ public final class CcGlass {
         }
 
         void backdropChanged() {
-            under = null;                 // ajustes releídos: se rehacen los shaders
+            underStale = true;            // ajustes releídos: el sombreador necesita los valores nuevos
             w = -1;
             layout();
             invalidateSelf();
@@ -2005,6 +2257,8 @@ public final class CcGlass {
 
         /** Radio de esquina para dibujar: el real si lo hay; si no, el último real (#59). */
         private float currentRadius() {
+            float cr = clipRadius(host);
+            if (cr > 0f) return realRadius = cr;
             float sr = strictRadius(host);
             if (sr > 0f) {
                 realRadius = sr;
@@ -2047,7 +2301,7 @@ public final class CcGlass {
                     new float[]{0f, 0.38f, 0.62f, 1f}, Shader.TileMode.CLAMP));
             band = Math.min(BAND_DP * dp, Math.min(w, h) * BAND_MAX_FRACTION);
             thick = Math.min(Tune.edge * dp, Math.min(w, h) * THICK_MAX_FRACTION);
-            under = null;
+            underStale = true;
             buildLens(r);
             invalidateSelf();
             // Ha cambiado de tamaño: puede que ahora tape (o deje de tapar) a su madre o a una
@@ -2072,7 +2326,8 @@ public final class CcGlass {
                     // La raya toma el color de justo fuera del borde: así "mueve" los colores por el canto.
                     rs.setFloatUniform("stretch", 1f);
                     rs.setFloatUniform("overshoot", Tune.edgeOver * dp);
-                    rs.setFloatUniform("dispersion", DISPERSION);
+                    // En iOS 26 la lente dobla mucho: separar colores daría a la línea un color que no está detrás.
+                    rs.setFloatUniform("dispersion", Tune.rimSym > 0f ? 0f : DISPERSION);
                     rs.setFloatUniform("fill", 0f);
                     rs.setFloatUniform("bandAlpha", BAND_ALPHA);
                     rs.setFloatUniform("tone", TONE);
@@ -2085,7 +2340,11 @@ public final class CcGlass {
                     rs.setFloatUniform("rimGain", Tune.rimGain);
                     rs.setFloatUniform("light", LENS_LIGHT);
                     rs.setFloatUniform("fresnel", Tune.fresnel);
+                    rs.setFloatUniform("rimSym", Tune.rimSym);   // canto igual arriba y abajo (iOS 26)
+                    rs.setFloatUniform("hairline", Tune.hairline);
                     rs.setFloatUniform("shade", Tune.shade);
+                    lensVol = VolumeFx.ownWindow(host.getRootView());
+                    lensRefraction(rs, lensVol);
                     shader = rs;
                     lens.setShader(rs);
                     lens.setStyle(Paint.Style.FILL);
@@ -2101,6 +2360,18 @@ public final class CcGlass {
                     new float[]{0f, 0.4f, 0.6f, 1f}, Shader.TileMode.CLAMP));
             lens.setStyle(Paint.Style.STROKE);
             lens.setStrokeWidth(band * 0.5f);
+        }
+
+        /**
+         * Lente de la pasada de luz: solo en iOS 26, para que la línea del canto tome el color de lo ya
+         * refractado. El shader se reutiliza, así que sin ella hay que escribir los ceros.
+         */
+        private void lensRefraction(RuntimeShader rs, boolean vol) {
+            boolean refracted = Tune.rimSym > 0f;
+            GlassLook.setRefraction(rs, w, h, dp,
+                    !refracted ? 0f : vol ? VolumeFx.GLASS_REFR_H : Tune.refrH,
+                    !refracted ? 0f : vol ? VolumeFx.GLASS_REFR : Tune.refr,
+                    Tune.bevel, Tune.depth);
         }
 
         void setActive(float target, boolean animate) {
@@ -2187,16 +2458,16 @@ public final class CcGlass {
                 RuntimeShader u;
                 boolean vol = VolumeFx.ownWindow(host.getRootView());
                 float sat = vol ? VolumeFx.GLASS_SAT : kind == BUTTON ? Tune.satButton : Tune.sat;
-                if (!(under instanceof RuntimeShader) || underVol != vol) {
+                if (!(under instanceof RuntimeShader) || underStale || underVol != vol) {
                     underVol = vol;
-                    u = GlassShader.create();
+                    u = under instanceof RuntimeShader ? (RuntimeShader) under : GlassShader.create();
                     float r = Math.min(radius, Math.min(w, h) / 2f);
                     u.setFloatUniform("size", w, h);
                     u.setFloatUniform("radius", r);
                     u.setFloatUniform("band", thick);
                     u.setFloatUniform("disp", THICK_DISP_DP * dp);
                     u.setFloatUniform("dispersion", THICK_DISPERSION);
-                    u.setFloatUniform("tone", kind == BUTTON ? BUTTON_TONE : Tune.tone);
+                    u.setFloatUniform("tone", kind == BUTTON ? buttonTone() : Tune.tone);
                     u.setFloatUniform("sat", sat);
                     u.setFloatUniform("darker", BIO_DARKER);
                     u.setFloatUniform("whiteMix", Tune.white);
@@ -2208,27 +2479,27 @@ public final class CcGlass {
                     // Refracción del borde (lente de Kyant0/AndroidLiquidGlass), hasta la mitad del
                     // lado corto: los tiles altos doblan mucho, como en HyperLight. Los botones
                     // pequeños ya los frena lensScale.
-                    float side = Math.min(w, h);
-                    float want = (vol ? VolumeFx.GLASS_REFR_H : Tune.refrH) * dp * GlassLook.lensScale(side, dp, false);
-                    float lensH = Math.min(want, side / 2f);
-                    u.setFloatUniform("refrH", lensH);
-                    u.setFloatUniform("refrAmt", (vol ? VolumeFx.GLASS_REFR : Tune.refr) * dp
-                            * GlassLook.lensScale(side, dp, true) * (lensH / Math.max(1f, want)));
+                    GlassLook.setRefraction(u, w, h, dp, vol ? VolumeFx.GLASS_REFR_H : Tune.refrH,
+                            vol ? VolumeFx.GLASS_REFR : Tune.refr, Tune.bevel, Tune.depth);
                     u.setFloatUniform("chroma", vol ? VolumeFx.GLASS_CHROMA : Tune.chroma);
-                    u.setFloatUniform("bevel", Tune.bevel);
-                    u.setFloatUniform("depth", Tune.depth);
                     u.setFloatUniform("rimGain", 0f);          // el canto de luz va encima (overlay)
+                    u.setFloatUniform("rimSym", Tune.rimSym);
                     u.setFloatUniform("light", 0f);
                     under = u;
+                    underStale = false;
                     underBackdrop = null;
                 } else {
                     u = (RuntimeShader) under;
                 }
+                // Tinte del entorno: en cada dibujo, porque la captura (y su color medio) cambia.
+                float[] av = backdropAvg;
+                u.setFloatUniform("envTint", Tune.envTint);
+                u.setFloatUniform("envCol", av[0], av[1], av[2]);
                 // La captura con el color ya hecho en la CPU (ver GlassShader.baked). Hasta que esté,
                 // la de siempre y el shader lo calcula: se ve igual, solo cuesta más.
                 final View hv = host;
                 Bitmap bk = GlassShader.baked(b, sat,
-                        kind == BUTTON ? BUTTON_TONE : Tune.tone, BIO_DARKER, Tune.white, new Runnable() {
+                        kind == BUTTON ? buttonTone() : Tune.tone, BIO_DARKER, Tune.white, Tune.envTint, av, new Runnable() {
                             @Override
                             public void run() {
                                 hv.postInvalidate();
@@ -2252,6 +2523,7 @@ public final class CcGlass {
                 u.setFloatUniform("fill", 1f);
                 u.setFloatUniform("bandAlpha", 1f);
                 u.setFloatUniform("active", act);
+                setFinger(u, true);
                 underPaint.setShader(u);
                 // Fundido de entrada siempre (no solo en el volumen): acabado, se quita la mezcla de MIUI.
                 float fadeIn = glassFade();
@@ -2300,6 +2572,13 @@ public final class CcGlass {
                         if (bindBackdrop(rs)) rs.setFloatUniform("pxs", (sc[0] + sc[1]) * 0.5f);
                     } else rs.setFloatUniform("hasWall", 0f);
                     rs.setFloatUniform("active", act);
+                    // La ventana del volumen pasa a ser «de la barra» después de medirse la pieza.
+                    boolean vol = VolumeFx.ownWindow(host.getRootView());
+                    if (vol != lensVol) {
+                        lensVol = vol;
+                        lensRefraction(rs, vol);
+                    }
+                    setFinger(rs, false);
                     // Sobre un relleno sólido (pieza encendida) no se ve lo de detrás: solo el canto.
                     rs.setFloatUniform("bandAlpha", underDrawn || act >= 0.5f ? 0f : BAND_ALPHA * off);
                     lens.setShader(rs);
@@ -2374,6 +2653,45 @@ public final class CcGlass {
 
     // ---------------------------------------------------------------- utilidades
     private static final Outline OUTLINE = new Outline();
+
+    /** Fondos de los sliders de brillo y volumen (débil). */
+    private static final Set<View> BARS = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+
+    /** Barras (sliders y volumen): su forma no la ponen ellas, sino la vista que las recorta (débil). */
+    private static final Set<View> CLIPPED = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+
+    /** La forma de esta pieza la pone un padre que la recorta (columna del volumen como iPhone). */
+    static void clippedByParent(View v) {
+        CLIPPED.add(v);
+    }
+
+    /**
+     * Radio con el que un padre del mismo tamaño recorta esta pieza, o 0. El mod iOS deja las barras
+     * de brillo y volumen en forma de cápsula recortando el padre, y el fondo conserva su radio de
+     * serie: con ese radio el canto y el hilo caían fuera del recorte y se cortaban en las curvas.
+     */
+    private static float clipRadius(View v) {
+        if (!CLIPPED.contains(v) || v.getWidth() <= 0) return 0f;
+        int w = v.getWidth(), h = v.getHeight();
+        float best = 0f;
+        try {
+            View c = v;
+            for (int i = 0; i < 4 && c.getParent() instanceof View; i++) {
+                c = (View) c.getParent();
+                if (Math.abs(c.getWidth() - w) > 2 || Math.abs(c.getHeight() - h) > 2) break;
+                ViewOutlineProvider p = c.getOutlineProvider();
+                if (!c.getClipToOutline() || p == null) continue;
+                // La barra de volumen se estrecha recortándose: con el radio de cada fotograma se
+                // reharía el cristal sin parar. Entera es una cápsula, y ese es su radio.
+                if (VolumeFx.isPill(c)) return Math.min(w, h) / 2f;
+                OUTLINE.setEmpty();
+                p.getOutline(c, OUTLINE);
+                best = Math.max(best, OUTLINE.getRadius());
+            }
+        } catch (Throwable ignored) {
+        }
+        return Math.min(best, Math.min(w, h) / 2f);
+    }
 
     static float radiusOf(View v) {
         int w = v.getWidth(), h = v.getHeight();
@@ -2522,7 +2840,7 @@ public final class CcGlass {
 
     private static final Set<String> LOGGED = Collections.synchronizedSet(new HashSet<String>());
 
-    private static void once(String what, Throwable t) {
+    static void once(String what, Throwable t) {
         if (LOGGED.add(what)) {
             XposedBridge.log("HyperSpring CC: fallo en " + what);
             XposedBridge.log(t);

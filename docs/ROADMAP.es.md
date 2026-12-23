@@ -29,6 +29,8 @@ Sin empezar y sin orden fijo.
 - [ ] **Iconos que se apartan con muelle** al arrastrar uno por el escritorio, en vez de deslizarse en línea recta.
 - [ ] **HyperOS 4: abrir y cerrar apps desde el sistema.** En OS4 el escritorio es nativo (Dart y Rust) y el genio actual no llega. Investigar si la animación pasa por Shell (`RemoteTransition`, en la interfaz del sistema): así funcionaría con cualquier launcher. Primero, una versión de prueba que lo anote y el registro de alguien con OS4.
 - [ ] **Tic al cambiar la pila de widgets**, como el que ya tienen el genio al aterrizar y las carpetas al cambiar de tamaño.
+- [ ] **Centro de notificaciones al estilo iOS** (idea del 22-12-2026), por partes y como opción: primero una maqueta medida y solo el aspecto; la bajada como lámina y el apilado, después y si va fluido. Plan del 23-12-2026 (pendiente de aprobar, empieza por la lámina): `docs/CENTRO_NOTIFICACIONES_IOS.md`.
+- [ ] **Centro de control como el de iOS en posiciones y animaciones** (idea del 22-12-2026): como estilo de HyperSpring, no como un APK propio del plugin de Xiaomi (firma, licencia y rehacerlo en cada versión de HyperOS). Los motivos, en `docs/DISENO.md`.
 
 ### Nuevos estilos al abrir y cerrar apps
 Propuestos el 19-11-2026. Todos usan el motor del genio (OpenGL con la captura de la ventana), así que no añaden coste a quien no los elija. Condición para cada uno: 60 fps en el Redmi 14C (Mali-G52) y que funcione igual al cerrar, al revés. Orden sugerido: de más barato y seguro a más ambicioso.

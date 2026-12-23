@@ -549,7 +549,8 @@ public final class PanelChain {
             return;
         }
         CC.slideRows(at, distance);
-        SHADE.slideRows(at, distance);
+        // Con el centro de notificaciones como iPhone, las notificaciones las mueve NotifSheet.
+        if (!NotifSheet.on()) SHADE.slideRows(at, distance);
     }
 
     private static void page(Object c, String field, float tx) {
@@ -683,7 +684,7 @@ public final class PanelChain {
             XposedBridge.hookMethod(m, new XC_MethodHook() {
                 @Override
                 protected boolean skip(Object self) {
-                    return !SHADE.touched || !Tune.coloros || SHADE.skip;
+                    return !SHADE.touched || !Tune.coloros || SHADE.skip || NotifSheet.on();
                 }
 
                 @Override
@@ -835,7 +836,9 @@ public final class PanelChain {
         XposedBridge.hookMethod(blurScale, new XC_MethodHook() {
             @Override
             protected boolean skip(Object self) {
-                return !Tune.coloros || Tune.colorosZoom * Math.max(reflectCc, reflectShade) <= 0f
+                // Con «Profundidad» 0 también se manda (un 0): si no, HyperOS ponía su 7,5 % y el fondo
+                // se encogía igual, y de golpe al acabar de abrir.
+                return !Tune.coloros || Math.max(reflectCc, reflectShade) <= 0f
                         || Looper.myLooper() != Looper.getMainLooper() || !blurViews.containsKey(self);
             }
 
@@ -850,6 +853,19 @@ public final class PanelChain {
     private void onProgress(float now, View root, ViewGroup list) {
         now = Math.max(0f, Math.min(1f, now));
         if (!shade && sliderHold(now)) return;              // brillo o volumen: no es un cierre (#71)
+        if (shade && NotifSheet.on()) {
+            // La lámina manda en las notificaciones: sin ola, y lo que quedara puesto se quita.
+            if (touched) apply(true);
+            reflect(true, 0f);
+            // Deslizando de lado, el fondo es del centro de control: no se le toca.
+            if (!switching()) {
+                dim(0f);
+                soften(1f);
+            }
+            p = 0f;
+            skip = true;
+            return;
+        }
         if (p <= closed() && now > closed()) {
             // Empieza una apertura: la cadena sale de cero y se buscan de nuevo las listas.
             dim(Tune.coloros ? Tune.colorosDim : 0f);
@@ -1073,7 +1089,7 @@ public final class PanelChain {
     }
 
     private void frame() {
-        if (!Tune.coloros || skip) {
+        if (!Tune.coloros || skip || shade && NotifSheet.on()) {
             if ((shade ? reflectShade : reflectCc) > 0f) reflect(shade, 0f);    // si se apaga con el panel abierto, el fondo no se queda encogido
             if (touched) apply(true);
             return;

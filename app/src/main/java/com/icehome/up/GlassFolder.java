@@ -349,6 +349,7 @@ final class GlassFolder {
     private static void redrawAll() {
         for (Glass g : new java.util.ArrayList<>(ALL.keySet())) {
             if (g == null) continue;
+            g.imageOk = false;
             g.invalidateSelf();
             View h = g.hostRef.get();
             if (h != null) h.invalidate();
@@ -672,7 +673,17 @@ final class GlassFolder {
                     // icono rehacía su cristal en cada fotograma, ~25 sombreadores a la vez, y el
                     // escritorio iba a tirones. Se quedan con el que tenían (se escalan con el icono)
                     // y se rehace una vez al acabar: lastLoc no se toca, así se nota el cambio.
-                    if (bodyOnly && (Genie.active() || Math.abs(sc[0] - 1f) > 0.002f || Math.abs(sc[1] - 1f) > 0.002f)) return true;
+                    // (22/12/2026: no bastaba. Sin rehacerlos, la GPU repetía igualmente cada sombreador en
+                    // cada fotograma: el escritorio le costaba 23 ms en vez de 11. Ahora, mientras dura,
+                    // el cristal es una imagen ya hecha (ver drawFrozen). También el dock y las carpetas.)
+                    boolean still = Genie.active()
+                            || (bodyOnly && (Math.abs(sc[0] - 1f) > 0.002f || Math.abs(sc[1] - 1f) > 0.002f));
+                    if (still != frozen) {
+                        frozen = still;
+                        imageOk = false;
+                        invalidateSelf();
+                    }
+                    if (frozen) return true;
                     if (loc[0] != lastLoc[0] || loc[1] != lastLoc[1] || sc[0] != lastSx || sc[1] != lastSy) {
                         invalidateSelf();
                         // Se apunta ya: si no llega a dibujarse, se pedía otro fotograma sin parar.
@@ -727,6 +738,7 @@ final class GlassFolder {
         }
 
         private void rebuild(Rect b) {
+            imageOk = false;
             if (b.isEmpty()) return;
             box.set(b);
             float w = box.width(), h = box.height();
@@ -781,9 +793,51 @@ final class GlassFolder {
             return (Math.max(0, Math.min(255, a)) << 24) | 0xFFFFFF;
         }
 
+        /** Quieto mientras dura una animación de abrir o cerrar: se pinta la imagen guardada (ver track). */
+        private boolean frozen;
+        /** El cristal ya hecho, en una textura de la GPU, y si sigue valiendo. */
+        private android.graphics.RenderNode image;
+        private boolean imageOk;
+
+        /**
+         * Pinta el cristal como una imagen: se calcula una vez en una capa de la GPU y, mientras no
+         * cambie, los demás fotogramas solo la copian. Devuelve false si aquí no se puede.
+         */
+        private boolean drawFrozen(Canvas canvas) {
+            if (!canvas.isHardwareAccelerated() || android.os.Build.VERSION.SDK_INT < 33) return false;
+            int l = (int) Math.floor(box.left), t = (int) Math.floor(box.top);
+            int r = (int) Math.ceil(box.right), b = (int) Math.ceil(box.bottom);
+            if (image == null) {
+                image = new android.graphics.RenderNode("hs-glass");
+                image.setUseCompositingLayer(true, null);
+            }
+            if (!imageOk || !image.hasDisplayList()) {
+                image.setPosition(l, t, r, b);
+                Canvas c = image.beginRecording(r - l, b - t);
+                try {
+                    c.translate(-l, -t);
+                    drawGlass(c);
+                } finally {
+                    image.endRecording();
+                }
+                imageOk = true;
+            }
+            canvas.drawRenderNode(image);
+            return true;
+        }
+
         @Override
         public void draw(Canvas canvas) {
             if (plain || box.isEmpty()) return;
+            // El brillo del dedo va aparte: cambia en cada fotograma.
+            if (!frozen || !drawFrozen(canvas)) {
+                if (image != null && !frozen) image.discardDisplayList();   // suelta la textura
+                drawGlass(canvas);
+            }
+            drawGlow(canvas, Math.min(radius, Math.min(box.width(), box.height()) / 2f));
+        }
+
+        private void drawGlass(Canvas canvas) {
             float w = box.width(), h = box.height();
             float r = Math.min(radius, Math.min(w, h) / 2f);
             boolean lens = REFRACTION && drawRefraction(canvas, w, h, r);
@@ -816,7 +870,6 @@ final class GlassFolder {
             float er = Math.max(0f, r - rw / 2f);
             rim.setAlpha(lens ? 0 : alpha);
             canvas.drawRoundRect(tmp, er, er, rim);
-            drawGlow(canvas, r);
         }
 
         /** Fondo, refracción y canto teñido. Devuelve false si no hay lente (sin fondo o sin AGSL). */
@@ -857,8 +910,18 @@ final class GlassFolder {
                 float bw = bmp.getWidth(), bh = bmp.getHeight();
                 float s = Math.max(sw / bw, sh / bh);
                 float left = (bw * s - sw) * wallOffsetX, top = (bh * s - sh) * wallOffsetY;
-                host.getLocationOnScreen(loc);
-                float[] sc = chainScale(host, this.sc);
+                float[] sc;
+                if (frozen && lastSx > 0f) {
+                    // La imagen de la animación, con el sitio que tenía en reposo: es donde acaba.
+                    loc[0] = lastLoc[0];
+                    loc[1] = lastLoc[1];
+                    sc = this.sc;
+                    sc[0] = lastSx;
+                    sc[1] = lastSy;
+                } else {
+                    host.getLocationOnScreen(loc);
+                    sc = chainScale(host, this.sc);
+                }
                 lastLoc[0] = loc[0];
                 lastLoc[1] = loc[1];
                 lastSx = sc[0];
@@ -957,6 +1020,7 @@ final class GlassFolder {
         @Override
         public void setAlpha(int a) {
             alpha = a;
+            imageOk = false;
             invalidateSelf();
         }
 

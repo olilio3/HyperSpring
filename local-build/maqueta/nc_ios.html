@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Centro de notificaciones: ahora y propuesta</title>
+<style>
+/* Maqueta del centro de notificaciones. Los números salen de docs/CENTRO_NOTIFICACIONES_IOS.md.
+   Las notificaciones son inventadas. Todo va en px del Redmi (720 × 1640) y se escala con --s. */
+:root{--s:.4;--ink:#f2efec;--soft:#a9a19b;--line:#3a3431;--acc:#ffb35c}
+*{box-sizing:border-box}
+body{margin:0;background:#1b1816;color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:28px 24px 48px;display:grid;grid-template-columns:auto 1fr;gap:20px 44px;align-items:start}
+header{grid-column:1/-1}
+h1{font-size:24px;line-height:1.2;margin:0 0 6px;font-weight:650;letter-spacing:-.01em}
+p{margin:0;color:var(--soft);max-width:68ch}
+.pair{display:flex;gap:28px}
+figure{margin:0}
+figcaption{margin-bottom:10px;font-weight:600}
+.ph{position:relative;width:calc(720px*var(--s));height:calc(1640px*var(--s));border-radius:28px;overflow:hidden;touch-action:none;cursor:grab;user-select:none;outline:5px solid #000;box-shadow:0 0 0 6px #4a4440}
+.ph:active{cursor:grabbing}
+.in{position:absolute;left:0;top:0;width:720px;height:1640px;transform:scale(var(--s));transform-origin:0 0;overflow:hidden}
+.full{position:absolute;inset:0}
+.wall{background:radial-gradient(900px 700px at 15% 12%,#c98a4e,transparent 70%),radial-gradient(800px 900px at 90% 45%,#d9b7a6,transparent 70%),linear-gradient(#6d4334,#8a6a63 45%,#2b2546 85%)}
+.lock{background:radial-gradient(800px 800px at 80% 10%,#6aa3b8,transparent 70%),radial-gradient(900px 800px at 10% 60%,#3d6f86,transparent 70%),linear-gradient(#24485c,#1c3550 55%,#0f1a30)}
+.icons{transform-origin:50% 45%}
+.icons i{position:absolute;width:112px;height:112px;border-radius:28px}
+.icons u{position:absolute;left:36px;right:36px;top:1446px;height:172px;border-radius:52px;background:#ffffff26;box-shadow:inset 0 0 0 2px #ffffff40}
+/* La lámina: su caja recorta el contenido y el canto; dentro todo va en coordenadas de pantalla. */
+.sheet{position:absolute;left:0;top:0;width:720px;height:1640px;border-radius:72px;overflow:hidden;visibility:hidden}
+.sheet .dim{position:absolute;inset:0;background:#0000001f}
+.rim{position:absolute;inset:0;border-radius:72px;box-shadow:inset 0 -3px 2px -1px #ffffffb0,inset 0 0 0 2px #ffffff38}
+.lens{position:absolute;left:0;right:0;overflow:hidden}
+.date{position:absolute;left:0;right:0;top:78px;text-align:center;font-size:36px;font-weight:600}
+.clock{position:absolute;left:-100px;right:-100px;white-space:nowrap;text-align:center;font-weight:600;line-height:1;transform-origin:50% 0;color:#ffffffc8;font-variant-numeric:tabular-nums;letter-spacing:-.02em;text-shadow:0 0 2px #fff8}
+.title{position:absolute;left:52px;right:32px;display:flex;justify-content:space-between;align-items:center;font-size:37px;font-weight:650}
+.x{width:56px;height:56px;border-radius:50%;background:#ffffff2e;box-shadow:inset 0 0 0 2px #ffffff55;display:grid;place-items:center;font-size:30px;font-weight:400}
+.card{position:absolute;padding:24px 28px 24px 116px;color:#fff}
+.card b{display:block;font-size:27px;line-height:1.25;font-weight:650}
+.card span{display:block;font-size:27px;line-height:1.28}
+.card em{position:absolute;right:28px;top:26px;font-size:22px;font-style:normal;opacity:.75}
+.card i{position:absolute;left:28px;top:50%;width:64px;height:64px;margin-top:-32px;border-radius:16px}
+.new .card{left:32px;right:32px;border-radius:40px;background:#ffffff24;box-shadow:inset 0 0 0 2px #ffffff40;backdrop-filter:blur(22px) saturate(1.5)}
+.old .card{left:28px;right:28px;border-radius:40px;background:#2a2624c0}
+.rnd{position:absolute;top:1398px;width:92px;height:92px;border-radius:50%;background:#ffffff26;box-shadow:inset 0 0 0 2px #ffffff55;backdrop-filter:blur(16px);display:grid;place-items:center}
+.rnd svg{width:42px;height:42px;fill:#fff}
+.bar{position:absolute;left:246px;width:228px;height:8px;border-radius:4px;background:#fffd;top:1610px}
+.st{position:absolute;left:52px;right:44px;top:24px;display:flex;justify-content:space-between;font-size:28px;font-weight:600}
+.oldhead{position:absolute;left:52px;top:132px;font-size:52px;font-weight:600;line-height:1.1}
+.oldhead small{display:block;font-size:28px;font-weight:500;opacity:.85;margin-top:4px}
+.oldx{position:absolute;left:315px;top:1478px;width:90px;height:90px;border-radius:50%;background:#ffffff2e;display:grid;place-items:center;font-size:40px}
+.fin{position:absolute;width:92px;height:92px;margin:-46px;border-radius:50%;background:#fff5;box-shadow:0 0 0 3px #fffa;opacity:0}
+button{font:inherit;color:var(--ink);background:#2b2623;border:1px solid var(--line);border-radius:10px;padding:9px 14px;cursor:pointer}
+button:hover{background:#38312d}button:active{transform:translateY(1px)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+h2{font-size:15px;margin:0 0 4px;font-weight:650}
+label.f{display:grid;grid-template-columns:20px 1fr;gap:2px 12px;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}
+label.f input{width:18px;height:18px;margin:3px 0 0;accent-color:var(--acc)}
+label.f small{grid-column:2;color:var(--soft);font-size:14px}
+label.s{display:flex;align-items:center;gap:10px;margin:0 0 20px;color:var(--soft)}label.s input{width:18px;height:18px;accent-color:var(--acc)}
+@media(max-width:900px){main{grid-template-columns:1fr;padding:20px 14px}.pair{gap:16px;justify-content:center}:root{--s:.235}.ph{border-radius:18px}}
+</style></head><body><main>
+<header><h1>Centro de notificaciones: ahora y propuesta</h1>
+<p>Arrastra hacia abajo en cualquiera de los dos móviles y para a mitad: se mueven a la vez. Con el panel abierto, arrastra hacia arriba para cerrar.</p></header>
+<div class="pair">
+<figure><figcaption>Ahora</figcaption><div class="ph" id="A"></div></figure>
+<figure><figcaption>Propuesta</figcaption><div class="ph" id="B"></div></figure>
+</div>
+<section>
+<div class="row"><button data-d="open">Abrir</button><button data-d="half">Parar a mitad</button><button data-d="close">Cerrar</button></div>
+<label class="s"><input type="checkbox" id="slow"> Cámara lenta (4 veces)</label>
+<h2>Fases en la propuesta</h2>
+<label class="f"><input type="checkbox" id="p2" checked><b>2. Llegada al fondo de bloqueo</b><small>Al llegar abajo se borran los iconos y queda el fondo limpio. Al cerrar, los iconos no están debajo hasta que la lámina se va.</small></label>
+<label class="f"><input type="checkbox" id="p3" checked><b>3. Hora, fecha y título</b><small>Sin esta fase, la lámina baja con la cabecera de HyperOS.</small></label>
+<label class="f"><input type="checkbox" id="p4" checked><b>4. Tarjetas de cristal</b><small>Se ve desenfocado lo que hay detrás. Sin esta fase, tarjetas oscuras como las de ahora.</small></label>
+<label class="f"><input type="checkbox" id="p5" checked><b>5. Linterna y cámara</b><small>Los dos botones de abajo, que entran los primeros.</small></label>
+<label class="f"><input type="checkbox" id="big"><b>Hora tan grande como en el vídeo</b><small>Ocupa casi media pantalla y deja sitio para menos notificaciones.</small></label>
+</section></main>
+<script>
+const $=q=>document.querySelector(q),on=i=>$('#'+i).checked,cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),H=1640;
+const COL=['#e8534a','#4aa7f0','#59c36a','#f2b23c','#8f6be8','#ef7fae','#3fb7b0','#f08a3c'];
+const NOTI=[['Calendario','Clase de guitarra a las 18:30','hace 2 min','#e8534a'],['Tiempo','Lluvia por la tarde. Llévate el paraguas.','hace 10 min','#4aa7f0'],['Música','Tu lista semanal ya está lista','hace 1 h','#ef7fae'],['Correo','Tu pedido llega mañana','hace 3 h','#59c36a']];
+function icons(){let h='<u></u>';
+  for(let r=0;r<6;r++)for(let c=0;c<4;c++)h+=`<i style="left:${62+c*161}px;top:${190+r*196}px;background:${COL[(r*3+c)%8]}"></i>`;
+  for(let c=0;c<4;c++)h+=`<i style="left:${78+c*151}px;top:1476px;background:${COL[(c*2+2)%8]}"></i>`;return h}
+const cards=()=>NOTI.map(n=>`<div class="card"><i style="background:${n[3]}"></i><b>${n[0]}</b><span>${n[1]}</span><em>${n[2]}</em></div>`).join('');
+const TORCH='<svg viewBox="0 0 24 24"><path d="M7 2h10v3H7zM7 6h10l-2.6 4.5V22H9.6V10.5z"/></svg>',CAM='<svg viewBox="0 0 24 24"><path d="M9 4 7.5 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4zm3 4.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9z"/></svg>';
+$('#A').innerHTML=`<div class="in"><div class="full back"><div class="full wall"></div><div class="full icons">${icons()}</div></div><div class="full old"><div class="full veil" style="background:#0006"></div><div class="oldhead">12:50<small>Miércoles, 23 dic</small></div>${cards()}<div class="oldx">×</div></div><div class="st"><span class="h">12:50</span><span>79 %</span></div><div class="fin"></div></div>`;
+$('#B').innerHTML=`<div class="in"><div class="full wall"></div><div class="full icons">${icons()}</div><div class="full lock"></div>
+<div class="sheet"><div class="dim"></div><div class="lens"><div class="full" style="height:1640px"><div class="full wall"></div><div class="full icons2 icons">${icons()}</div><div class="full lock"></div></div></div><div class="rim"></div>
+<div class="full new body"><div class="date">Mié 23 dic</div><div class="clock">12:50</div><div class="oldhead">12:50<small>Miércoles, 23 dic</small></div><div class="title"><span>Centro de notificaciones</span><span class="x">×</span></div>${cards()}<div class="rnd" style="left:96px">${TORCH}</div><div class="rnd" style="left:532px">${CAM}</div><div class="bar"></div></div></div>
+<div class="st"><span class="h">12:50</span><span>79 %</span></div><div class="fin"></div></div>`;
+const a=q=>$('#A').querySelector(q),b=q=>$('#B').querySelector(q),bAll=q=>[...$('#B').querySelectorAll(q)],aAll=q=>[...$('#A').querySelectorAll(q)];
+
+// Estado. edge = borde de abajo de la lámina. Ahora (A): se abre solo al pasar de 200 px.
+let edge=0,vel=0,mode='idle',target=0,open=false,wp=0,old=0,oldGoal=0,home=1,finger=null,down=null,script=null,base=0;
+function layout(){
+  const big=on('big'),p3=on('p3'),p4=on('p4');
+  b('.date').style.display=b('.clock').style.display=b('.title').style.display=p3?'':'none';
+  b('.oldhead').style.display=p3?'none':'';
+  const ck=b('.clock');ck.style.top=(big?150:140)+'px';ck.style.fontSize='250px';ck.style.transform=big?'scale(.8,2.75)':'scale(.8,1.05)';
+  const top=!p3?250:big?838:506;b('.title').style.top=top-70+'px';
+  bAll('.body .card').forEach((e,i)=>{e.style.top=top+i*138+'px';e.style.height='126px';e.style.background=p4?'':'#2a2624d0';e.style.backdropFilter=p4?'':'none';e.style.display=top+i*138+126>1380?'none':''});
+  bAll('.rnd').forEach(e=>e.style.display=on('p5')?'':'none');
+}
+function draw(){
+  // Propuesta: el contenido va pegado a la lámina.
+  const s=b('.sheet'),off=edge-H,vis=edge>.5;
+  s.style.visibility=vis?'visible':'hidden';s.style.transform=`translateY(${off}px)`;
+  const p2=on('p2'),w=p2?wp:0;
+  bAll('.lock').forEach(e=>e.style.opacity=w);
+  const hs=1+(1-home)*.9,ic=b('.icons');ic.style.transform=`scale(${p2?hs*(1+.08*wp):1})`;ic.style.opacity=p2?cl(home*1.6-.3)*(1-w):1;
+  // Canto: una franja con lo de detrás comprimido hacia el borde, como a través de un cristal grueso.
+  const L=b('.lens'),h=66,q=vis&&edge<H-1;L.style.display=q?'':'none';
+  if(q){L.style.top=H-h+'px';L.style.height=h+'px';const f=L.firstElementChild;f.style.transformOrigin=`360px ${edge}px`;f.style.transform=`translateY(${-(edge-h)}px) scale(1.03,-.55) translateY(${0}px)`;f.style.top='0';L.style.maskImage='linear-gradient(transparent,#000 45%)'}
+  b('.rim').style.opacity=q?1:0;b('.bar').style.opacity=cl((edge-1300)/300)||(mode==='close'?1:0);
+  bAll('.st .h')[0].style.opacity=on('p3')?1-cl((edge-1380)/200):1;
+  // Ahora: fondo que se desenfoca y tarjetas que entran una tras otra.
+  a('.back').style.filter=old>.01?`blur(${old*34}px)`:'';a('.veil').style.opacity=old;
+  const each=(e,i)=>{const p=cl(old*1.5-i*.1);e.style.opacity=p;e.style.transform=`translateY(${(1-p)*-90}px) scale(${.86+.14*p})`};
+  a('.oldhead').style.opacity=old;aAll('.old .card').forEach((e,i)=>{e.style.top=262+i*138+'px';e.style.height='126px';each(e,i)});a('.oldx').style.opacity=old;aAll('.st .h')[0].style.opacity=1-old;
+  for(const f of [a('.fin'),b('.fin')]){f.style.opacity=finger?1:0;if(finger){f.style.left=finger[0]+'px';f.style.top=finger[1]+'px'}}
+}
+function press(x,y){if(mode==='settle'||mode==='idle'||mode==='open'){down=[x,y];base=edge;finger=[x,y];track=[]}}
+let track=[];
+function moveTo(x,y){if(!down)return;finger=[x,y];const now=performance.now();
+  if(open||base>H/2){const d=y-down[1];if(d<0||mode==='close'){mode='close';edge=cl(base+d,0,H);oldGoal=edge<H-20?0:1}}
+  else{if(base<1&&down[1]>260)return;mode='drag';edge=cl(base>1?base+y-down[1]:y,0,H);oldGoal=y-down[1]>200?1:0;if(oldGoal===0)old=Math.max(old,cl((y-down[1])/200)*.35)}
+  track.push([now,edge]);while(track.length>2&&now-track[0][0]>80)track.shift()}
+function release(){if(!down)return;const moved=mode==='drag'||mode==='close',d=finger[1]-down[1];
+  const v=track.length>1?(track[track.length-1][1]-track[0][1])/Math.max(.016,(track[track.length-1][0]-track[0][0])/1000):0;
+  finger=null;const was=mode;down=null;if(!moved){return}
+  go(was==='drag'?(d>200||v>900):(edge>H*.86&&v>-300),cl(v,-6000,6000))}
+function go(o,v=0){target=o?H:0;vel=v;open=o;oldGoal=o?1:0;mode='settle'}
+let last=0;
+function tick(t){let dt=Math.min(.1,(t-last)/1000||0);last=t;if(on('slow'))dt/=4;
+  if(script)script(dt);
+  if(mode==='settle'){const w=2*Math.PI/(target?.35:.28);for(let i=0;i<8;i++){const q=dt/8;vel+=(-w*w*(edge-target)-2*w*vel)*q;edge+=vel*q}
+    edge=cl(edge,0,H);if(Math.abs(edge-target)<1&&Math.abs(vel)<60){edge=target;mode=target?'open':'idle'}}
+  const wg=mode==='open'||mode==='close'?1:0;if(mode==='settle'&&!target||mode==='open'||mode==='close'||mode==='idle')wp=cl(wp+(wg?dt/.1:-dt/.16));
+  // Los iconos vuelven desde más grandes cuando la lámina ya casi se ha ido.
+  if(wp>.99)home=0;else if(wp<.5&&home<1)home=Math.min(1,home+(1-home)*(1-Math.exp(-dt*11))+dt*.2);
+  old+=(oldGoal-old)*(1-Math.exp(-dt*9));if(Math.abs(oldGoal-old)<.002)old=oldGoal;
+  draw();requestAnimationFrame(tick)}
+for(const id of ['A','B']){const e=$('#'+id),pt=v=>{const r=e.getBoundingClientRect();return[(v.clientX-r.left)/r.width*720,(v.clientY-r.top)/r.height*H]};
+  e.onpointerdown=v=>{script=null;e.setPointerCapture(v.pointerId);press(...pt(v))};e.onpointermove=v=>down&&!script&&moveTo(...pt(v));e.onpointerup=e.onpointercancel=()=>{if(!script)release()}}
+function gesture(y0,y1,dur,stay){let p=0;press(200,y0);script=dt=>{p=cl(p+dt/dur);const k=p*p*(3-2*p);moveTo(200,y0+(y1-y0)*k);if(p>=1){script=null;if(!stay)release()}}}
+document.querySelectorAll('[data-d]').forEach(x=>x.onclick=()=>{const d=x.dataset.d;
+  if(d==='close'){if(finger){release();}if(open||edge>1)open?gesture(1600,500,.45):go(false);return}
+  if(open){return}if(finger){finger=null;down=null;edge=0;mode='idle'}gesture(6,d==='half'?850:1250,d==='half'?.6:.7,d==='half')});
+document.querySelectorAll('input').forEach(i=>i.onchange=layout);layout();requestAnimationFrame(tick);
+</script></body></html>

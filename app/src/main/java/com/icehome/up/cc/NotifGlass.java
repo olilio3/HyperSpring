@@ -317,7 +317,7 @@ public final class NotifGlass {
         // la GPU se ahorra ese cálculo en toda la tarjeta. Hasta que esté, la normal.
         if (!st.bodyBaked) {
             final View inv = v;
-            Bitmap bk = GlassShader.baked(b, prm.sat, prm.tone, CcGlass.BIO_DARKER, prm.white, new Runnable() {
+            Bitmap bk = GlassShader.baked(b, prm.sat, prm.tone, CcGlass.BIO_DARKER, prm.white, prm.envTint, GlassLook.wallAvg(b), new Runnable() {
                 @Override
                 public void run() {
                     inv.postInvalidate();

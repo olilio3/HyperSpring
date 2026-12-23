@@ -50,6 +50,17 @@ no sirve), y con **Borrar** en la página del registro para empezar limpio.
 - [ ] Con el iOS Control Center de Kashi: el panel de volumen no se rompe.
 - [ ] En el registro, «volumen como iPhone: cristal …» pone `why=ok` en la cápsula.
 
+## 3c. Centro de notificaciones como iPhone (si está activado)
+
+- [ ] Bajar las notificaciones desde el escritorio, desde una app y encima de un vídeo: la lámina va
+      pegada al dedo, los iconos se doblan en el borde y no se ven dobles.
+- [ ] Soltar a mitad, volver a cogerla y arrepentirse: va hacia donde la mandas, sin saltos.
+- [ ] Abierta: el reloj es el de bloqueo y con la hora buena; las tarjetas se leen y suben con él.
+- [ ] Responder a una notificación, abrir otra y descartar otra.
+- [ ] Pasar de lado al centro de control y volver.
+- [ ] En horizontal, bloqueado y con ahorro de batería: sale el panel de HyperOS.
+- [ ] Apagar el ajuste: todo vuelve a ser como antes.
+
 ## 4. Registro
 
 Con todo lo anterior hecho, en **Acerca de → Registro**:

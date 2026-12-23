@@ -835,9 +835,23 @@ public final class LockSheet {
     private static final float BLUR_DP = 24f;
 
     /** Ancho del canto de cristal (dp) y cuánto dobla el contenido justo en el filo (dp, < la mitad del canto). */
-    private static final float BEVEL_DP = 36f, REFR_DP = 17f;
+    static final float BEVEL_DP = 36f, REFR_DP = 17f;
     /** Separación de colores del canto (0 = ninguna): en el filo, rojo y azul ±2 dp. */
-    private static final float CHROMA = 0.12f;
+    static final float CHROMA = 0.12f;
+
+    /** Radio de las esquinas de la pantalla en px (40 dp si el sistema no lo dice). */
+    static float screenRadius(View root, float dp) {
+        float rr = 40f * dp;
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                Display d = root.getDisplay();
+                RoundedCorner rc = d == null ? null : d.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT);
+                if (rc != null && rc.getRadius() > 0) rr = rc.getRadius();
+            }
+        } catch (Throwable ignored) {
+        }
+        return rr;
+    }
 
     /** La ficha: Drawable de fondo de la ventana del panel. No retiene la ventana. */
     private static final class Card extends Drawable {
@@ -893,17 +907,7 @@ public final class LockSheet {
         }
 
         private float radius(View root) {
-            if (r > 0f) return r;
-            float rr = 40f * dp;
-            try {
-                if (Build.VERSION.SDK_INT >= 31) {
-                    Display d = root.getDisplay();
-                    RoundedCorner rc = d == null ? null : d.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT);
-                    if (rc != null && rc.getRadius() > 0) rr = rc.getRadius();
-                }
-            } catch (Throwable ignored) {
-            }
-            r = rr;
+            if (r <= 0f) r = screenRadius(root, dp);
             return r;
         }
 

@@ -43,6 +43,8 @@ public final class GlassShader {
             + "uniform float sat;\n"
             + "uniform float darker;\n"       // oscurece las luces altas (como el 'darker' de HyperOS 4)
             + "uniform float whiteMix;\n"
+            + "uniform float envTint;\n"        // 0 = velo blanco, 1 = velo del color medio de detrás
+            + "uniform float3 envCol;\n"         // color medio de la captura (0..1)
             + "uniform float edgeLift;\n"     // canto esmerilado: se aclara hacia el borde
             + "uniform float stretch;\n"      // canto: estira hacia dentro el color del borde (0..1)
             + "uniform float overshoot;\n"    // ...tomándolo hasta 'overshoot' px por fuera del borde
@@ -60,9 +62,15 @@ public final class GlassShader {
             + "uniform float baked;\n"       // 1 = el fondo ya trae vivid() hecho en la CPU (ver baked())
             + "uniform float pxs;\n"         // px de pantalla por px local (0 = 1): antialias justo al escalar
             + "uniform float bevel;\n"       // 0 = bisel redondo; 1 = centro plano y curva pegada al borde (iOS 26)
+            + "uniform float rimSym;\n"      // 0 = luz del canto de arriba-izquierda (HyperOS); 1 = arriba y abajo por igual (iOS 26)
             + "uniform float fresnel;\n"     // reflejo fino de Fresnel en el canto (0 = sin)
             + "uniform float shade;\n"       // sombra interior del borde de abajo (0 = sin)
             + "uniform float depth;\n"       // lente en cúpula: la dirección se abre hacia fuera desde el centro (0 = sin)
+            + "uniform float hairline;\n"    // hilo oscuro en el borde exterior, como iOS 26 (0 = sin)
+            + "uniform float2 finger;\n"     // dónde está el dedo (px locales)
+            + "uniform float fingerLight;\n" // luz del canto junto al dedo (0 = nadie toca)
+            + "uniform float fingerSink;\n"  // cuánto se hunde la lente bajo el dedo (0 = nadie toca)
+            + "uniform float reach;\n"       // hasta dónde se nota el dedo a su alrededor (px)
             + "float sd(float2 p, float2 b, float r) {\n"
             + "  float2 q = abs(p) - b + r;\n"
             + "  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
@@ -106,7 +114,22 @@ public final class GlassShader {
             + "  float l2 = dot(v, float3(0.2126, 0.7152, 0.0722));\n"
             + "  v *= 1.0 - darker * smoothstep(0.6, 1.0, l2);\n"
             + "  v = shoulder(v * tone);\n"
-            + "  return mix(v, float3(1.0), whiteMix);\n"
+            // iOS 26 no mezcla el velo hacia blanco sino hacia el color medio de lo que hay detrás.
+            + "  float3 veil = mix(float3(1.0), envCol, envTint);\n"
+            + "  float3 old = mix(v, veil, whiteMix);\n"
+            + "  if (envTint <= 0.0) return old;\n"   // los estilos con velo blanco no cambian
+            // Como el iPhone (medido con el mismo fondo): el velo aplana solo la LUZ y el COLOR se
+            // conserva entero; recortar al final, sin cambiar el tono. Antes se saturaba, se recortaba
+            // y luego se mezclaba con el velo, y el amarillo quedaba lechoso.
+            + "  float3 W = float3(0.2126, 0.7152, 0.0722);\n"
+            + "  float l = dot(c, W);\n"
+            + "  float dim = 1.0 - darker * smoothstep(0.6, 1.0, l);\n"
+            + "  float g = mix(shoulder(float3(l * dim * tone)).r, dot(envCol, W), whiteMix);\n"
+            + "  float3 q = (c - l) * sat * tone * dim * (1.0 - whiteMix);\n"
+            + "  float hi = max(max(q.r, q.g), q.b), lo = min(min(q.r, q.g), q.b);\n"
+            + "  float f = min(1.0, min((1.0 - g) / max(hi, 1e-4), g / max(-lo, 1e-4)));\n"
+            + "  float3 nw = g + q * f;\n"
+            + "  return mix(old, nw, envTint);\n"
             + "}\n"
             + "half4 main(float2 xy) {\n"
             + "  float2 h = size * 0.5;\n"
@@ -133,10 +156,16 @@ public final class GlassShader {
             + "    n = (qn.x > 0.0 && qn.y > 0.0) ? sign(p) * normalize(qn)\n"
             + "        : (qn.x > qn.y ? float2(sign(p.x), 0.0) : float2(0.0, sign(p.y)));\n"
             + "  }\n"
-            + "  float f = dot(n, float2(-0.55, -0.835));\n"   // + arriba-izquierda, - abajo-derecha
+            // La dirección de la luz pasa de arriba-izquierda a justo arriba al subir rimSym; con el eje
+            // vertical, f y -f valen casi lo mismo arriba y abajo y el canto brilla simétrico (iOS 26).
+            + "  float2 ldir = normalize(mix(float2(-0.55, -0.835), float2(0.0, -1.0), rimSym));\n"
+            + "  float f = dot(n, ldir);\n"   // + arriba-izquierda, - abajo-derecha
             + "  float k = t * t * (3.0 - 2.0 * t);\n"
             + "  half4 acc = half4(0.0);\n"
             + "  float3 tint = float3(1.0);\n"
+            // Cercanía al dedo: 1 justo debajo y casi 0 a 'reach' px. Sin toque no se calcula.
+            + "  float2 fd = xy - finger;\n"
+            + "  float near = fingerLight + fingerSink > 0.0 ? exp(-2.0 * dot(fd, fd) / max(reach * reach, 1.0)) : 0.0;\n"
             // Con fill y bandAlpha a 0 (pasada de lente del CC) el fondo solo tiñe el canto: lejos
             // del borde no hace falta leerlo.
             + "  if (hasWall > 0.5 && (fill > 0.0 || bandAlpha > 0.0 || edge)) {\n"
@@ -159,7 +188,8 @@ public final class GlassShader {
             + "      }\n"
             + "      lens = -cm * refrAmt * gd;\n"
             + "    }\n"
-            + "    float2 base = origin + (xy + dv + lens) * scale;\n"
+            // La lente se hunde bajo el dedo: lo de detrás se encoge hacia él, como al apretar un gel.
+            + "    float2 base = origin + (xy + dv + lens + fd * (fingerSink * near)) * scale;\n"
             + "    float3 raw;\n"
             // Como HyperLight: un 40 % en todo el canto y hasta el 100 % en las esquinas.
             + "    float ci = chroma * (0.4 + 0.6 * abs(p.x * p.y) / (h.x * h.y));\n"
@@ -219,12 +249,21 @@ public final class GlassShader {
             + "    float q = (d - rimw * 2.6) / (rimw * 1.3);\n"
             + "    acc = over(half4(0.0, 0.0, 0.0, half(exp(-q * q) * innerDark)), acc);\n"
             + "  }\n"
-            + "  if (rimGain > 0.0) {\n"
-            + "    float core = 1.0 - smoothstep(rimw * 0.6, rimw * 1.4, d);\n"
+            + "  if (rimGain > 0.0 || fingerLight > 0.0) {\n"
+            // En el iPhone la línea es un trazo limpio de ~3 px, no un degradado hacia dentro (medido el
+            // 22/12 en 6 botones): en modo iOS 26 se corta casi en seco.
+            + "    float core = 1.0 - smoothstep(rimw * mix(0.6, 0.75, rimSym), rimw * mix(1.4, 1.0, rimSym), d);\n"
             + "    float halo = glow > 0.0 ? exp(-d / glow) * 0.55 : 0.0;\n"
-            + "    float la = 0.06 + 1.1 * pow(max(f, 0.0), 1.8) + 0.18 * pow(max(-f, 0.0), 3.0);\n"
-            + "    float ra = clamp((core * 0.92 + halo) * la * rimGain, 0.0, 1.0);\n"
-            + "    float3 rc = mix(tint, float3(1.0), 0.6);\n"
+            // Con rimSym 1, la curva medida en el iPhone, remedida el 22/12 sin el reflejo de Fresnel:
+            // los lados a ~28 % de arriba, las diagonales a ~70 % y abajo a ~95 %.
+            + "    float la = mix(0.06 + 1.1 * pow(max(f, 0.0), 1.8) + 0.18 * pow(max(-f, 0.0), 3.0),\n"
+            + "                   0.40 + 1.02 * pow(max(f, 0.0), 2.0) + 0.97 * pow(max(-f, 0.0), 2.0), rimSym);\n"
+            // Junto al dedo la línea de luz se aviva y se ensancha un poco hacia dentro.
+            + "    float lit = fingerLight * near * (core * 0.75 + exp(-d / max(rimw * 1.8, 1.0)) * 0.45);\n"
+            + "    float ra = clamp((core * 0.92 + halo) * la * rimGain + lit, 0.0, 1.0);\n"
+            // En el iPhone la línea tiene color (cian sobre la linterna, dorada sobre la campana):
+            // pero sobre todo blanco: con menos salía rosada.
+            + "    float3 rc = mix(tint, float3(1.0), mix(0.6, 0.55, rimSym));\n"
             + "    acc = over(half4(half3(rc * ra), half(ra)), acc);\n"
             + "  }\n"
             // Reflejo de Fresnel (Schlick): el bisel se tumba hacia el borde (t = 1) y allí refleja casi
@@ -234,13 +273,21 @@ public final class GlassShader {
             // Normal con radio ×1,5: la luz gira suave en las esquinas, sin pico. Fuerte hacia
             // la luz (exponente bajo: se reparte por todo el lado) y más suave en el opuesto.
             + "    float2 g = normalize(gradSd(p, h, min(radius * 1.5, min(h.x, h.y))));\n"
-            + "    float fl = dot(g, float2(-0.55, -0.835));\n"
+            + "    float fl = dot(g, ldir);\n"
             + "    float pri = pow(max(fl, 0.0), 0.65) * 0.56;\n"
-            + "    float sec = 0.58 * pow(max(-fl, 0.0), 1.1) * 0.34;\n"
+            + "    float sec = mix(0.58 * pow(max(-fl, 0.0), 1.1) * 0.34, 0.9 * pow(max(-fl, 0.0), 0.65) * 0.56, rimSym);\n"
             + "    float cov = clamp((lw - d) * ps + 0.5, 0.0, 1.0);\n"
             + "    float sp = clamp(fresnel * 0.57 * (pri + sec) * cov, 0.0, 1.0);\n"
             + "    float3 lc = mix(float3(0.92, 0.96, 1.0), float3(1.0), pri / max(pri + sec, 1e-4));\n"
             + "    acc = over(half4(half3(lc * sp), half(sp)), acc);\n"
+            + "  }\n"
+            // Hilo oscuro del canto (iOS 26): el borde exterior de la pieza, por fuera de la línea de luz.
+            // Se pinta encima de todo, así que oscurece también la mitad de fuera del canto de luz.
+            + "  if (hairline > 0.0) {\n"
+            // Más fino en modo iOS 26: si no, tapaba la mitad de fuera de la línea de luz.
+            + "    float hw = max(rimw * mix(0.55, 0.38, rimSym), 1.0);\n"
+            + "    float ha = hairline * 0.85 * (1.0 - smoothstep(hw * 0.5, hw * 1.3, d));\n"
+            + "    acc = over(half4(0.0, 0.0, 0.0, half(ha)), acc);\n"
             + "  }\n"
             + "  return acc * half(aa);\n"
             + "}\n";
@@ -303,6 +350,8 @@ public final class GlassShader {
         rs.setFloatUniform("sat", 1f);
         rs.setFloatUniform("darker", 0f);
         rs.setFloatUniform("whiteMix", 0f);
+        rs.setFloatUniform("envTint", 0f);              // por defecto, velo blanco de siempre
+        rs.setFloatUniform("envCol", 1f, 1f, 1f);
         rs.setFloatUniform("edgeLift", 0f);
         rs.setFloatUniform("stretch", 0f);
         rs.setFloatUniform("overshoot", 0f);
@@ -312,6 +361,7 @@ public final class GlassShader {
         rs.setFloatUniform("refrH", 0f);
         rs.setFloatUniform("refrAmt", 0f);
         rs.setFloatUniform("chroma", 0f);
+        rs.setFloatUniform("rimSym", 0f);               // 0 = luz del canto de arriba-izquierda, como siempre
         return rs;
     }
 
@@ -348,13 +398,17 @@ public final class GlassShader {
      * entonces se prepara y al acabar se llama a {@code ready} (desde otro hilo).
      */
     public static synchronized Bitmap baked(final Bitmap src, final float sat, final float tone,
-                                            final float darker, final float white, final Runnable ready) {
+                                            final float darker, final float white,
+                                            final float envTint, final float[] envCol0, final Runnable ready) {
+        final float[] envCol = envCol0 == null ? null : envCol0.clone();   // por si cambia mientras se hornea
         if (src != bakedFrom) {                             // captura nueva: las copias viejas no valen
             BAKED.clear();
             BAKING.clear();
             bakedFrom = src;
         }
-        final String key = sat + "/" + tone + "/" + darker + "/" + white;
+        final String key = sat + "/" + tone + "/" + darker + "/" + white
+                + "/" + envTint + (envCol == null ? "" : "/" + Math.round(envCol[0] * 100f) + "/"
+                + Math.round(envCol[1] * 100f) + "/" + Math.round(envCol[2] * 100f));
         Bitmap b = BAKED.get(key);
         if (b != null || BAKING.contains(key)) return b;    // si falló, se queda en BAKING: no se reintenta
         BAKING.add(key);
@@ -365,7 +419,7 @@ public final class GlassShader {
             public void run() {
                 Bitmap out = null;
                 try {
-                    out = vividCopy(src, sat, tone, darker, white);
+                    out = vividCopy(src, sat, tone, darker, white, envTint, envCol);
                 } catch (Throwable ignored) {               // p. ej. la captura ya se liberó
                 }
                 boolean ok;
@@ -380,7 +434,11 @@ public final class GlassShader {
     }
 
     /** Lo mismo que vivid() del shader, en la CPU. Si cambias uno, cambia el otro. */
-    static Bitmap vividCopy(Bitmap src, float sat, float tone, float darker, float white) {
+    static Bitmap vividCopy(Bitmap src, float sat, float tone, float darker, float white,
+                             float envTint, float[] envCol) {
+        // Velo por canal (r,g,b): blanco, o el color medio según envTint. Se calcula una vez.
+        final float[] veil = new float[3];
+        for (int k = 0; k < 3; k++) veil[k] = 1f + ((envCol != null ? envCol[k] : 1f) - 1f) * envTint;
         // La captura ahora es HARDWARE (sale de la GPU) y esos Bitmap no dejan leer píxeles: se copia
         // aquí, en el hilo de horneado, que no es el principal.
         if (src.getConfig() == Bitmap.Config.HARDWARE) src = src.copy(Bitmap.Config.ARGB_8888, false);
@@ -389,11 +447,15 @@ public final class GlassShader {
         int[] px = new int[w * h];
         src.getPixels(px, 0, w, 0, 0, w, h);
         float[] c = new float[3];
+        // Para la cuenta del tinte del entorno (igual que en el shader): luz del color medio.
+        final float envL = envCol != null
+                ? 0.2126f * envCol[0] + 0.7152f * envCol[1] + 0.0722f * envCol[2] : 1f;
         for (int i = 0; i < px.length; i++) {
             int p = px[i];
             c[0] = ((p >> 16) & 255) / 255f;
             c[1] = ((p >> 8) & 255) / 255f;
             c[2] = (p & 255) / 255f;
+            float r0 = c[0], g0 = c[1], b0 = c[2];         // el original: satKeep cambia c en el sitio
             satKeep(c, sat);
             float l = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
             float s = Math.max(0f, Math.min(1f, (l - 0.6f) / 0.4f));
@@ -401,13 +463,35 @@ public final class GlassShader {
             int out = 0xFF000000;
             for (int k = 0; k < 3; k++) {
                 float x = c[k] * dim * tone;
-                if (x >= 0.8f) x = 0.8f + 0.2f * (1f - (float) Math.exp((0.8f - x) / 0.2f));
-                x = x + (1f - x) * white;
-                out |= Math.round(Math.max(0f, Math.min(1f, x)) * 255f) << (16 - 8 * k);
+                x = shoulder(x);
+                c[k] = x + (veil[k] - x) * white;           // "old" del shader
+            }
+            if (envTint > 0f) {
+                // "nw" del shader: velo solo sobre la luz, el color entero y recorte al final.
+                float l0 = 0.2126f * r0 + 0.7152f * g0 + 0.0722f * b0;
+                float s0 = Math.max(0f, Math.min(1f, (l0 - 0.6f) / 0.4f));
+                float dim0 = 1f - darker * s0 * s0 * (3f - 2f * s0);
+                float g = shoulder(l0 * dim0 * tone);
+                g += (envL - g) * white;
+                float m = sat * tone * dim0 * (1f - white);
+                float qr = (r0 - l0) * m, qg = (g0 - l0) * m, qb = (b0 - l0) * m;
+                float hi = Math.max(qr, Math.max(qg, qb)), lo = Math.min(qr, Math.min(qg, qb));
+                float f = Math.min(1f, Math.min((1f - g) / Math.max(hi, 1e-4f), g / Math.max(-lo, 1e-4f)));
+                c[0] += (g + qr * f - c[0]) * envTint;
+                c[1] += (g + qg * f - c[1]) * envTint;
+                c[2] += (g + qb * f - c[2]) * envTint;
+            }
+            for (int k = 0; k < 3; k++) {
+                out |= Math.round(Math.max(0f, Math.min(1f, c[k])) * 255f) << (16 - 8 * k);
             }
             px[i] = out;
         }
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    /** El shoulder() del shader, para un canal. */
+    private static float shoulder(float x) {
+        return x >= 0.8f ? 0.8f + 0.2f * (1f - (float) Math.exp((0.8f - x) / 0.2f)) : x;
     }
 
     private static void satKeep(float[] c, float s) {
@@ -482,8 +566,10 @@ public final class GlassShader {
         final Bitmap bmp;
         final boolean dark;
         final boolean gpu;
+        final float[] avg;      // color medio r,g,b en 0..1 (puede ser null)
 
-        Shrunk(Bitmap bmp, boolean dark, boolean gpu) {
+        Shrunk(Bitmap bmp, boolean dark, boolean gpu, float[] avg) {
+            this.avg = avg;
             this.bmp = bmp;
             this.dark = dark;
             this.gpu = gpu;
@@ -498,7 +584,31 @@ public final class GlassShader {
         Shrunk g = gpuShrinkBlur(src, screenPerSrc, pxPerSample, blurPx);
         if (g != null) return g;
         Bitmap b = shrinkBlur(src, screenPerSrc, pxPerSample, blurPx);
-        return b == null ? null : new Shrunk(b, LockClock.dark(b), false);
+        return b == null ? null : new Shrunk(b, LockClock.dark(b), false, avgColor(b));
+    }
+
+    /** Color medio (r,g,b en 0..1) mirando un píxel de cada 4, como LockClock.dark. Null si falla. */
+    static float[] avgColor(Bitmap b) {
+        try {
+            if (b == null) return null;
+            if (b.getConfig() == Bitmap.Config.HARDWARE) b = b.copy(Bitmap.Config.ARGB_8888, false);
+            if (b == null) return null;
+            long sr = 0, sg = 0, sb = 0;
+            int n = 0;
+            for (int y = 0; y < b.getHeight(); y += 4) {
+                for (int x = 0; x < b.getWidth(); x += 4) {
+                    int p = b.getPixel(x, y);
+                    sr += (p >> 16) & 255;
+                    sg += (p >> 8) & 255;
+                    sb += p & 255;
+                    n++;
+                }
+            }
+            if (n == 0) return null;
+            return new float[]{sr / (255f * n), sg / (255f * n), sb / (255f * n)};
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     // --- Reducir y desenfocar en la GPU (como HyperLight) -------------------------------------
@@ -552,21 +662,26 @@ public final class GlassShader {
             android.media.Image.Plane pl = img.getPlanes()[0];
             java.nio.ByteBuffer bb = pl.getBuffer();
             int rs = pl.getRowStride(), ps = pl.getPixelStride();
-            long sum = 0;
+            long sum = 0, sr = 0, sg = 0, sb = 0;   // sr/sg/sb: por canal, para el color medio
             int n = 0;
             for (int y = 0; y < h; y += 4) {
                 for (int x = 0; x < w; x += 4) {
                     int o = y * rs + x * ps;
-                    sum += (bb.get(o) & 255) + (bb.get(o + 1) & 255) + (bb.get(o + 2) & 255);   // RGBA
+                    int pr = bb.get(o) & 255, pg = bb.get(o + 1) & 255, pb = bb.get(o + 2) & 255;   // RGBA
+                    sum += pr + pg + pb;
+                    sr += pr;
+                    sg += pg;
+                    sb += pb;
                     n++;
                 }
             }
             dark = n == 0 || sum / (3 * n) < 3;
+            float[] avg = n == 0 ? null : new float[]{sr / (255f * n), sg / (255f * n), sb / (255f * n)};
             hb = img.getHardwareBuffer();
             Bitmap out = Bitmap.wrapHardwareBuffer(hb, android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB));
             if (out == null) throw new IllegalStateException("wrapHardwareBuffer dio null");
             gpuFails = 0;
-            return new Shrunk(out, dark, true);
+            return new Shrunk(out, dark, true, avg);
         } catch (Throwable t) {
             if (++gpuFails >= GPU_MAX_FAILS) {
                 gpuOff = true;
