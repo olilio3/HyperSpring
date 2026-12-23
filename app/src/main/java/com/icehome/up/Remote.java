@@ -55,23 +55,78 @@ public final class Remote {
      */
     private static boolean registered;
 
-    /** @param systemUi true en la interfaz del sistema, false en el launcher. */
+    /**
+     * Prepara este proceso (ajustes, avisos con la app) en cuanto existe su Application. Hay tres
+     * vías y vale la primera que llegue:
+     * <ol>
+     *   <li>{@code Application.onCreate}, la de siempre. Es un método vacío, y cuando Android compila
+     *       SystemUI puede quitar la llamada: el hook no saltaba nunca. Se quedaba con los ajustes de
+     *       serie y la app decía «Activo solo en el launcher», aunque los hooks estuvieran puestos;</li>
+     *   <li>{@code Instrumentation.callApplicationOnCreate}, que es quien lo llama;</li>
+     *   <li>el primer hueco libre del hilo principal, que llega después de crear la Application. No
+     *       depende de ningún hook.</li>
+     * </ol>
+     *
+     * @param systemUi true en la interfaz del sistema, false en el launcher.
+     */
     static void install(final boolean systemUi) {
-        XposedHelpers.findAndHookMethod(Application.class, "onCreate", new XC_MethodHook() {
+        try {
+            XposedHelpers.findAndHookMethod(Application.class, "onCreate", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam p) {
+                    ready((Context) p.thisObject, systemUi, "onCreate");
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        try {
+            XposedHelpers.findAndHookMethod(android.app.Instrumentation.class, "callApplicationOnCreate",
+                    Application.class, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam p) {
+                            ready((Context) p.args[0], systemUi, "Instrumentation");
+                        }
+                    });
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        h.post(new Runnable() {
+            private int left = 40;                          // 10 s como mucho
+
             @Override
-            protected void afterHookedMethod(MethodHookParam p) {
+            public void run() {
                 synchronized (Remote.class) {
                     if (registered) return;
-                    registered = true;
                 }
+                Context app = null;
                 try {
-                    if (systemUi) registerSystemUi((Context) p.thisObject);
-                    else registerLauncher((Context) p.thisObject);
+                    app = (Context) Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);
                 } catch (Throwable t) {
                     XposedBridge.log(t);
                 }
+                if (app != null) ready(app, systemUi, "hilo principal");
+                else if (--left > 0) h.postDelayed(this, 250);
             }
         });
+    }
+
+    private static void ready(Context ctx, boolean systemUi, String via) {
+        if (ctx == null) return;
+        synchronized (Remote.class) {
+            if (registered) return;
+            registered = true;
+        }
+        try {
+            if (systemUi) registerSystemUi(ctx);
+            else registerLauncher(ctx);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        // Va al registro que copian los usuarios: dice por qué vía arrancó.
+        if (systemUi) com.icehome.up.telon.Log.i("ajustes conectados (" + via + ")");
+        else Log.i("ajustes conectados (" + via + ")");
     }
 
     private static void registerLauncher(Context ctx) {

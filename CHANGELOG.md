@@ -26,6 +26,7 @@
 - iOS 26: no more bounce when landing. Like on the iPhone, the icon arrives from slightly bigger and settles at its size; before, it shrank to about 80 % of the icon and came back.
 
 **Fixes**
+- After a reboot, System UI could stay with the default settings and the app said "Active in launcher only", even though it was hooked. When Android compiles System UI it can drop the call HyperSpring was waiting for to read your settings; there are now two more ways to start.
 - Closing an app is now seen whole. The animation started counting before it was really on the screen (the launcher keeps the GPU busy when it comes back), so for about a tenth of a second there was an empty home screen, or the card showed up halfway, already small and bent. Now the app stays still until the first frame of the animation is ready, and the movement starts from there.
 - Control center: shorter freeze when opening it with liquid glass on. The glass of every piece was prepared from scratch on each opening; now it is reused.
 - Sometimes (about 1 in 14 opens in our tests) the genie did not show up until the end and the plain HyperOS animation was seen instead. The drawing thread was asking the system whether the app was still open, and right when an app starts the system can take over half a second to answer. Another thread asks now.

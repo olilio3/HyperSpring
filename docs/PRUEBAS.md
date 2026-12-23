@@ -12,6 +12,7 @@ no sirve), y con **Borrar** en la página del registro para empezar limpio.
       la primera vez; nunca una hora equivocada).
 - [ ] Desbloquear con el PIN: la **ficha de cristal** sube con el dedo, las **teclas de cristal**
       salen del centro, y al fallar el PIN hay sacudida y vibración.
+- [ ] En la app, la píldora de Inicio dice **Activo** (no «Activo solo en el launcher»).
 - [ ] Los ajustes siguen como estaban (no han vuelto los de serie).
 
 ## 2. Launcher
