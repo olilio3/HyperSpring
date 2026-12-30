@@ -49,7 +49,7 @@ public final class Launchers {
      * El launcher de este móvil: el que el sistema abre al pulsar Inicio, si es uno de los
      * nuestros; si no, el primero instalado. Para la app (estado, reiniciar, informe de fallos).
      */
-    static String current(Context c) {
+    public static String current(Context c) {
         PackageManager pm = c.getPackageManager();
         try {
             Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);

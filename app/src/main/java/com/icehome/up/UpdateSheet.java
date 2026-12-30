@@ -140,7 +140,7 @@ final class UpdateSheet extends FrameLayout {
 
         String s;
         if (mode == UPDATE) {
-            s = I18n.t("Tienes la " + Version.NAME, "You have " + Version.NAME);
+            s = I18n.f("Tienes la %s", "You have %s", Version.NAME);
             if (r.apkName != null) s += " · " + r.apkName + (r.apkSize > 0 ? " · " + size(r.apkSize) : "");
         } else {
             s = I18n.t("Actualizada. Esto es lo que ha cambiado:", "Updated. Here's what changed:");

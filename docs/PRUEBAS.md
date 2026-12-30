@@ -58,9 +58,28 @@ no sirve), y con **Borrar** en la página del registro para empezar limpio.
 - [ ] Soltar a mitad, volver a cogerla y arrepentirse: va hacia donde la mandas, sin saltos.
 - [ ] Abierta: el reloj es el de bloqueo y con la hora buena; las tarjetas se leen y suben con él.
 - [ ] Responder a una notificación, abrir otra y descartar otra.
-- [ ] Pasar de lado al centro de control y volver.
+- [ ] Pasar de lado al centro de control y volver. Y al revés: abrir el centro de control y pasar a
+      las notificaciones; la lámina va pegada al dedo y con las tarjetas en su sitio.
+- [ ] Cerrar con un gesto muy rápido y con el botón de inicio: se cierra siempre, sin textos sueltos.
+- [ ] Con más notificaciones de las que caben: abajo se ve la **pila**, salen al deslizar y se puede
+      pulsar, responder y descartar las que están fuera de ella.
+- [ ] **Tarjetas de cristal**: se leen con un fondo claro y con uno oscuro.
 - [ ] En horizontal, bloqueado y con ahorro de batería: sale el panel de HyperOS.
 - [ ] Apagar el ajuste: todo vuelve a ser como antes.
+
+## 3d. Pila en la pantalla de bloqueo (si está activada)
+
+- [ ] Con más notificaciones de las que caben: deslizar hacia arriba **encima de la pila** las enseña;
+      en cualquier otro sitio desbloquea.
+- [ ] Coger la lista mientras rebota y mover el dedo de lado: vuelve a su sitio.
+- [ ] Encender y apagar la pantalla, y sacar el PIN: no se queda ninguna tarjeta cortada ni sin fondo.
+
+## 3e. Entrada de los iconos como iPhone (si está activada)
+
+- [ ] Desbloquear varias veces: los iconos caen a su sitio, sin quedarse ninguno escondido o grande.
+- [ ] Cerrar el centro de notificaciones despacio y con fuerza: rebotan más cuanto más fuerte.
+- [ ] Cerrarlo con una app, el cajón o una carpeta delante: no se mueve nada.
+- [ ] Con widgets y con el dock de cristal: entran con lo demás.
 
 ## 4. Registro
 

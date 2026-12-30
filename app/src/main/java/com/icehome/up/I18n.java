@@ -2,7 +2,12 @@ package com.icehome.up;
 
 import android.content.Context;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 
@@ -10,20 +15,81 @@ import java.util.Map;
  * Textos de la app en español e inglés. Por defecto sigue el idioma del sistema (español para
  * es/ca/gl/eu, inglés para el resto); en «Acerca de» se puede fijar uno. Los ajustes (Tune.ITEMS)
  * tienen el texto en español en el propio código; aquí está su traducción por clave.
+ *
+ * <p>El chino va aparte, en {@code assets/i18n/zh.json}: un diccionario de «texto en inglés» a
+ * «texto en chino», para que se pueda traducir sin tocar el código. Lo que falte sale en inglés.
+ * Ese archivo lo genera y lo comprueba {@code local-build/i18n_texts.py}.
  */
 final class I18n {
 
-    static final String PREF = "lang";               // "auto", "es" o "en" (en las preferencias de la app)
+    static final String PREF = "lang";               // "auto", "es", "en" o "zh" (en las preferencias de la app)
+    /** Falso = español. Con el chino también es verdadero: el inglés es la llave para buscarlo. */
     static boolean en;
+    private static final String ZH_FILE = "i18n/zh.json";
+    /** Del inglés al chino; vacío mientras no haya traducción. Se lee una sola vez. */
+    private static Map<String, String> chinese;
+    /** Verdadero si la app se está viendo en chino. */
+    private static boolean zh;
 
     static void init(Context c) {
         String mode = c.getSharedPreferences("app", 0).getString(PREF, "auto");
+        zh = false;
         if ("es".equals(mode)) en = false;
         else if ("en".equals(mode)) en = true;
-        else {
-            String l = Locale.getDefault().getLanguage();
+        else if ("zh".equals(mode)) {
+            en = true;
+            zh = hasChinese(c);
+        } else {
+            Locale now = Locale.getDefault();
+            String l = now.getLanguage();
             en = !(l.equals("es") || l.equals("ca") || l.equals("gl") || l.equals("eu"));
+            zh = l.equals("zh") && !traditional(now) && hasChinese(c);
         }
+    }
+
+    /** La traducción es en chino simplificado: a quien usa el tradicional no se le pone sola. */
+    private static boolean traditional(Locale l) {
+        String script = l.getScript();
+        if (!script.isEmpty()) return script.equals("Hant");
+        String where = l.getCountry();
+        return where.equals("TW") || where.equals("HK") || where.equals("MO");
+    }
+
+    /** Si hay algún texto traducido al chino. Mientras no lo haya, el idioma no se ofrece. */
+    static boolean hasChinese(Context c) {
+        if (chinese == null) chinese = read(c);
+        return !chinese.isEmpty();
+    }
+
+    private static Map<String, String> read(Context c) {
+        Map<String, String> out = new HashMap<>();
+        try {
+            InputStream in = c.getAssets().open(ZH_FILE);
+            try {
+                ByteArrayOutputStream all = new ByteArrayOutputStream();
+                byte[] piece = new byte[8192];
+                int n;
+                while ((n = in.read(piece)) > 0) all.write(piece, 0, n);
+                JSONObject o = new JSONObject(all.toString("UTF-8"));
+                for (Iterator<String> k = o.keys(); k.hasNext(); ) {
+                    String english = k.next();
+                    String text = o.optString(english, "").trim();
+                    if (!text.isEmpty()) out.put(english, text);
+                }
+            } finally {
+                in.close();
+            }
+        } catch (Throwable t) {
+            // Un archivo mal escrito no puede dejar la app sin abrir: se queda en inglés.
+            Log.e("textos en chino", t);
+        }
+        return out;
+    }
+
+    /** El texto en chino, o el mismo inglés si no toca o no está traducido. */
+    private static String fromEnglish(String english) {
+        String s = zh ? chinese.get(english) : null;
+        return s != null ? s : english;
     }
 
     static String mode(Context c) {
@@ -35,14 +101,28 @@ final class I18n {
     }
 
     static String t(String es, String english) {
-        return en ? english : es;
+        return en ? fromEnglish(english) : es;
+    }
+
+    /**
+     * Como {@link #t}, para textos con datos dentro ({@code %s}, {@code %d}). El texto tiene que
+     * ser fijo y el dato ir aparte: si se junta con «+», no hay forma de buscar su traducción, y
+     * en chino el dato puede ir en otro sitio de la frase.
+     */
+    static String f(String es, String english, Object... args) {
+        try {
+            return String.format(Locale.ROOT, t(es, english), args);
+        } catch (java.util.IllegalFormatException bad) {
+            // Una traducción con los % mal puestos: mejor en inglés que cerrar la app.
+            return String.format(Locale.ROOT, en ? english : es, args);
+        }
     }
 
     /** Título de un ajuste. */
     static String title(Object[] it) {
         if (!en) return (String) it[1];
         String[] e = ITEMS.get((String) it[0]);
-        return e != null ? e[0] : (String) it[1];
+        return e != null ? fromEnglish(e[0]) : (String) it[1];
     }
 
     /** Explicación de un ajuste (o null). */
@@ -50,14 +130,14 @@ final class I18n {
         String es = it.length > 6 && it[6] instanceof String ? (String) it[6] : null;
         if (!en || es == null) return es;
         String[] e = ITEMS.get((String) it[0]);
-        return e != null && e.length > 1 ? e[1] : es;
+        return e != null && e.length > 1 && e[1] != null ? fromEnglish(e[1]) : es;
     }
 
     /** Nombre de una sección (las secciones se identifican por su nombre en español). */
     static String section(String es) {
         if (!en) return es;
         String e = SECTIONS.get(es);
-        return e != null ? e : es;
+        return e != null ? fromEnglish(e) : es;
     }
 
     private static final Map<String, String> SECTIONS = new HashMap<>();
@@ -135,6 +215,8 @@ final class I18n {
                 "Pressing an icon shrinks it a little and it bounces back when released.");
         i("icehome_unlock_zoom", "Unlock zoom",
                 "When you unlock, the home screen comes in slightly larger and settles to its size, all in one piece. 0 turns it off.");
+        i("icehome_home_enter", "iPhone-style icon entrance",
+                "When you unlock, the icons come from very close and fall into place, the ones in the centre first. With the iPhone-style notification centre, also when you close it. Replaces the HyperOS animation and the unlock zoom. Experimental.");
         i("icehome_wallpaper_zoom", "Wallpaper zoom",
                 "The wallpaper zooms in when an app opens and out when you go back. 0 keeps the HyperOS behaviour.");
         i("icehome_haptic", "Haptic when landing on the icon",
@@ -253,8 +335,14 @@ final class I18n {
                 "If you open another app while one is still closing, the closing one flies to its icon as a rectangle of its colour instead of with the genie (two genies at once stutter on modest phones). Off = always the genie; Auto = only if the phone stutters; Always = always this way.");
         i("telon_notif_tint", "Notification glass veil",
                 "A light (or dark, in dark mode) layer over the glass so the text is readable. 0 leaves the glass clearer.");
+        i("telon_lock_pile", "Stacked on the lock screen too",
+                "On the lock screen, notifications that don't fit are kept in a stack. Swipe up on the stack to see them; anywhere else it unlocks as usual. Needs the iPhone-style notification center.");
         i("telon_nc_clock", "Lock screen clock in notifications",
                 "Your lock screen clock appears at the top of the notification center and the cards start below it. Needs the iPhone-style notification center.");
+        i("telon_nc_glass", "Glass cards",
+                "Notifications are liquid glass and bend the lock wallpaper along their edges. Uses the “Liquid glass” settings. Needs the iPhone-style notification center.");
+        i("telon_nc_pile", "Stacked notifications",
+                "Notifications that don't fit are kept in a stack at the bottom, like on iPhone, and come out as you scroll. Needs the iPhone-style notification center.");
         i("telon_nc_sheet", "iPhone-style notification center",
                 "When you pull down notifications with the phone unlocked, a sheet of glass comes down stuck to your finger with the list on it; fully open, the lock screen wallpaper appears behind. Experimental.");
         i("telon_squeeze_size", "Size",

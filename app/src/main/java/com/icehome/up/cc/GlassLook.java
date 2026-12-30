@@ -90,11 +90,7 @@ public final class GlassLook {
      */
     public static RuntimeShader body(Params p, float w, float h, float r, float dp) {
         RuntimeShader u = GlassShader.create();
-        r = Math.min(r, Math.min(w, h) / 2f);
-        float thick = Math.min(p.edge * dp, Math.min(w, h) * CcGlass.THICK_MAX_FRACTION);
-        u.setFloatUniform("size", w, h);
-        u.setFloatUniform("radius", r);
-        u.setFloatUniform("band", thick);
+        sizeBody(u, p, w, h, r, dp);
         u.setFloatUniform("disp", CcGlass.THICK_DISP_DP * dp);
         u.setFloatUniform("dispersion", CcGlass.THICK_DISPERSION);
         u.setFloatUniform("tone", p.tone);
@@ -106,7 +102,6 @@ public final class GlassLook {
         u.setFloatUniform("overshoot", p.edgeOver * dp);
         u.setFloatUniform("edgeSat", p.edgeSat);
         u.setFloatUniform("mag", p.magnify);
-        setRefraction(u, w, h, dp, p.refrH, p.refr, p.bevel, p.depth);
         u.setFloatUniform("chroma", p.chroma);
         u.setFloatUniform("rimGain", 0f);                  // el canto de luz va encima (lens)
         u.setFloatUniform("light", 0f);
@@ -116,6 +111,41 @@ public final class GlassLook {
         // Tinte del entorno: el velo va hacia el color medio del fondo (envCol lo pone place()).
         u.setFloatUniform("envTint", p.envTint);
         return u;
+    }
+
+    /**
+     * Lo que depende del tamaño en {@link #body}. Aparte, para que quien pinta muchas piezas (las
+     * tarjetas del centro de notificaciones) use un solo sombreador y solo le cambie el tamaño.
+     */
+    static void sizeBody(RuntimeShader u, Params p, float w, float h, float r, float dp) {
+        u.setFloatUniform("size", w, h);
+        u.setFloatUniform("radius", Math.min(r, Math.min(w, h) / 2f));
+        u.setFloatUniform("band", Math.min(p.edge * dp, Math.min(w, h) * CcGlass.THICK_MAX_FRACTION));
+        setRefraction(u, w, h, dp, p.refrH, p.refr, p.bevel, p.depth);
+    }
+
+    /**
+     * El cuerpo y el canto de luz en una sola pasada: {@link #body} con la luz de {@link #lens}. Las
+     * dos por separado leen y doblan el fondo dos veces en el borde; con varias tarjetas en
+     * movimiento eso doblaba el trabajo de la gráfica (medido el 24/12). Tamaño: {@link #sizeOnce}.
+     */
+    static RuntimeShader once(Params p, float w, float h, float r, float dp) {
+        RuntimeShader u = body(p, w, h, r, dp);
+        u.setFloatUniform("glow", CcGlass.GLOW_DP * dp);
+        u.setFloatUniform("innerDark", p.edge > 0f ? CcGlass.INNER_DARK : 0f);
+        u.setFloatUniform("rimGain", p.rimGain);
+        u.setFloatUniform("light", CcGlass.LENS_LIGHT);
+        u.setFloatUniform("fresnel", p.fresnel);
+        u.setFloatUniform("hairline", p.hairline);
+        u.setFloatUniform("rimSym", p.rimSym);
+        u.setFloatUniform("shade", p.shade);
+        sizeOnce(u, p, w, h, r, dp);
+        return u;
+    }
+
+    static void sizeOnce(RuntimeShader u, Params p, float w, float h, float r, float dp) {
+        sizeBody(u, p, w, h, r, dp);
+        u.setFloatUniform("rimw", p.rim * dp * rimScale(Math.min(w, h), dp));
     }
 
     /**

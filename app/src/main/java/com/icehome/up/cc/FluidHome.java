@@ -84,6 +84,12 @@ public final class FluidHome {
         }, new IntentFilter(FluidClock.HELLO), FluidClock.GUARD, null, Context.RECEIVER_EXPORTED);
     }
 
+    /** ¿Tiene escondido el reloj fluido este widget (o uno de dentro)? Entonces su opacidad es cosa suya. */
+    public static boolean hides(View v) {
+        for (View c = hidden; c != null; c = c.getParent() instanceof View ? (View) c.getParent() : null) if (c == v) return true;
+        return false;
+    }
+
     private static void hello(Messenger m) throws Exception {
         systemUi = m;
         widget = null;

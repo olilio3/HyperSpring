@@ -139,6 +139,11 @@ public final class Remote {
             Log.e("zoom al desbloquear: no se pudo instalar", t);
         }
         try {
+            if (ctx instanceof Application) HomeEnter.attach((Application) ctx);
+        } catch (Throwable t) {
+            Log.e("entrada de los iconos: no se pudo conectar", t);
+        }
+        try {
             final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
             AutoPause.install(app, false, new Runnable() {
                 @Override

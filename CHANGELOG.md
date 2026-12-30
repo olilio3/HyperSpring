@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.8.0-beta1
+
+Test version, for HyperOS 3. Everything new is off until you turn it on, except what is marked as part of the iPhone-style notification center, which comes with it.
+
+**New (experimental)**
+- iPhone-style icon entrance (Launcher): when you unlock, the icons come from very close and fall into place, the ones in the centre first. With the iPhone-style notification center, also when you close it: the harder you swipe up, the more they bounce. Off by default. Portrait only.
+- Stacked notifications, with the iPhone-style notification center: the ones that don't fit are kept in a stack at the bottom and come out as you scroll. It also works on the lock screen: swipe up on the stack to see the rest; anywhere else unlocks as usual. Each has its own switch.
+- Glass cards, with the iPhone-style notification center: notifications are liquid glass and bend the lock wallpaper along their edges. They follow the "Liquid glass" settings and have their own switch.
+
+**Changes**
+- iPhone-style notification center: when you close it, the lock wallpaper leaves with the sheet instead of changing at once at the end.
+- Swiping from the control center to the notifications now brings the whole sheet (wallpaper, clock and cards) along with your finger, instead of showing it only when HyperOS finished.
+- The app is ready to be translated into Chinese. The texts are in `app/src/main/assets/i18n/zh.json`; the language will show up in About once they are translated.
+
+**Fixes**
+- iPhone-style notification center: a very quick swipe up could leave it open.
+- iPhone-style notification center: closing it with the Home button could show the texts over the home screen for a moment.
+
 ## 3.7.3
 
 **New (experimental, off by default)**

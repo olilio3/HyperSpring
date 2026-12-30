@@ -85,6 +85,7 @@ final class UnlockZoom {
     private static void play() {
         float k = Math.max(0f, Math.min(1.5f, strength));
         Activity a = resumed.get();
+        if (HomeEnter.active()) return;                         // ya entran los iconos: nunca dos a la vez
         if (k <= 0f || Exclude.paused || a == null || a.getWindow() == null) return;
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return;
         final View v = a.getWindow().getDecorView().findViewById(android.R.id.content);

@@ -47,6 +47,9 @@ public final class Tune {
             {"telon_notif_tint", "Velo del cristal de las notificaciones", 0f, 1f, 0.35f, 2, "Capa clara (u oscura en modo oscuro) sobre el cristal para que el texto se lea. 0 deja el cristal más transparente."},
             {"telon_nc_sheet", "Centro de notificaciones como iPhone", 0f, 1f, 0f, -1, "Al bajar las notificaciones con el móvil desbloqueado, una lámina de cristal baja pegada al dedo con la lista encima; abierta del todo aparece detrás el fondo de bloqueo. En pruebas."},
             {"telon_nc_clock", "Reloj de bloqueo en las notificaciones", 0f, 1f, 1f, -1, "La hora de tu pantalla de bloqueo aparece arriba del centro de notificaciones y las tarjetas empiezan debajo. Necesita el centro de notificaciones como iPhone."},
+            {"telon_nc_glass", "Tarjetas de cristal", 0f, 1f, 1f, -1, "Las notificaciones son de cristal líquido y doblan el fondo de bloqueo por el borde. Usa los ajustes de «Cristal líquido». Necesita el centro de notificaciones como iPhone."},
+            {"telon_lock_pile", "Apiladas también en el bloqueo", 0f, 1f, 1f, -1, "En la pantalla de bloqueo, las notificaciones que no caben se guardan en una pila. Desliza hacia arriba encima de la pila para verlas; en el resto de la pantalla desbloquea como siempre. Necesita el centro de notificaciones como iPhone."},
+            {"telon_nc_pile", "Notificaciones apiladas", 0f, 1f, 1f, -1, "Las notificaciones que no caben se guardan abajo en una pila, como en el iPhone, y salen al deslizar. Necesita el centro de notificaciones como iPhone."},
             {"#", "Reloj de bloqueo"},
             {"telon_lockclock_fluid", "Reloj fluido", 0f, 1f, 0f, -1, "Al desbloquear, las cifras del reloj de bloqueo vuelan y se convierten en las del widget de reloj del escritorio, como en ColorOS 17. Hace falta un widget de reloj digital, sin fondo, en la página que se vea al desbloquear; si no lo hay, el desbloqueo es el de siempre."},
             {"telon_lockclock_on", "Reloj de cristal en el bloqueo", 0f, 1f, 0f, -1, "El reloj que tengas en la pantalla de bloqueo (cualquier estilo del editor de HyperOS) pasa a ser de cristal líquido, como en iOS 26 y HyperOS 4: las cifras doblan el fondo en el borde y brillan en el borde. En el AOD se queda el de siempre."},
@@ -113,6 +116,9 @@ public final class Tune {
         com.icehome.up.cc.NotifGlass.tint = f(c, "telon_notif_tint");
         com.icehome.up.cc.NotifSheet.enabled = !paused && f(c, "telon_nc_sheet") >= 0.5f;
         com.icehome.up.cc.NotifSheet.clockOn = f(c, "telon_nc_clock") >= 0.5f;
+        com.icehome.up.cc.NotifSheet.glassOn = f(c, "telon_nc_glass") >= 0.5f;
+        com.icehome.up.cc.NotifSheet.lockPile(!paused && f(c, "telon_lock_pile") >= 0.5f);
+        com.icehome.up.cc.NotifSheet.pileOn = f(c, "telon_nc_pile") >= 0.5f;
         com.icehome.up.cc.NotifSheet.retune();
         com.icehome.up.cc.LockClock.enabled = !paused && f(c, "telon_lockclock_on") >= 0.5f;
         com.icehome.up.cc.PinGlass.enabled = !paused && f(c, "telon_pin_glass") >= 0.5f;

@@ -27,7 +27,7 @@ Not started, in no fixed order.
 - [ ] **Genie on widgets:** opening an app from a widget makes the window come out of the widget.
 - [ ] **Predictive back gesture with physics:** while dragging, the screen shrinks and tilts with your finger (with the curtain physics); on release it springs back or closes. On the Redmi 14C HyperOS ships no predictive back animations, so they have to be created.
 - [ ] **Icons that spring out of the way** when you drag one across the home screen, instead of sliding in a straight line.
-- [ ] **HyperOS 4: open and close apps from the system side.** On OS4 the home screen is native (Dart and Rust) and the current genie cannot reach it. Look into whether the animation goes through Shell (`RemoteTransition`, in the system UI): that would work with any launcher. First, a test build that only logs it, and a log from someone with OS4.
+- **Ruled out (2026-12-30): genie on HyperOS 4.** Tested on OS4.0.3. The home screen is native (Dart and Rust); Shell hands it the app window and it animates it by itself, without telling the system where the icon is (0 of 6 openings). Without that, the genie has nowhere to come from.
 - [ ] **A tick when the widget stack changes**, like the ones the genie (on landing) and folders (on resize) already have.
 - [ ] **iOS-style notification center** (idea from 2026-12-22), in steps and optional: first a measured mockup and the look only; the sliding sheet and stacking come later, if it stays smooth.
 - [ ] **Control center laid out and animated like iOS** (idea from 2026-12-22): as a HyperSpring style, not as our own build of Xiaomi's plugin APK (signature, license and redoing it for every HyperOS version). Reasons in `docs/DISENO.md`.

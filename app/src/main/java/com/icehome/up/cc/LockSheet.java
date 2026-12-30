@@ -104,6 +104,11 @@ public final class LockSheet {
     /** Última fracción del bouncer (0 = pantalla de bloqueo, 1 = teclado PIN a la vista). */
     private static volatile float lastFrac;
 
+    /** La última fracción, para la pila del bloqueo: con el PIN a la vista no toca nada. */
+    static float bouncer() {
+        return lastFrac;
+    }
+
     /**
      * Cada cambio de fracción del bouncer. Solo sirve para saber cuándo el teclado ya está a la
      * vista (o se ha cerrado): la ficha la mueve el dedo, nunca la fracción (antes sí, y la ficha

@@ -11,6 +11,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
@@ -24,6 +25,7 @@ import android.view.Choreographer;
 import android.view.Display;
 import android.view.MotionEvent;
 import android.view.SurfaceControl;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -79,6 +81,48 @@ public final class NotifSheet {
     /** ¿Manda la lámina? PanelChain lo mira para no mover las mismas notificaciones. */
     public static boolean on() {
         return installed && enabled && !broken;
+    }
+
+    /** Ajuste {@code telon_lock_pile} (ya con la pausa). */
+    public static void lockPile(boolean on) {
+        LockPile.enabled = on;
+    }
+
+    // Lo que usa la pila del bloqueo (LockPile), que comparte las filas, las placas y las imágenes.
+
+    static View stack() {
+        return stackRef == null ? null : stackRef.get();
+    }
+
+    static boolean idle() {
+        return state == IDLE;
+    }
+
+    static boolean hasWall() {
+        return Images.wall != null && (Images.wallBlur != null || Images.glassWall != null);
+    }
+
+    static void askWall(View root) {
+        Images.wallpaper(root);
+    }
+
+    static int rowHeight(View row) {
+        return rowInt(actualHeightF, row, row.getHeight()) - rowInt(clipBottomF, row, 0);
+    }
+
+    static boolean inPile(View row) {
+        return PILED.containsKey(row);
+    }
+
+    /** Dónde empieza a verse la primera tarjeta recogida (px de la lista), o NaN si no hay ninguna. */
+    static float pileTop(ViewGroup stack) {
+        for (int i = 0, n = stack.getChildCount(); i < n; i++) {
+            View row = stack.getChildAt(i);
+            if (row.getVisibility() != View.VISIBLE || !isRow(row)) continue;
+            Pile p = PILED.get(row);
+            if (p != null && p.depth > 0f) return p.top;
+        }
+        return Float.NaN;
     }
 
     // ---------------------------------------------------------------- estado (hilo principal)
@@ -183,6 +227,12 @@ public final class NotifSheet {
             Log.e("centro de notificaciones (margen de la lista)", t);
         }
         try {
+            hookPile(cl, found);
+        } catch (Throwable t) {
+            Log.e("centro de notificaciones (pila)", t);
+        }
+        try {
+            LockPile.hook(cl, found);
             hookFinger(cl, found);
         } catch (Throwable t) {
             Log.e("centro de notificaciones (dedo en la ventana)", t);
@@ -239,6 +289,7 @@ public final class NotifSheet {
         if (root == null || !root.getClass().getName().endsWith("NotificationShadeWindowView")) return;
         stackRef = new WeakReference<>(stack);
         rootRef = new WeakReference<>(root);
+        LockPile.watch(root);
         if (on()) {
             // Aún sin medir: se espera al primer diseño.
             root.post(new Runnable() {
@@ -395,9 +446,10 @@ public final class NotifSheet {
                         View root = rootRef == null ? null : rootRef.get();
                         // La foto se pide ya al tocar (mitad izquierda = notificaciones) para que
                         // esté lista cuando la lámina empiece a bajar.
-                        if (state == IDLE && root != null && e.getRawX() < root.getWidth() / 2f && allowed(root)) {
+                        // El fondo y el reloj, también al abrir el centro de control: de él se pasa de lado.
+                        if (state == IDLE && root != null && allowed(root)) {
                             Images.wallpaper(root);
-                            Images.photo(root);
+                            if (e.getRawX() < root.getWidth() / 2f) Images.photo(root);
                             Images.clock(root);
                         }
                     } catch (Throwable t) {
@@ -473,6 +525,8 @@ public final class NotifSheet {
     private static Field[] cardFields;
     private static final float[] cardSeen = new float[6];               // lo último que quería poner HyperOS
     private static boolean cardAny, cardNoted;
+    private static Field slideF;
+    private static boolean slideFailed;
 
     private static void hookCards(ClassLoader cl, StringBuilder found) {
         Class<?> c = XposedHelpers.findClassIfExists("com.android.systemui.shade.MiuiPanelAnimValueObjectImpl", cl);
@@ -486,12 +540,23 @@ public final class NotifSheet {
             XposedBridge.hookMethod(m, new XC_MethodHook() {
                 @Override
                 protected boolean skip(Object self) {
-                    return !(holding() || (state == OPEN && !cardNoted));
+                    return !(holding() || side || (state == OPEN && !cardNoted));
                 }
 
                 @Override
                 protected void beforeHookedMethod(MethodHookParam p) {
                     try {
+                        // Entrando de lado, HyperOS retrasa cada tarjeta 200 px más que la anterior y
+                        // se separaban de sus placas: aquí van con la página.
+                        if (side && !slideFailed) {
+                            try {
+                                if (slideF == null) slideF = XposedHelpers.findField(p.thisObject.getClass(), "slideTransX");
+                                slideF.setFloat(p.thisObject, 0f);
+                            } catch (Throwable t) {
+                                slideFailed = true;
+                                Log.e("centro de notificaciones (tarjetas de lado)", t);
+                            }
+                        }
                         Field[] f = cardFields;
                         if (f == null) {
                             f = new Field[CARD_FIELDS.length];
@@ -546,8 +611,19 @@ public final class NotifSheet {
             n++;
             XposedBridge.hookMethod(m, new XC_MethodHook() {
                 @Override
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    try {
+                        // El original llama a show(false) por dentro: hay que saber ya que viene de lado.
+                        if (main() && (Boolean) p.args[0] && state == IDLE) comingFrom(p.thisObject);
+                    } catch (Throwable t) {
+                        fail("llegar de lado", t);
+                    }
+                }
+
+                @Override
                 protected void afterHookedMethod(MethodHookParam p) {
                     try {
+                        coming = false;
                         if (main()) switching((Boolean) p.args[0]);
                     } catch (Throwable t) {
                         fail("cambio de lado", t);
@@ -559,7 +635,86 @@ public final class NotifSheet {
         found.append(n > 0 ? " cambio-de-lado" : " [sin setSwitching]");
     }
 
+    /*
+     * Del centro de control a las notificaciones. HyperOS mueve los dos paneles como dos páginas y
+     * solo avisa de que ha terminado cuando su muelle se para del todo (más de un segundo después de
+     * soltar). La lámina entra ya completa (fondo, reloj y tarjetas) y se ve hasta donde empieza el
+     * centro de control, así que va pegada al dedo. Los iconos se esconden al llegar.
+     */
+    private static boolean coming;                                      // dentro de setSwitching(true), hacia aquí
+    private static boolean side;                                        // la lámina está entrando de lado
+    private static boolean sideThere;                                   // ya ocupa toda la pantalla
+    private static float sideEdge;                                      // hasta dónde llega (px)
+    private static WeakReference<View> ccPage;                          // lo que HyperOS mueve del centro de control
+
+    private static void comingFrom(Object ctrl) {
+        coming = false;
+        if (!Boolean.TRUE.equals(XposedHelpers.getObjectField(ctrl, "fromCtrl"))) return;
+        Object shade = XposedHelpers.getObjectField(XposedHelpers.getObjectField(ctrl, "controlCenter"), "shade");
+        View page = (View) XposedHelpers.callMethod(shade, "getContainer");
+        if (page == null) return;
+        ccPage = new WeakReference<>(page);
+        coming = true;
+    }
+
+    /** Como openNow, pero sin esconder los iconos: todavía se ven detrás del centro de control. */
+    private static void openSide(View root) {
+        side = backsOff = true;
+        sideThere = false;
+        sideEdge = 0f;
+        beginStats();
+        setState(OPEN);
+        setEdge(root.getHeight());
+        stopSpring();
+        wp = wpGoal = 1f;
+        startContent(root);
+        nextMinute();
+        redraw();
+        Log.i("centro de notificaciones: entra de lado desde el centro de control");
+    }
+
+    /** Lo que HyperOS ha movido de lado la lista (0 en reposo). */
+    private static float listShift() {
+        View stack = stackRef == null ? null : stackRef.get();
+        return stack != null && stack.getParent() instanceof View ? ((View) stack.getParent()).getTranslationX() : 0f;
+    }
+
+    /** En cada fotograma mientras entra de lado: hasta dónde llega y si ya ha llegado. */
+    private static void sideFrame() {
+        View page = ccPage == null ? null : ccPage.get();
+        View root = rootRef == null ? null : rootRef.get();
+        if (state != OPEN || page == null || root == null) return;
+        float at = Math.max(0f, Math.min(root.getWidth(), page.getTranslationX()));
+        if (at == sideEdge) return;
+        sideEdge = at;
+        redraw();
+        boolean there = at >= root.getWidth() - 1f;
+        if (there == sideThere) return;
+        sideThere = there;
+        if (there) sideArrived(root);
+        else HomeSignal.show("de vuelta al centro de control");        // el dedo se arrepiente: detrás se ven los iconos
+    }
+
+    private static void sideArrived(View root) {
+        Images.photo(root);
+        HomeSignal.hide(NO_ICONS);
+        endStats("entrar de lado");
+    }
+
     private static void switching(boolean on) {
+        if (side) {
+            if (on) return;
+            View root = rootRef == null ? null : rootRef.get();
+            side = false;
+            if (state != OPEN) return;                                  // ya se está cerrando
+            if (!flag("appearance") || root == null) {
+                reset("se quedó en el centro de control");
+                return;
+            }
+            if (!sideThere) sideArrived(root);
+            redraw();
+            return;
+        }
         if (on) {
             if (state == IDLE || suspended) return;
             if (state != OPEN) {
@@ -568,7 +723,9 @@ public final class NotifSheet {
             }
             // Manda HyperOS hasta que se suelte: fondo fuera y su desenfoque de vuelta.
             suspended = true;
+            showBacks();                                                // en pausa HyperOS pone sus placas
             fadeWall(0f, 120f);
+            HomeSignal.show("al centro de control");                    // detrás de él se ve el escritorio
             replayBlur(1f, true);
             headerClock();                                              // la cabecera la comparten los dos paneles
             Log.i("centro de notificaciones: en pausa (deslizando al centro de control)");
@@ -578,6 +735,7 @@ public final class NotifSheet {
                 replayBlur(0f, false);
                 blurBlocked = true;
                 fadeWall(1f, 100f);
+                HomeSignal.hide(NO_ICONS);
                 headerClock();
                 redraw();
                 Log.i("centro de notificaciones: de vuelta del centro de control");
@@ -643,7 +801,7 @@ public final class NotifSheet {
     }
 
     /** El AmbientState de la lista (su estado de colocación), o null. */
-    private static Object ambient() {
+    static Object ambient() {
         View stack = stackRef == null ? null : stackRef.get();
         if (stack == null) return null;
         Object ambient = null;
@@ -752,6 +910,7 @@ public final class NotifSheet {
                 openY = startY();
                 wp = wpGoal = 0f;
                 setState(DRAG_OPEN);
+                HomeSignal.connect(root.getContext());
                 startContent(root);
                 drag(h + openY, full);
                 break;
@@ -850,7 +1009,9 @@ public final class NotifSheet {
 
     private static boolean fingerDown;                                  // según la ventana del panel
     private static boolean closeDecided, closeStay;
-    private static float closeV, upV;
+    private static float closeV, upV;                                    // upV: el dedo al levantarse (px/s)
+    private static long upAt;
+    private static VelocityTracker finger;
     private static long blockHideUntil;
     private static Method showMethod, hideMethod;                       // del controlador
     private static WeakReference<Object> injectorRef;                   // NotificationPanelViewControllerInjector
@@ -860,6 +1021,8 @@ public final class NotifSheet {
      * casi no sube y la lámina sigue casi entera.
      */
     private static void decideClose(float v) {
+        // Un gesto muy rápido deja una sola muestra del borde y saldría 0: manda lo medido en el dedo.
+        if (upV != 0f && SystemClock.uptimeMillis() - upAt < 200) v = upV;
         closeDecided = true;
         closeV = v;
         closeStay = v > 200f || (v > -300f && edge > 0.8f * height());
@@ -873,6 +1036,7 @@ public final class NotifSheet {
     private static void finishClose() {
         closeDecided = false;
         spring(closeStay ? height() : 0f, closeV);
+        byFinger = true;
         mh().post(closeStay ? KEEP_OPEN : ALSO_HIDE);                   // fuera del método de HyperOS
     }
 
@@ -960,20 +1124,39 @@ public final class NotifSheet {
         XposedBridge.hookMethod(target, new XC_MethodHook() {
             @Override
             protected boolean skip(Object self) {
-                return state == IDLE || rootRef == null || rootRef.get() != self;
+                return (state == IDLE && !LockPile.live) || rootRef == null || rootRef.get() != self;
             }
 
             @Override
             protected void beforeHookedMethod(MethodHookParam p) {
                 try {
-                    int a = ((MotionEvent) p.args[0]).getActionMasked();
+                    MotionEvent e = (MotionEvent) p.args[0];
+                    if (LockPile.live) {
+                        if (LockPile.touch((ViewGroup) p.thisObject, e)) p.setResult(Boolean.TRUE);
+                        return;
+                    }
+                    int a = e.getActionMasked();
+                    if (a == MotionEvent.ACTION_DOWN) {
+                        if (finger == null) finger = VelocityTracker.obtain();
+                        else finger.clear();
+                        upV = 0f;
+                    }
+                    if (finger != null) finger.addMovement(e);
                     if (a == MotionEvent.ACTION_DOWN) {
                         fingerDown = true;
                         mh().removeCallbacks(LATE_RELEASE);
                     } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                         fingerDown = false;
-                        if (state == DRAG_CLOSE) {
-                            upV = velocity();                           // más tarde ya no habría muestras
+                        // También con OPEN: en un gesto muy rápido el dedo se levanta antes de que HyperOS
+                        // empiece a cerrar, y sin su velocidad la lámina se quedaba abierta.
+                        if (state == DRAG_CLOSE || state == OPEN) {
+                            float v = 0f;
+                            if (finger != null && a == MotionEvent.ACTION_UP) {
+                                finger.computeCurrentVelocity(1000);
+                                v = finger.getYVelocity();
+                            }
+                            upV = v != 0f ? v : velocity();             // más tarde ya no habría muestras
+                            upAt = SystemClock.uptimeMillis();
                             mh().removeCallbacks(LATE_RELEASE);
                             mh().postDelayed(LATE_RELEASE, 80);
                         }
@@ -1124,6 +1307,7 @@ public final class NotifSheet {
         Images.clock(root);
         headerClock();
         syncPadding();
+        syncRange();
     }
 
     /** Ajustes cambiados (puede llegar desde otro hilo). */
@@ -1134,6 +1318,7 @@ public final class NotifSheet {
                 try {
                     headerClock();
                     syncPadding();
+                    if (state != IDLE) syncRange();
                     redraw();
                 } catch (Throwable t) {
                     fail("ajustes", t);
@@ -1209,7 +1394,7 @@ public final class NotifSheet {
     private static final IdentityHashMap<Class<?>, Boolean> ROW_CLASS = new IdentityHashMap<>();
     private static Field actualHeightF, clipTopF, clipBottomF;
 
-    private static boolean isRow(View v) {
+    static boolean isRow(View v) {
         Class<?> c = v.getClass();
         Boolean is = ROW_CLASS.get(c);
         if (is == null) {
@@ -1224,12 +1409,43 @@ public final class NotifSheet {
                     } catch (Throwable t) {
                         Log.e("centro de notificaciones (medidas de la fila)", t);
                     }
+                    try {
+                        rowBackF = XposedHelpers.findField(k, "mBackgroundNormal");
+                    } catch (Throwable t) {
+                        Log.e("centro de notificaciones (fondo de la fila)", t);
+                    }
                     break;
                 }
             }
             ROW_CLASS.put(c, is);
         }
         return is;
+    }
+
+    /*
+     * El desenfoque de las filas usa el más alto de los dos paneles, así que al llegar del centro de
+     * control sigue encendido y enseña el escritorio encima de nuestras placas. Mientras la lámina
+     * esté puesta, el fondo de cada fila no se ve; vuelve al cerrarla o al irse de lado.
+     */
+    private static Field rowBackF;
+    private static boolean backsOff;
+    private static final java.util.ArrayList<WeakReference<View>> BACKS = new java.util.ArrayList<>();
+
+    static void hideBack(View row) throws IllegalAccessException {
+        if (rowBackF == null) return;
+        View back = (View) rowBackF.get(row);
+        if (back == null || back.getTransitionAlpha() == 0f) return;
+        back.setTransitionAlpha(0f);
+        BACKS.add(new WeakReference<>(back));
+    }
+
+    static void showBacks() {
+        backsOff = false;
+        for (WeakReference<View> ref : BACKS) {
+            View back = ref.get();
+            if (back != null) back.setTransitionAlpha(1f);
+        }
+        BACKS.clear();
     }
 
     private static int rowInt(Field f, View row, int fallback) {
@@ -1244,7 +1460,7 @@ public final class NotifSheet {
      * Desplazamiento en x de la fila. Al deslizar para borrar, según la versión se mueve la fila o
      * solo lo que lleva dentro: entonces se toma lo que se haya movido esto.
      */
-    private static float rowSlide(View row) {
+    static float rowSlide(View row) {
         float tx = row.getTranslationX();
         if (tx != 0f || !(row instanceof ViewGroup)) return tx;
         ViewGroup g = (ViewGroup) row;
@@ -1257,6 +1473,267 @@ public final class NotifSheet {
         return tx;
     }
 
+    // ------------------------------------------------------------------ la pila de abajo
+
+    /*
+     * Como en el iPhone: las tarjetas chocan con un tope cerca del borde de abajo, y la que no cabe se
+     * mete debajo de la anterior, algo más estrecha. HyperOS sigue colocando la lista como siempre;
+     * aquí solo se cambia lo que se ve, con la matriz de animación y el recorte de cada fila (ninguno
+     * de los dos toca la posición que usa HyperOS).
+     *
+     * «Hondura»: 0 = en su sitio, 1 = una tarjeta por encima la tapa entera, 2 = dos...
+     */
+    /** Ajuste {@code telon_nc_glass}: las tarjetas, de cristal líquido sobre el fondo de bloqueo. */
+    public static volatile boolean glassOn = true;
+    /** Ajuste {@code telon_nc_pile}. */
+    public static volatile boolean pileOn = true;
+
+    /** Medido en iOS 26: dónde está el tope, cuánto asoma y se estrecha cada nivel, y cuántos se ven. */
+    static final float PILE_AT = 0.755f, PILE_PEEK = 10f, PILE_THIN = 0.04f, PILE_SEEN = 2f;
+    /** Una tarjeta más alta que esto (dp) primero se acorta por abajo: si no, se escondería su título. */
+    private static final float PILE_TALL = 200f;
+    /** Desde aquí la tarjeta está más tapada que a la vista y ya no se puede pulsar. */
+    private static final float PILE_TOUCH = 0.5f;
+
+    /** Cómo se ve una fila apilada. En coordenadas de la lista. */
+    private static final class Pile {
+        float depth, scale, top, bottom;                                // top: hasta donde la tapa la anterior
+        float touchTo;                                                  // último y (de la fila) que se puede tocar
+        float putScale, putY;                                           // la matriz que ya tiene la fila
+        boolean used;                                                   // sigue apilada en esta pasada
+    }
+
+    // El valor no guarda la vista: si no, no se liberaría nunca.
+    private static final java.util.WeakHashMap<View, Pile> PILED = new java.util.WeakHashMap<>();
+    private static final Matrix PILE_M = new Matrix();
+    private static final Rect PILE_R = new Rect();
+    private static Method reclip;                                       // ExpandableView.updateClipping
+    private static Method contentMethod;                                // updateContentHeight
+    private static float pileStackY;                                    // dónde empieza la lista en la ventana
+
+    private static boolean pileNow() {
+        return LockPile.live || (pileOn && state != IDLE && on());
+    }
+
+    /** El tope, en coordenadas de la lista. */
+    private static float pileLimit() {
+        return (LockPile.live ? LockPile.limit : height() * PILE_AT) - pileStackY;
+    }
+
+    /** Coloca la pila. Se llama al dibujar: ahí las filas ya están donde las pone HyperOS. */
+    private static void pile(ViewGroup stack, float stackY) {
+        pileStackY = stackY;
+        if (!pileNow()) {
+            unpile();
+            return;
+        }
+        for (Pile p : PILED.values()) p.used = false;
+        float dp = stack.getResources().getDisplayMetrics().density;
+        float limit = pileLimit(), tall = PILE_TALL * dp, peek = PILE_PEEK * dp;
+        float prevB = Float.NaN, prevSeen = 0f, prevDepth = 0f;
+        for (int i = 0, n = stack.getChildCount(); i < n; i++) {
+            View row = stack.getChildAt(i);
+            if (row.getVisibility() != View.VISIBLE) continue;
+            float y = row.getY();
+            if (!isRow(row)) {
+                // Títulos y pies: por debajo del tope no se ven.
+                if (row.getHeight() > 0 && y + row.getHeight() > limit) {
+                    Pile p = piled(row);
+                    p.touchTo = limit - y;
+                    PILE_R.set(0, 0, row.getWidth(), Math.max(0, Math.round(limit - y)));
+                    row.setClipBounds(PILE_R);
+                }
+                continue;
+            }
+            float h = rowInt(actualHeightF, row, row.getHeight()) - rowInt(clipBottomF, row, 0);
+            if (h <= 0f) continue;
+            float over = y + h - limit;
+            if (over <= 0f) {
+                prevB = prevSeen = y + h;
+                prevDepth = 0f;
+                continue;
+            }
+            float cut = Math.min(over, Math.max(0f, h - tall));         // primero se acorta...
+            h -= cut;
+            over -= cut;
+            float gap = Float.isNaN(prevB) ? 0f : Math.max(0f, y - prevB);
+            float room = h + gap;
+            float d = over <= 0f ? 0f : Float.isNaN(prevB) ? Math.min(1f, over / room)
+                    : Math.min(1f, over / room) + prevDepth;            // ...y luego se mete debajo
+            Pile p = piled(row);
+            p.depth = d;
+            p.scale = 1f - PILE_THIN * Math.min(d, PILE_SEEN + 1f);
+            p.bottom = limit + peek * Math.min(d, PILE_SEEN);
+            float top = p.bottom - h * p.scale;
+            p.top = Float.isNaN(prevB) ? top : Math.max(top, prevSeen);
+            p.touchTo = d >= PILE_TOUCH ? -1f : p.bottom - y;
+            boolean gone = d >= PILE_SEEN + 1f;
+            float ty = row.getTranslationY();
+            float dy = p.bottom - row.getTop() - (ty + h) * p.scale;
+            if (p.putScale != p.scale || p.putY != dy) {                // ponerla repinta: solo si cambia
+                p.putScale = p.scale;
+                p.putY = dy;
+                PILE_M.setScale(p.scale, p.scale);
+                PILE_M.postTranslate(row.getWidth() * (1f - p.scale) / 2f, dy);
+                row.setAnimationMatrix(PILE_M);
+            }
+            int from = gone ? 0 : Math.max(0, Math.round((p.top - top) / p.scale));
+            PILE_R.set(0, from, row.getWidth(), gone ? 0 : Math.max(from, Math.round(h)));
+            row.setClipBounds(PILE_R);
+            prevB = y + h + cut;
+            prevSeen = p.bottom;
+            prevDepth = d;
+        }
+        for (java.util.Iterator<java.util.Map.Entry<View, Pile>> it = PILED.entrySet().iterator(); it.hasNext(); ) {
+            java.util.Map.Entry<View, Pile> e = it.next();
+            if (e.getValue().used) continue;
+            restore(e.getKey());
+            it.remove();
+        }
+    }
+
+    /** Al registro: cómo ha quedado la pila (sin textos de las notificaciones). */
+    private static void notePile() {
+        if (PILED.isEmpty()) return;
+        StringBuilder b = new StringBuilder("centro de notificaciones: pila, tope ").append(Math.round(pileLimit()));
+        for (java.util.Map.Entry<View, Pile> e : PILED.entrySet()) {
+            Pile p = e.getValue();
+            View v = e.getKey();
+            if (v == null) continue;
+            b.append(" | y ").append(Math.round(v.getY())).append(" alto ").append(rowInt(actualHeightF, v, v.getHeight()))
+                    .append(" hondura ").append(Math.round(p.depth * 100f) / 100f).append(" hasta ").append(Math.round(p.bottom));
+        }
+        Log.i(b.toString());
+    }
+
+    private static Pile piled(View row) {
+        Pile p = PILED.get(row);
+        if (p == null) PILED.put(row, p = new Pile());
+        p.used = true;
+        return p;
+    }
+
+    /** La fila vuelve a verse como quiere HyperOS. */
+    static void restore(View row) {
+        if (row == null) return;
+        row.setAnimationMatrix(null);
+        try {
+            if (reclip == null) {
+                for (Class<?> k = row.getClass(); k != null && k != View.class && reclip == null; k = k.getSuperclass()) {
+                    for (Method m : XposedHelpers.declaredMethods(k)) {
+                        // R8 le añade un sufijo: updateClipping$1.
+                        if (m.getName().startsWith("updateClipping") && m.getParameterCount() == 0) {
+                            m.setAccessible(true);
+                            reclip = m;
+                        }
+                    }
+                }
+            }
+            if (reclip != null) {
+                reclip.invoke(row);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        row.setClipBounds(null);
+    }
+
+    static void unpile() {
+        if (PILED.isEmpty()) return;
+        for (View row : new java.util.ArrayList<>(PILED.keySet())) restore(row);
+        PILED.clear();
+    }
+
+    /** Con la pila, la lista se puede desplazar más: hasta que la última tarjeta queda por encima del tope. */
+    private static void syncRange() {
+        View stack = stackRef == null ? null : stackRef.get();
+        if (stack == null || contentMethod == null) return;
+        try {
+            contentMethod.invoke(stack);
+        } catch (Throwable t) {
+            Log.e("centro de notificaciones (alcance de la lista)", t);
+        }
+    }
+
+    private static void hookPile(ClassLoader cl, StringBuilder found) {
+        final String base = "com.android.systemui.statusbar.notification.";
+        final Class<?> list = XposedHelpers.findClassIfExists(base + "stack.NotificationStackScrollLayout", cl);
+        Class<?> item = XposedHelpers.findClassIfExists(base + "row.ExpandableView", cl);
+        if (list == null || item == null) return;
+        boolean range = false, hit = false, point = false;
+        for (Method m : XposedHelpers.declaredMethods(list)) {
+            String n = m.getName();
+            if (n.startsWith("updateContentHeight") && m.getParameterCount() == 0) {
+                m.setAccessible(true);
+                contentMethod = m;
+            } else if (n.equals("getScrollRange") && m.getParameterCount() == 0 && m.getReturnType() == int.class) {
+                range = true;
+                final Field content = XposedHelpers.findField(list, "mContentHeight");
+                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    @Override
+                    protected boolean skip(Object self) {
+                        return state == IDLE || !pileNow();              // en el bloqueo se desplaza LockPile
+                    }
+
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam p) {
+                        try {
+                            if (stackRef == null || stackRef.get() != p.thisObject || height() <= 0f) return;
+                            int want = Math.round(content.getInt(p.thisObject) - pileLimit());
+                            if (want > (Integer) p.getResult()) p.setResult(want);
+                        } catch (Throwable t) {
+                            fail("alcance de la lista", t);
+                        }
+                    }
+                });
+            } else if (n.equals("getChildAtPosition") && m.getParameterCount() >= 2
+                    && m.getParameterTypes()[0] == float.class && m.getParameterTypes()[1] == float.class) {
+                hit = true;
+                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    @Override
+                    protected boolean skip(Object self) {
+                        return PILED.isEmpty();
+                    }
+
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam p) {
+                        try {
+                            if (!(p.getResult() instanceof View)) return;
+                            View v = (View) p.getResult();
+                            Pile q = PILED.get(v);
+                            if (q != null && (Float) p.args[1] - v.getY() > q.touchTo) p.setResult(null);
+                        } catch (Throwable t) {
+                            fail("tocar la lista", t);
+                        }
+                    }
+                });
+            }
+        }
+        for (Method m : XposedHelpers.declaredMethods(item)) {
+            if (!m.getName().equals("pointInView") || m.getParameterCount() != 3) continue;
+            point = true;
+            // Lo tapado no se pulsa: ese toque lo recibe la lista, que así se puede desplazar.
+            XposedBridge.hookMethod(m, new XC_MethodHook() {
+                @Override
+                protected boolean skip(Object self) {
+                    return PILED.isEmpty() || !main();
+                }
+
+                @Override
+                protected void afterHookedMethod(MethodHookParam p) {
+                    try {
+                        if (!Boolean.TRUE.equals(p.getResult())) return;
+                        Pile q = PILED.get(p.thisObject);
+                        if (q != null && (Float) p.args[1] > q.touchTo) p.setResult(Boolean.FALSE);
+                    } catch (Throwable t) {
+                        fail("tocar una fila", t);
+                    }
+                }
+            });
+        }
+        found.append(range && hit && point ? " pila" : " [pila a medias: " + range + " " + hit + " " + point + "]");
+    }
+
     private static WeakReference<ViewTreeObserver> rowsVto;
     private static int rowsSum;
     private static final ViewTreeObserver.OnPreDrawListener ROWS = new ViewTreeObserver.OnPreDrawListener() {
@@ -1264,12 +1741,14 @@ public final class NotifSheet {
         public boolean onPreDraw() {
             try {
                 View s = stackRef == null ? null : stackRef.get();
+                if (side) sideFrame();
                 if (state == IDLE || !(s instanceof ViewGroup)) return true;
                 ViewGroup stack = (ViewGroup) s;
-                int sum = Float.floatToIntBits(clockShift());
+                int sum = 31 * Float.floatToIntBits(clockShift()) + Float.floatToIntBits(listShift());
                 for (int i = 0, n = stack.getChildCount(); i < n; i++) {
                     View row = stack.getChildAt(i);
                     if (row.getVisibility() != View.VISIBLE || !isRow(row)) continue;
+                    if (backsOff) hideBack(row);
                     sum = 31 * sum + Float.floatToIntBits(row.getX() + rowSlide(row));
                     sum = 31 * sum + Float.floatToIntBits(row.getY());
                     sum = 31 * sum + rowInt(actualHeightF, row, row.getHeight());
@@ -1308,6 +1787,10 @@ public final class NotifSheet {
         View root = rootRef == null ? null : rootRef.get();
         if (root == null || !allowed(root) || !prepare(root)) return;
         Images.wallpaper(root);
+        if (coming) {
+            openSide(root);
+            return;
+        }
         Images.photo(root);
         if (animate) {
             beginStats();
@@ -1363,6 +1846,10 @@ public final class NotifSheet {
         if (statHidden < 0) statHidden = visibleFalseAt - statStart;
         mh().removeCallbacks(WATCHDOG);
         mh().postDelayed(WATCHDOG, 700);
+        if (state == SETTLE && springTarget <= 0f && !springing) {      // solo faltaba este aviso
+            mh().removeCallbacks(CLOSED);
+            mh().postDelayed(CLOSED, 300);
+        }
     }
 
     // ------------------------------------------------------------------ mover
@@ -1393,20 +1880,24 @@ public final class NotifSheet {
 
     // ------------------------------------------------------------------ animación (muelle y fondo)
 
-    private static float springTarget, springFrom, springV0, springResponse;
+    private static float springTarget, springFrom, springV0, springResponse, springT;
     private static long springNs, frameNs;
     private static boolean ticking, springing;
 
     private static void spring(float target, float v) {
         springTarget = target;
+        byFinger = false;
         springFrom = edge;
         springV0 = Math.max(-12000f, Math.min(12000f, v));
         springResponse = target > 0f ? 0.35f : 0.28f;
-        springNs = System.nanoTime();
+        springNs = 0;
+        springT = 0f;
         springing = true;
         mh().removeCallbacks(CLOSED);
         setState(SETTLE);
-        if (target <= 0f) fadeWall(0f, 160f);
+        // Al cerrar, el fondo de bloqueo se va con la lámina, como una hoja (ver Sheet.draw). Solo si
+        // se cierra a medio aparecer se quita.
+        if (target <= 0f && wp < 0.5f) fadeWall(0f, 160f);
         tick();
     }
 
@@ -1458,7 +1949,10 @@ public final class NotifSheet {
      */
     private static void springFrame(long ns) {
         float full = height();
-        float t = Math.max(0f, (ns - springNs) / 1e9f);
+        // Si la interfaz se atasca al soltar, la lámina sigue desde donde estaba en vez de dar un salto.
+        springT += springNs == 0 ? 0.016f : Math.max(0f, Math.min(0.034f, (ns - springNs) / 1e9f));
+        springNs = ns;
+        float t = springT;
         double w = 2.0 * Math.PI / springResponse;
         float x0 = springFrom - springTarget;
         double k = springV0 + w * x0, ex = Math.exp(-w * t);
@@ -1471,6 +1965,7 @@ public final class NotifSheet {
         View stack = stackRef == null ? null : stackRef.get();
         if (statHidden < 0 && stack != null && !stack.isShown()) statHidden = SystemClock.uptimeMillis() - statStart;
         setEdge(done ? springTarget : clamp(at, full));
+        if (springTarget <= 0f && edge <= ENTER_AT * full) HomeSignal.play(byFinger ? Math.max(0f, -springV0) / full : -1f);
         if (!done) return;
         springing = false;
         if (springTarget > 0f) {
@@ -1479,10 +1974,13 @@ public final class NotifSheet {
         } else {
             // HyperOS deja la ventana unos 250 ms después de visible=false: si la lista volviera a
             // su sitio antes, se vería un fogonazo. Se espera fuera de la pantalla.
-            long since = SystemClock.uptimeMillis() - visibleFalseAt;
-            long wait = visibleFalseAt >= statStart ? 300 - since : 300;
-            if (wait > 0) mh().postDelayed(CLOSED, wait);
-            else mh().post(CLOSED);
+            // Y si aún no ha dicho visible=false, se espera a que lo diga (visible() lo programa): con
+            // la tecla de inicio llegaba más tarde y los textos asomaban sobre el escritorio.
+            if (visibleFalseAt >= statStart) {
+                mh().postDelayed(CLOSED, Math.max(0, 300 - (SystemClock.uptimeMillis() - visibleFalseAt)));
+            } else {
+                mh().postDelayed(CLOSED, 1500);
+            }
         }
     }
 
@@ -1497,8 +1995,30 @@ public final class NotifSheet {
         }
     };
 
+    /**
+     * Altura del borde a la que arrancan los iconos. En el iPhone se ven los primeros con el borde
+     * al 35 %, pero salen de fuera de la pantalla y tardan unos 40 ms en asomar.
+     */
+    private static final float ENTER_AT = 0.5f;
+    private static boolean byFinger;                                    // el cierre lo hizo el dedo, no una tecla
+
+    /**
+     * Los iconos ya no están detrás: se rehace la foto que dobla el cristal. Si no, al cerrar se
+     * verían en la lámina unos iconos que debajo ya no están.
+     */
+    private static final Runnable NO_ICONS = new Runnable() {
+        @Override
+        public void run() {
+            View root = rootRef == null ? null : rootRef.get();
+            if (state != OPEN || root == null) return;
+            Images.shotAt = 0;
+            Images.photo(root);
+        }
+    };
+
     private static void arrivedOpen() {
         fadeWall(1f, 100f);
+        HomeSignal.hide(NO_ICONS);
         endStats("abrir");
         nextMinute();
         if (!cardNoted) mh().postDelayed(NOTE_CARD, 500);
@@ -1527,10 +2047,14 @@ public final class NotifSheet {
         }
         try {
             if (was) endStats(state == SETTLE && springTarget <= 0f ? "cerrar" : "a medias");
+            HomeSignal.show(why == null ? "lámina cerrada" : why);      // si ya entraron, no hace nada
             setState(IDLE);
             wp = wpGoal = 0f;
             edge = 0f;
-            suspended = false;
+            suspended = side = false;
+            showBacks();
+            unpile();
+            syncRange();
             samples = 0;
             dragOff = 0f;
             headerClock();                                              // vuelve la hora de HyperOS
@@ -1566,6 +2090,7 @@ public final class NotifSheet {
     }
 
     private static void endStats(String way) {
+        notePile();
         if (!statOn) return;
         statOn = false;
         Log.i("centro de notificaciones: gesto " + way + ", " + Math.round(statFar) + " px, " + statFrames
@@ -1579,6 +2104,11 @@ public final class NotifSheet {
     private static final class Images {
         static Bitmap shot, wall;                                       // solo hilo principal
         static Bitmap shotBlur, wallBlur;                               // copias muy desenfocadas para las placas
+        // El fondo como se ve dentro del cristal (desenfoque y color ya hechos), con qué fondo y ajustes.
+        static Bitmap glassWall, glassFrom;
+        static float glassPer = 1f;
+        static GlassLook.Params glassP;
+        private static boolean glassBusy;
         static float shotPer = 1f, wallPer = 1f;                        // px de pantalla por px de la copia
         static Bitmap clockImg;                                         // el reloj, y dónde va (px de pantalla)
         static float clockX, clockY, clockBottom;
@@ -1669,6 +2199,7 @@ public final class NotifSheet {
 
         /** Prepara el fondo de bloqueo; solo lo rehace si el usuario ha cambiado de fondo. */
         static void wallpaper(View root) {
+            glass(root);                                                // por si han cambiado los ajustes del cristal
             if (wallBusy) return;
             final Context ctx = root.getContext();
             final int w = root.getWidth(), h = root.getHeight();
@@ -1701,9 +2232,54 @@ public final class NotifSheet {
                             wall = done;
                             wallBlur = soft;
                             wallPer = 4f * dp;
+                            glass(root);
                             // El reloj de cristal dobla el fondo: con uno nuevo, se rehace.
                             View r = rootRef == null ? null : rootRef.get();
                             if (state != IDLE && r != null) clock(r);
+                            redraw();
+                        }
+                    });
+                }
+            });
+        }
+
+        /**
+         * El fondo de bloqueo pasado por los ajustes de «Cristal líquido», una vez por fondo y ajustes.
+         * Con esto el centro de cada tarjeta es una imagen, sin sombreador. Hilo principal.
+         */
+        static void glass(final View root) {
+            if (!glassOn || !on() || glassBusy || wall == null || Build.VERSION.SDK_INT < 33) return;
+            final GlassLook.Params p = GlassLook.current();
+            // Sin aumento: solo se dobla el borde, y tiene que casar con el centro, que es la imagen.
+            p.magnify = 0f;
+            final Bitmap from = wall;
+            if (glassWall != null && glassFrom == from && glassP != null && glassP.sig() == p.sig()) return;
+            glassBusy = true;
+            final float dp = root.getResources().getDisplayMetrics().density;
+            worker().post(new Runnable() {
+                @Override
+                public void run() {
+                    Bitmap out = null;
+                    try {
+                        Bitmap soft = GlassShader.shrinkBlur(from, 1f, 2f * dp, p.blur * dp);
+                        if (soft != null) {
+                            out = GlassShader.vividCopy(soft, p.sat, p.tone, CcGlass.BIO_DARKER, p.white,
+                                    p.envTint, GlassShader.avgColor(soft));
+                        }
+                    } catch (Throwable t) {
+                        Log.e("centro de notificaciones (cristal de las tarjetas)", t);
+                    }
+                    final Bitmap done = out;
+                    mh().post(new Runnable() {
+                        @Override
+                        public void run() {
+                            glassBusy = false;
+                            if (done == null) return;
+                            glassWall = done;
+                            glassFrom = from;
+                            glassPer = 2f * dp;
+                            glassP = p;
+                            if (wall != from) glass(root);              // cambió el fondo mientras se hacía
                             redraw();
                         }
                     });
@@ -1855,7 +2431,7 @@ public final class NotifSheet {
      * La lámina, como fondo del panel de notificaciones. No guarda ninguna vista (usa las
      * referencias débiles de fuera).
      */
-    private static final class Sheet extends Drawable {
+    static final class Sheet extends Drawable {
         /**
          * Ancho del canto y cuánto dobla en el filo (dp), cuánto se separan los colores, y SIDE: cuánto
          * dobla el borde de abajo hacia los lados (0 en el centro, más cerca de las esquinas).
@@ -1933,7 +2509,9 @@ public final class NotifSheet {
         private float radius;
         private RuntimeShader shader;
         private Bitmap shaderImg, shaderWall;
-        private final Paint wallPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Paint wallPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private Bitmap wallSheetImg;
+        private BitmapShader wallSheet;
         private final Paint dimPaint = new Paint();
         private final Paint edgePaint = new Paint();
         private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1949,16 +2527,30 @@ public final class NotifSheet {
         private final Paint veil = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint hair = new Paint(Paint.ANTI_ALIAS_FLAG);
         private Bitmap shotPlateImg, wallPlateImg;
+        /** ¿Es el fondo de la lista en la pantalla de bloqueo? Entonces solo pinta las placas. */
+        boolean lock;
+        // El cristal de las tarjetas: un solo sombreador para todas. Cambiar una uniforme crea
+        // una copia para el siguiente dibujo, así que las ya pintadas no se tocan.
+        private RuntimeShader card;
+        private Bitmap cardImg;
+        private GlassLook.Params cardP;
+        private final Paint cardPaint = new Paint();
         private final int[] stackAt = new int[2];
 
         /** Suelta las imágenes: ni el sombreador del canto ni las placas deben retener la foto. */
         void release() {
             shader = null;
-            shaderImg = shaderWall = null;
+            shaderImg = shaderWall = wallSheetImg = null;
+            wallSheet = null;
+            wallPaint.setShader(null);
             edgePaint.setShader(null);
             shotPlate.setShader(null);
             wallPlate.setShader(null);
             shotPlateImg = wallPlateImg = null;
+            card = null;
+            cardImg = null;
+            cardP = null;
+            cardPaint.setShader(null);
         }
 
         Sheet(float dp) {
@@ -1974,6 +2566,10 @@ public final class NotifSheet {
 
         @Override
         public void draw(Canvas c) {
+            if (lock) {
+                drawLock(c);
+                return;
+            }
             if (state == IDLE || failed) return;                        // en reposo no pinta nada
             int save = -1;
             try {
@@ -1996,13 +2592,27 @@ public final class NotifSheet {
                 root.getLocationOnScreen(screen);
                 save = c.save();
                 c.translate(0f, -at[1]);                                // coordenadas de la ventana en vertical
+                if (side && state == OPEN) c.clipRect(0f, 0f, sideEdge, h);     // el resto es del centro de control
 
-                // 1. El fondo de bloqueo, a pantalla completa.
+                // 1. El fondo de bloqueo. Es de la lámina: al subirla, por debajo se destapa lo que haya
+                // de verdad (el fondo de inicio, sin iconos, o la app). Antes ocupaba toda la pantalla y
+                // al final cambiaba de golpe al de inicio.
                 Bitmap wall = Images.wall;
                 if (wp > 0f && wall != null) {
                     wallPaint.setAlpha((int) (255f * wp));
-                    dest.set(-screen[0], -screen[1], w - screen[0], h - screen[1]);
-                    c.drawBitmap(wall, null, dest, wallPaint);
+                    if (h - edge < 0.5f) {
+                        wallPaint.setShader(null);
+                        dest.set(-screen[0], -screen[1], w - screen[0], h - screen[1]);
+                        c.drawBitmap(wall, null, dest, wallPaint);
+                    } else if (edge > 0f) {
+                        if (wallSheetImg != wall) {
+                            wallSheetImg = wall;
+                            wallSheet = onScreen(wall, w);
+                        }
+                        wallPaint.setShader(wallSheet);
+                        rect.set(0f, edge - h, w, edge);
+                        c.drawRoundRect(rect, rad, rad, wallPaint);
+                    }
                 }
 
                 // 2. Dentro de la lámina, un poco más oscuro, pero solo con el fondo de bloqueo:
@@ -2027,9 +2637,15 @@ public final class NotifSheet {
                     if (clockOn && clockNow()) {
                         float cy = Images.clockY + (edge - h) + clockShift();
                         clockPaint.setAlpha(suspended ? (int) (255f * wp) : 255);
-                        c.drawBitmap(Images.clockImg, Images.clockX - screen[0], cy - screen[1], clockPaint);
+                        float cx = Images.clockX + (side ? listShift() : 0f);
+                        c.drawBitmap(Images.clockImg, cx - screen[0], cy - screen[1], clockPaint);
                     }
-                    if (!suspended) drawPlates(c, root, h);             // en pausa HyperOS pone las suyas
+                    View list = stackRef == null ? null : stackRef.get();
+                    if (list instanceof ViewGroup) {
+                        layoutSpot(list, root);
+                        pile((ViewGroup) list, stackAt[1]);
+                    }
+                    if (!suspended) drawPlates(c, root, h, edge - h, wp);             // en pausa HyperOS pone las suyas
                     c.restoreToCount(inside);
                 }
 
@@ -2069,31 +2685,73 @@ public final class NotifSheet {
             return img;
         }
 
+        private void drawLock(Canvas c) {
+            if (!LockPile.live || failed) return;
+            try {
+                View s = stackRef == null ? null : stackRef.get();
+                if (!(s instanceof ViewGroup)) return;
+                ViewGroup stack = (ViewGroup) s;
+                stack.getLocationOnScreen(screen);
+                stackAt[0] = stackAt[1] = 0;                            // es el fondo de la propia lista
+                pile(stack, 0f);
+                LockPile.cutTop(stack);
+                drawPlates(c, stack, stack.getHeight(), 0f, 1f);
+            } catch (Throwable t) {
+                failed = true;
+                Log.e("pila del bloqueo (placas)", t);
+            }
+        }
+
         /** Las placas de las tarjetas: HyperOS las hace con el desenfoque que apagamos. */
-        private void drawPlates(Canvas c, View root, int h) {
+        private void drawPlates(Canvas c, View root, int h, float dy, float wp) {
             View s = stackRef == null ? null : stackRef.get();
             if (!(s instanceof ViewGroup) || !s.isShown()) return;
             ViewGroup stack = (ViewGroup) s;
-            layoutSpot(stack, root);
             Bitmap shot = Images.shotBlur, wall = Images.wallBlur;
             if (shot != null) shotPlateImg = align(shotPlate, shotPlateImg, shot, Images.shotPer);
-            if (wall != null) wallPlateImg = align(wallPlate, wallPlateImg, wall, Images.wallPer);
+            Bitmap glass = glassOn && Images.glassFrom == Images.wall ? Images.glassWall : null;
+            if (glass != null) {
+                wall = glass;                                           // el centro, con el color del cristal
+                if (cardP != Images.glassP || cardImg != glass) makeCard(glass);
+            }
+            if (wall != null) wallPlateImg = align(wallPlate, wallPlateImg, wall,
+                    glass != null ? Images.glassPer : Images.wallPer);
             float round = 20f * dp;
-            for (int i = 0, n = stack.getChildCount(); i < n; i++) {
+            // De la última a la primera: en la pila, cada placa tapa a la que tiene debajo.
+            for (int i = stack.getChildCount() - 1; i >= 0; i--) {
                 View row = stack.getChildAt(i);
                 if (row.getVisibility() != View.VISIBLE || !isRow(row)) continue;
                 float alpha = Math.min(1f, row.getAlpha());
+                Pile pile = PILED.get(row);
+                if (pile != null && pile.depth > PILE_SEEN) alpha *= Math.max(0f, 1f + PILE_SEEN - pile.depth);
                 if (alpha <= 0f) continue;
                 int full = rowInt(actualHeightF, row, row.getHeight());
                 if (full <= 0) continue;
                 float left = stackAt[0] + row.getLeft() + rowSlide(row);
-                float top = stackAt[1] + row.getY() + (edge - h);
+                float top = stackAt[1] + row.getY() + dy;
                 // El recorte de arriba de HyperOS no se usa: corta la placa donde empieza la lista, y al
                 // desplazarla el texto seguía subiendo (como en iOS) pero sin fondo.
                 rect.set(left, top, left + row.getWidth(),
                         top + full - rowInt(clipBottomF, row, 0));
+                if (pile != null) {
+                    float off = stackAt[1] + dy, thin = row.getWidth() * (1f - pile.scale) / 2f;
+                    float tall = (rect.height() - cutOf(row, rect.height())) * pile.scale;
+                    // No sube más que lo justo para que sus esquinas queden tapadas: una tarjeta alta
+                    // asomaría por encima de una baja.
+                    rect.set(left + thin, off + Math.max(pile.bottom - tall, pile.top - 2f * round),
+                            left + row.getWidth() - thin, off + pile.bottom);
+                }
+                if (lock) {
+                    rect.top = Math.max(rect.top, LockPile.top);        // ver LockPile.cutTop
+                    float k = row.getScaleX();
+                    if (k != 1f && pile == null) {                      // HyperOS la encoge al entrar o al irse
+                        float px = left + row.getPivotX(), py = top + row.getPivotY(), ky = row.getScaleY();
+                        rect.set(px + (rect.left - px) * k, py + (rect.top - py) * ky,
+                                px + (rect.right - px) * k, py + (rect.bottom - py) * ky);
+                    }
+                }
                 if (rect.bottom <= rect.top) continue;
-                boolean under = wp < 1f && shot != null, over = wp > 0f && wall != null;
+                boolean under = !lock && wp < 1f && shot != null, over = wp > 0f && wall != null;
                 if (under) {
                     shotPlate.setAlpha((int) (255f * alpha));
                     c.drawRoundRect(rect, round, round, shotPlate);
@@ -2110,13 +2768,57 @@ public final class NotifSheet {
                     wallPlate.setAlpha((int) (255f * alpha * wp));
                     c.drawRoundRect(rect, round, round, wallPlate);
                 }
-                if (copy) {
-                    veil.setColor(((int) (0.12f * 255f * alpha)) << 24 | 0xFFFFFF);
+                // El velo y el filo de siempre se van a la vez que entra el cristal, que trae los suyos.
+                float plain = glass != null && over ? alpha * (1f - wp) : alpha;
+                if (copy && plain > 0f) {
+                    veil.setColor(((int) (0.12f * 255f * plain)) << 24 | 0xFFFFFF);
                     c.drawRoundRect(rect, round, round, veil);
                 }
-                hair.setColor(((int) (0.28f * 255f * alpha)) << 24 | 0xFFFFFF);
-                c.drawRoundRect(rect, round, round, hair);
+                if (plain > 0f) {
+                    hair.setColor(((int) (0.28f * 255f * plain)) << 24 | 0xFFFFFF);
+                    c.drawRoundRect(rect, round, round, hair);
+                }
+                if (glass != null && over) {
+                    // En la pila, por encima de aquí la tapa la tarjeta anterior: no se calcula.
+                    float from = pile != null ? stackAt[1] + dy + pile.top - round : 0f;
+                    drawCard(c, round, (int) (255f * alpha * wp), h, from);
+                }
             }
+        }
+
+        private void makeCard(Bitmap glass) {
+            cardP = Images.glassP;
+            cardImg = glass;
+            card = GlassLook.once(cardP, 100f, 100f, 20f, dp);          // el tamaño de verdad, en drawCard
+            GlassLook.place(card, glass, 0f, 0f, 1f, 1f);
+            card.setFloatUniform("baked", 1f);
+        }
+
+        /**
+         * El borde de cristal de una tarjeta ({@code rect}): dobla el fondo y le pone el canto de luz.
+         * Solo un anillo: el centro ya lo ha pintado la placa con la misma imagen.
+         */
+        private void drawCard(Canvas c, float round, int alpha, int h, float from) {
+            float w = rect.width(), tall = rect.height();
+            if (alpha <= 0 || w < 2f || tall < 2f || rect.bottom <= 0f || rect.top >= h) return;
+            float k = 1f / Images.glassPer;
+            float ox = (rect.left + screen[0]) * k, oy = (rect.top + screen[1]) * k;
+            int s = c.save();
+            if (from > rect.top) c.clipRect(rect.left, (float) Math.floor(from), rect.right, rect.bottom + 1f);
+            c.translate(rect.left, rect.top);
+            cardPaint.setAlpha(alpha);
+            GlassLook.sizeOnce(card, cardP, w, tall, round, dp);
+            GlassLook.move(card, ox, oy, k, k);
+            cardPaint.setShader(card);
+            // Hasta donde dobla o hay luz. A 5 veces el canto la línea oscura ya no se nota.
+            float reach = Math.max(cardP.refrH, Math.max(cardP.edge, cardP.rim * 5f)) * dp;
+            GlassShader.drawRing(c, w, tall, round, reach, cardPaint);
+            c.restoreToCount(s);
+        }
+
+        /** Lo que se ha acortado una tarjeta alta al llegar al tope (ver PILE_TALL). */
+        private float cutOf(View row, float full) {
+            return Math.min(Math.max(0f, row.getY() + full - pileLimit()), Math.max(0f, full - PILE_TALL * dp));
         }
 
         /**

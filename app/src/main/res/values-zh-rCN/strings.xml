@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Los textos en chino están en assets/i18n/zh.json. Este archivo le dice a Android que la app
+     tiene chino: sin él, a quien lleva el chino de primer idioma le da el segundo de su lista. -->
+<resources>
+    <string name="app_name">HyperSpring</string>
+</resources>

@@ -397,7 +397,7 @@ public class SettingsActivity extends Activity {
                     return;
                 }
                 if (r.newer()) {
-                    if (status != null) Motion.scramble(status, I18n.t("Versión " + r.version + " disponible", "Version " + r.version + " available"));
+                    if (status != null) Motion.scramble(status, I18n.f("Versión %s disponible", "Version %s available", r.version));
                     addUpdateBanner(r);
                     android.content.SharedPreferences p = Updates.prefs(SettingsActivity.this);
                     if (status != null || !r.version.equals(p.getString("upd_shown", null))) {
@@ -439,7 +439,7 @@ public class SettingsActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = px(14);
         c.setLayoutParams(lp);
-        c.addView(navRow(Icons.DOWNLOAD, I18n.t("Versión " + r.version + " disponible", "Version " + r.version + " available"),
+        c.addView(navRow(Icons.DOWNLOAD, I18n.f("Versión %s disponible", "Version %s available", r.version),
                 I18n.t("Toca para ver qué hay de nuevo", "Tap to see what's new"), true, new Runnable() {
                     @Override
                     public void run() {
@@ -854,10 +854,10 @@ public class SettingsActivity extends Activity {
         if (installed(MainHook.OLD_TELON)) old.append("Telón");
         if (installed(MainHook.OLD_KASHIPLUS)) old.append(old.length() > 0 ? I18n.t(" y KashiPlus", " and KashiPlus") : "KashiPlus");
         if (old.length() > 0) {
-            c.addView(notice(I18n.t("Sigue instalado " + old + ". HyperSpring ya lo incluye: desinstálalo (y quítalo de "
+            c.addView(notice(I18n.f("Sigue instalado %s. HyperSpring ya lo incluye: desinstálalo (y quítalo de "
                             + "LSPosed) y reinicia. Mientras tanto, esa parte no se carga.",
-                    old + " is still installed. HyperSpring already includes it: uninstall it (and remove it from "
-                            + "LSPosed) and reboot. Until then, that part is not loaded."), null, null));
+                    "%s is still installed. HyperSpring already includes it: uninstall it (and remove it from "
+                            + "LSPosed) and reboot. Until then, that part is not loaded.", old), null, null));
         }
         if (com.icehome.up.telon.SafeMode.active(this)) {
             c.addView(notice(I18n.t("Modo seguro: la interfaz del sistema se reinició varias veces seguidas y el telón y el "
@@ -911,10 +911,10 @@ public class SettingsActivity extends Activity {
                             + "with HyperOS or MIUI: it hooks their launcher and System UI, which other brands don't have."),
                     null, null));
         } else if (stale != null) {
-            c.addView(notice(I18n.t("Has actualizado HyperSpring, pero " + stale + " sigue con la versión anterior. "
+            c.addView(notice(I18n.f("Has actualizado HyperSpring, pero %s sigue con la versión anterior. "
                             + "Reinícialo (o reinicia el móvil) para cargar la nueva.",
-                    "You updated HyperSpring, but " + stale + " is still running the previous version. "
-                            + "Restart it (or reboot the phone) to load the new one."), null, null));
+                    "You updated HyperSpring, but %s is still running the previous version. "
+                            + "Restart it (or reboot the phone) to load the new one.", stale), null, null));
         } else if (state("launcher_seen") == null && Launchers.noJava(this)) {
             c.addView(notice(I18n.t("El launcher de HyperOS 4 está hecho en Flutter y no tiene código que HyperSpring pueda "
                             + "enganchar: las funciones del launcher (genio, recientes, iconos…) no funcionan con él. El centro "
@@ -1657,6 +1657,9 @@ public class SettingsActivity extends Activity {
         on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_notif_tint")));
         on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_nc_sheet")));
         on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_nc_clock")));
+        on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_nc_pile")));
+        on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_lock_pile")));
+        on.addView(settingRow(item(com.icehome.up.telon.Tune.ITEMS, "telon_nc_glass")));
         on.addView(settingRow(item(Tune.ITEMS, "icehome_folder_glass_on")));
         on.addView(settingRow(item(Tune.ITEMS, "icehome_dock_glass_on")));
         on.addView(settingRow(item(Tune.ITEMS, "icehome_icon_glass_on")));
@@ -1744,12 +1747,14 @@ public class SettingsActivity extends Activity {
         c.addView(label(I18n.t("Ajustes", "Settings")));
         LinearLayout r = glassCard();
         final String mode = I18n.mode(this);
-        String langNow = "es".equals(mode) ? "Español" : "en".equals(mode) ? "English" : I18n.t("Automático (idioma del sistema)", "Automatic (system language)");
+        String langNow = "es".equals(mode) ? "Español" : "en".equals(mode) ? "English"
+                : "zh".equals(mode) ? "简体中文" : I18n.t("Automático (idioma del sistema)", "Automatic (system language)");
         r.addView(navRow(Icons.GLOBE, I18n.t("Idioma", "Language"), langNow, false, new Runnable() {
             @Override
             public void run() {
-                // automático → español → inglés → automático
-                I18n.setMode(SettingsActivity.this, "auto".equals(mode) ? "es" : "es".equals(mode) ? "en" : "auto");
+                // automático → español → inglés → chino (si está traducido) → automático
+                I18n.setMode(SettingsActivity.this, "auto".equals(mode) ? "es" : "es".equals(mode) ? "en"
+                        : "en".equals(mode) && I18n.hasChinese(SettingsActivity.this) ? "zh" : "auto");
                 recreate();
             }
         }));
@@ -1761,7 +1766,7 @@ public class SettingsActivity extends Activity {
             }
         }));
         final View check = navRow(Icons.DOWNLOAD, I18n.t("Buscar actualizaciones", "Check for updates"),
-                I18n.t("Tienes la " + Version.NAME, "You have " + Version.NAME), false, null);
+                I18n.f("Tienes la %s", "You have %s", Version.NAME), false, null);
         // El subtítulo de la fila hace de estado: «Buscando…», «Estás al día»…
         final TextView checkStatus = (TextView) ((LinearLayout) ((LinearLayout) check).getChildAt(1)).getChildAt(1);
         check.setOnClickListener(new View.OnClickListener() {
@@ -2193,7 +2198,7 @@ public class SettingsActivity extends Activity {
                     if (on) shown++;
                 }
                 none.setText(q.isEmpty() ? I18n.t("Escribe para buscar entre todos los ajustes.", "Type to search every setting.")
-                        : I18n.t("Nada con «" + q + "».", "Nothing matches “" + q + "”."));
+                        : I18n.f("Nada con «%s».", "Nothing matches “%s”.", q));
                 none.setVisibility(shown == 0 ? View.VISIBLE : View.GONE);
             }
         });
@@ -2472,7 +2477,7 @@ public class SettingsActivity extends Activity {
         int bar = v.indexOf('|');
         String[] n = (bar < 0 ? v : v.substring(0, bar)).split("/");
         if (n.length != 2) return null;
-        String out = I18n.t(n[0] + " de " + n[1] + " activos", n[0] + " of " + n[1] + " active");
+        String out = I18n.f("%s de %s activos", "%s of %s active", n[0], n[1]);
         if (bar >= 0 && bar + 1 < v.length()) {
             StringBuilder names = new StringBuilder();
             for (String key : v.substring(bar + 1).split(", ")) {
@@ -2990,7 +2995,7 @@ public class SettingsActivity extends Activity {
         int n = excludedNow().size();
         if (n == 0) return I18n.t("Todas las apps usan el genio", "Every app uses the genie");
         return n == 1 ? I18n.t("1 app con la animación de HyperOS", "1 app with the HyperOS animation")
-                : I18n.t(n + " apps con la animación de HyperOS", n + " apps with the HyperOS animation");
+                : I18n.f("%d apps con la animación de HyperOS", "%d apps with the HyperOS animation", n);
     }
 
     /**
@@ -3950,14 +3955,14 @@ public class SettingsActivity extends Activity {
         final Health h = Health.analyze(lines);
         String msg;
         if (h.verdict == Health.UNKNOWN) {
-            msg = I18n.t("Todavía no hay datos suficientes. Abre y cierra unas cuantas apps desde el escritorio (al menos "
-                            + Health.MIN_RUNS + ") con el genio encendido y vuelve a mirar.",
-                    "Not enough data yet. Open and close a few apps from the home screen (at least "
-                            + Health.MIN_RUNS + ") with the genie on and check again.");
+            msg = I18n.f("Todavía no hay datos suficientes. Abre y cierra unas cuantas apps desde el escritorio (al menos %d) "
+                            + "con el genio encendido y vuelve a mirar.",
+                    "Not enough data yet. Open and close a few apps from the home screen (at least %d) "
+                            + "with the genie on and check again.", Health.MIN_RUNS);
         } else {
-            String stats = String.format(java.util.Locale.ROOT, I18n.t(
+            String stats = I18n.f(
                             "En las últimas %d animaciones: %.0f fotogramas por segundo de media y un %.0f %% de fotogramas con tirón.",
-                            "Over the last %d animations: %.0f frames per second on average and %.0f %% of frames with a hitch."),
+                            "Over the last %d animations: %.0f frames per second on average and %.0f %% of frames with a hitch.",
                     h.runs, h.fps(), h.jankRatio() * 100f);
             String verdict = h.verdict == Health.SMOOTH
                     ? I18n.t("Va fluido. No hace falta tocar nada.", "It runs smoothly. Nothing to change.")
@@ -4014,8 +4019,8 @@ public class SettingsActivity extends Activity {
                         }
                         Presets.apply(SettingsActivity.this, preset);
                         settingsReplaced();
-                        showPill(I18n.t("«" + Presets.name(preset) + "» aplicado · Deshacer",
-                                "“" + Presets.name(preset) + "” applied · Undo"), false, new Runnable() {
+                        showPill(I18n.f("«%s» aplicado · Deshacer",
+                                "“%s” applied · Undo", Presets.name(preset)), false, new Runnable() {
                             @Override
                             public void run() {
                                 android.content.SharedPreferences.Editor e = prefs.edit();
@@ -4080,10 +4085,10 @@ public class SettingsActivity extends Activity {
     /** Comparte el código de los ajustes con el menú de compartir del sistema. */
     private void shareSettings() {
         try {
-            String msg = I18n.t("Mis ajustes de HyperSpring " + Version.NAME + ". Para usarlos, copia este mensaje "
+            String msg = I18n.f("Mis ajustes de HyperSpring %s. Para usarlos, copia este mensaje "
                             + "y en HyperSpring ve a Acerca de → Cargar ajustes.",
-                    "My HyperSpring " + Version.NAME + " settings. To use them, copy this message and in "
-                            + "HyperSpring go to About → Load settings.")
+                    "My HyperSpring %s settings. To use them, copy this message and in "
+                            + "HyperSpring go to About → Load settings.", Version.NAME)
                     + "\n\n" + Backup.shareCode(this);
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
             i.setType("text/plain");
@@ -4123,12 +4128,11 @@ public class SettingsActivity extends Activity {
         }
         new android.app.AlertDialog.Builder(this)
                 .setTitle(I18n.t("¿Usar estos ajustes?", "Use these settings?"))
-                .setMessage(I18n.t("Sustituyen todos tus ajustes" + (from.isEmpty() ? "" : " (son de la " + from + ")")
-                                + ". Tu lista de apps sin genio se conserva. Si quieres poder volver atrás, exporta antes "
+                .setMessage(I18n.f("Sustituyen todos tus ajustes%s. Tu lista de apps sin genio se conserva. Si quieres poder volver atrás, exporta antes "
                                 + "los tuyos (Acerca de → Guardar o compartir ajustes).",
-                        "They replace all your settings" + (from.isEmpty() ? "" : " (they come from " + from + ")")
-                                + ". Your list of apps without genie is kept. To be able to go back, export yours "
-                                + "first (About → Save or share settings)."))
+                        "They replace all your settings%s. Your list of apps without genie is kept. To be able to go back, export yours "
+                                + "first (About → Save or share settings).",
+                        from.isEmpty() ? "" : I18n.f(" (son de la %s)", " (they come from %s)", from)))
                 .setNegativeButton(I18n.t("Cancelar", "Cancel"), null)
                 .setPositiveButton(I18n.t("Usar", "Use"), new android.content.DialogInterface.OnClickListener() {
                     @Override
@@ -4297,7 +4301,7 @@ public class SettingsActivity extends Activity {
                         // launcher; y el propio proceso se cierra si recibe la orden.
                         send(systemUi ? Remote.RESTART_SYSTEMUI : Remote.RESTART_LAUNCHER);
                         toast(I18n.t("Sin root (", "No root (") + (out[0].isEmpty() ? I18n.t("denegado", "denied") : out[0]) + "): "
-                                + I18n.t("se ha pedido a " + name + " que se reinicie.", "asked " + name + " to restart."));
+                                + I18n.f("se ha pedido a %s que se reinicie.", "asked %s to restart.", name));
                     }
                 });
             }
@@ -4324,7 +4328,7 @@ public class SettingsActivity extends Activity {
         String what = l && s ? I18n.t("el launcher y la interfaz", "the launcher and System UI")
                 : l ? I18n.t("el launcher", "the launcher") : I18n.t("la interfaz", "System UI");
         // Mantener pulsado, como las filas de reiniciar: un toque sin querer no cierra nada.
-        showPill(I18n.t("Mantén pulsado para reiniciar " + what, "Hold to restart " + what), true, new Runnable() {
+        showPill(I18n.f("Mantén pulsado para reiniciar %s", "Hold to restart %s", what), true, new Runnable() {
             @Override
             public void run() {
                 if (l) restart(false);

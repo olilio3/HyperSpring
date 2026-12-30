@@ -126,6 +126,14 @@ public class MainHook {
             fxFailed.append(fxFailed.length() > 0 ? ", " : "").append("icehome_press_on");
             Log.e("no se pudo instalar el icono que se hunde", t);
         }
+        fxTotal++;
+        try {
+            HomeEnter.install(cl);
+            fxOk++;
+        } catch (Throwable t) {
+            fxFailed.append(fxFailed.length() > 0 ? ", " : "").append("icehome_home_enter");
+            Log.e("no se pudo instalar la entrada de los iconos", t);
+        }
         if (Tune.on(c, "icehome_curtain_on")) {
             fxTotal++;
             try {
